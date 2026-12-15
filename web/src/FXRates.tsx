@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import NumberInput from './NumberInput'
 import { api, ApiError, type FXRate, type Me } from './api'
 import { t, locale } from './i18n'
 
@@ -32,7 +33,7 @@ export default function FXRates({ me }: { me: Me }) {
     e.preventDefault()
     setMsg(null)
     try {
-      const r = await api<FXRate>('PUT', '/fx-rates', { ...form, rate: Number(form.rate.replace(',', '.')) })
+      const r = await api<FXRate>('PUT', '/fx-rates', { ...form, rate: Number(form.rate) })
       setMsg({ ok: true, text: t('1 {base} = {rate} {quote} ({rate_date}) kaydedildi.', { base: r.base, rate: r.rate, quote: r.quote, rate_date: r.rate_date }) })
       setForm({ ...form, rate: '' })
       load()
@@ -62,7 +63,7 @@ export default function FXRates({ me }: { me: Me }) {
           <span className="muted">1</span>
           <input aria-label={t('Para birimi')} value={form.base} size={4} maxLength={3} onChange={(e) => setForm({ ...form, base: e.target.value.toUpperCase() })} required />
           <span className="muted">=</span>
-          <input aria-label={t('Kur')} inputMode="decimal" placeholder={t('Kur')} value={form.rate} size={10} onChange={(e) => setForm({ ...form, rate: e.target.value })} required />
+          <NumberInput aria-label={t('Kur')} placeholder={t('Kur')} decimals={8} value={form.rate} size={12} onChange={(v) => setForm({ ...form, rate: v })} required />
           <input aria-label={t('Karşı para birimi')} value={form.quote} size={4} maxLength={3} onChange={(e) => setForm({ ...form, quote: e.target.value.toUpperCase() })} required />
           <input aria-label={t('Tarih')} type="date" value={form.rate_date} size={10} onChange={(e) => setForm({ ...form, rate_date: e.target.value })} required />
           <button className="primary">{t('Kaydet')}</button>

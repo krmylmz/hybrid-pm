@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import NumberInput from './NumberInput'
 import { api, ApiError, money, type Me, type RateCard, type Resource } from './api'
-import { t } from './i18n'
+import { t, num } from './i18n'
 
 // Resources and rate cards (FR-601). Everyone sees the resource list;
 // admins and the PMO add resources and manage their cost rates.
@@ -102,7 +103,7 @@ export default function Resources({ me }: { me: Me }) {
                 <td>{r.display_name}</td>
                 <td>{r.role_name ?? ''}</td>
                 <td>{r.department ?? ''}</td>
-                <td>{r.daily_capacity_hours}</td>
+                <td className="num">{num(r.daily_capacity_hours)}</td>
               </tr>
             ))}
           </tbody>
@@ -127,7 +128,7 @@ export default function Resources({ me }: { me: Me }) {
                 </option>
               ))}
             </select>
-            <input aria-label={t('Saatlik maliyet')} type="number" min="0" step="0.01" placeholder={t('Saatlik maliyet')} value={rate.cost_rate} onChange={(e) => setRate({ ...rate, cost_rate: e.target.value })} required />
+            <NumberInput aria-label={t('Saatlik maliyet')} placeholder={t('Saatlik maliyet')} size={12} value={rate.cost_rate} onChange={(v) => setRate({ ...rate, cost_rate: v })} required />
             <input aria-label={t('Para birimi')} value={rate.currency} maxLength={3} size={4} onChange={(e) => setRate({ ...rate, currency: e.target.value })} required />
             <input aria-label={t('Başlangıç')} type="date" value={rate.valid_from} onChange={(e) => setRate({ ...rate, valid_from: e.target.value })} required />
             <input aria-label={t('Bitiş')} type="date" value={rate.valid_to} onChange={(e) => setRate({ ...rate, valid_to: e.target.value })} />
