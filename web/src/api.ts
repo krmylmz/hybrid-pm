@@ -569,3 +569,17 @@ export type ProjectDashboard = {
   budget: { budget: number; planned_cost: number; actual_cost: number; remaining: number; actual_pct: number | null; planned_pct: number | null; level: string } | null
   sprint: { id: string; name: string; start_date: string; end_date: string; committed_points: number; done_points: number; scope_points: number; days_left: number } | null
 }
+
+// Effort report (FR-804).
+export type EffortDim = 'person' | 'project' | 'item' | 'activity' | 'week' | 'month'
+export type EffortReport = {
+  from: string
+  to: string
+  by: EffortDim[]
+  status: string
+  scope: 'all' | 'managed' | 'own'
+  rows: { keys: string[]; labels: string[]; hours: number; billable_hours: number; approved_hours: number; entries: number }[]
+  hours: number
+  billable_hours: number
+  approved_hours: number
+}

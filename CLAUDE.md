@@ -90,6 +90,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/dashboard.go` — project dashboard (FR-801, ADR 0026), `GET /projects/{key}/dashboard`:
   leaf progress by board category, effort, budget totals, milestones, late / at-risk / due-soon items,
   active sprint; computed per request. Web `Dashboard.tsx` = "Özet" tab (first tab).
+- `internal/project/effortreport.go` — effort report (FR-804, ADR 0027), `GET /reports/effort`: hours by
+  up to 3 of person/project/item/activity/week/month; scope all (admin/pmo), managed (pm), own.
+  `internal/export` — dependency-free CSV (BOM, formula-safe) and minimal XLSX writer (FR-807);
+  `?format=csv|xlsx` on the report and `GET /projects/{key}/work-items/export`. Web `Reports.tsx`.
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert

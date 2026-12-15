@@ -237,6 +237,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("DELETE /api/v1/leaves/{id}", a.deleteLeave)
 	// Project dashboard (FR-801).
 	h("GET /api/v1/projects/{key}/dashboard", a.projectDashboard)
+	// Effort report (FR-804) and downloads (FR-807): ?format=csv|xlsx.
+	h("GET /api/v1/reports/effort", a.effortReport)
+	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
 	// Capacity and resource load (FR-701, FR-702): ?from=&weeks= (<= 26).
 	h("GET /api/v1/capacity", a.capacity)
 	// My work (FR-502): the caller's items across projects, ?today=&done=true.

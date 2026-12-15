@@ -224,6 +224,9 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} />}
       {tab === 'list' && (
         <>
+        <p className="small">
+          <a href={`/api/v1/projects/${projectKey}/work-items/export?format=xlsx`}>Excel'e aktar</a> · <a href={`/api/v1/projects/${projectKey}/work-items/export?format=csv`}>CSV</a>
+        </p>
         {canWrite && (
           <form className="inline-form" onSubmit={create}>
             <select aria-label="Tip" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as ItemType })}>
