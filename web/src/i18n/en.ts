@@ -786,6 +786,21 @@ const en: Record<string, string> = {
   'Oluşturulma: {date}': 'Created: {date}',
   'ISO 4217 kodu, ör. TRY, USD, EUR': 'ISO 4217 code, e.g. TRY, USD, EUR',
   'Künye': 'Project info',
+  'Maliyet oranı ve kapasite bu kaynaktan gelir': 'Cost rate and capacity come from this resource',
+  'Rol bazlı maliyet oranı bu role göre seçilir': 'Role-based cost rates are picked by this role',
+  'Kaynak rolü': 'Resource role',
+  'Kaynak oluştur': 'Create resource',
+  'Kaynağı yönetici veya PMO Kaynaklar ekranında tanımlar.': 'An admin or the PMO defines the resource on the Resources screen.',
+  'kaynak yok': 'no resource',
+  'rol yok': 'no role',
+  'Bu kullanıcı başka bir kaynağa bağlı. Önce oradaki bağlantıyı kaldırın.': 'This user is linked to another resource. Unlink it there first.',
+  'Kullanıcı': 'User',
+  'Kullanıcı yok (genel kaynak)': 'No user (generic resource)',
+  'Rol (maliyet oranı)': 'Role (cost rate)',
+  '{display_name} güncellendi.': '{display_name} updated.',
+  'genel kaynak': 'generic resource',
+  'Kaynak: {name}{role}': 'Resource: {name}{role}',
+  'Kaynak tanımlı değil (Kaynaklar ekranından bağlanır)': 'No resource (link one on the Resources screen)',
 }
 
 export default en

@@ -76,6 +76,10 @@ export type ProjectMember = {
   status: 'invited' | 'active' | 'disabled'
   role: ProjectRole
   access: ProjectAccess
+  // The member's resource: cost rate and capacity come from it.
+  resource_id: string | null
+  resource_name: string | null
+  resource_role: string | null
 }
 
 export const ITEM_TYPES = ['phase', 'epic', 'feature', 'story', 'task', 'subtask', 'bug', 'milestone'] as const
@@ -223,6 +227,8 @@ export type Resource = {
   daily_capacity_hours: number
   generic: boolean
   calendar_id: string | null
+  user_name: string | null
+  user_email: string | null
 }
 
 export type RateCard = {

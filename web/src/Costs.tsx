@@ -130,6 +130,7 @@ export default function Costs({ projectKey, canWrite }: { projectKey: string; ca
                 {resources.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.display_name}
+                    {r.user_name && r.user_name !== r.display_name ? ` · ${r.user_name}` : ''}
                     {r.role_name ? ` (${r.role_name})` : ''}
                   </option>
                 ))}

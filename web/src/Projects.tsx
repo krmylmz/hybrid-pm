@@ -70,7 +70,7 @@ export default function Projects({ me }: { me: Me }) {
     }
   }
 
-  if (selected) return <WorkItems projectKey={selected.key} initialTab={selected.tab} onBack={() => { setSelected(null); load() }} />
+  if (selected) return <WorkItems me={me} projectKey={selected.key} initialTab={selected.tab} onBack={() => { setSelected(null); load() }} />
 
   return (
     <section className="page">
@@ -156,7 +156,7 @@ const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints',
 type Tab = (typeof TABS)[number]
 
 // Work item tree (FR-301..303): rows come back in tree order with WBS codes.
-function WorkItems({ projectKey, initialTab, onBack }: { projectKey: string; initialTab?: Tab; onBack: () => void }) {
+function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey: string; initialTab?: Tab; onBack: () => void }) {
   const [items, setItems] = useState<WorkItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<{ type: ItemType; title: string; parent_id: string }>({ type: 'task', title: '', parent_id: '' })
@@ -259,7 +259,7 @@ function WorkItems({ projectKey, initialTab, onBack }: { projectKey: string; ini
       {tab === 'sprints' && <SprintReports projectKey={projectKey} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
-      {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} />}
+      {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} canResources={me.user.role === 'admin' || me.user.role === 'pmo'} />}
       {tab === 'list' && (
         <>
         <p className="small">
@@ -339,8 +339,10 @@ function WorkItems({ projectKey, initialTab, onBack }: { projectKey: string; ini
 }
 
 // Project team and project roles (FR-106). Managers add, change and remove
-// members; everyone with access sees the list.
-function Members({ projectKey, canManage }: { projectKey: string; canManage: boolean }) {
+// members; everyone with access sees the list. Each member's resource shows
+// next to them (pilot feedback): the resource carries the cost rate (by its
+// role) and capacity. Admins and the PMO create a missing one here.
+function Members({ projectKey, canManage, canResources }: { projectKey: string; canManage: boolean; canResources: boolean }) {
   const [members, setMembers] = useState<ProjectMember[] | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [form, setForm] = useState<{ user_id: string; role: ProjectRole }>({ user_id: '', role: 'member' })
@@ -414,6 +416,8 @@ function Members({ projectKey, canManage }: { projectKey: string; canManage: boo
               <th>{t('Ad')}</th>
               <th>{t('E-posta')}</th>
               <th>{t('Proje rolü')}</th>
+              <th title={t('Maliyet oranı ve kapasite bu kaynaktan gelir')}>{t('Kaynak')}</th>
+              <th title={t('Rol bazlı maliyet oranı bu role göre seçilir')}>{t('Kaynak rolü')}</th>
               <th />
             </tr>
           </thead>
@@ -436,6 +440,20 @@ function Members({ projectKey, canManage }: { projectKey: string; canManage: boo
                   )}
                   {m.access === 'read' && m.role !== 'viewer' ? t(' (sistem rolü gereği salt okunur)') : ''}
                 </td>
+                <td>
+                  {m.resource_id ? (
+                    m.resource_name
+                  ) : canResources ? (
+                    <button className="link" onClick={() => void run(() => api('POST', '/resources', { user_id: m.user_id, display_name: m.display_name }))}>
+                      {t('Kaynak oluştur')}
+                    </button>
+                  ) : (
+                    <span className="muted" title={t('Kaynağı yönetici veya PMO Kaynaklar ekranında tanımlar.')}>
+                      {t('kaynak yok')}
+                    </span>
+                  )}
+                </td>
+                <td>{m.resource_role ?? (m.resource_id ? <span className="muted">{t('rol yok')}</span> : '')}</td>
                 <td>
                   {canManage && (
                     <button className="link" onClick={() => void run(() => api('DELETE', `/projects/${projectKey}/members/${m.user_id}`))}>

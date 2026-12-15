@@ -3542,6 +3542,9 @@ components:
         role: { $ref: "#/components/schemas/ProjectRole" }
         access: { $ref: "#/components/schemas/ProjectAccess" }
         added_at: { type: string, format: date-time }
+        resource_id: { type: [string, "null"], format: uuid, description: "The user's resource (cost rate, capacity); null when none." }
+        resource_name: { type: [string, "null"] }
+        resource_role: { type: [string, "null"], description: "Role name whose rate card applies." }
     Baseline:
       type: object
       properties:
@@ -5250,6 +5253,11 @@ components:
       properties:
         id:
           type: string
+        user_name:
+          type: [string, "null"]
+          description: Linked user's name; null for generic resources.
+        user_email:
+          type: [string, "null"]
         user_id:
           type:
           - string
@@ -5301,6 +5309,10 @@ components:
     ResourcePatch:
       type: object
       properties:
+        user_id:
+          type: [string, "null"]
+          format: uuid
+          description: Link to a user (one resource per user, 409 resource_user_taken) or null to make it generic.
         display_name:
           anyOf:
           - type: string

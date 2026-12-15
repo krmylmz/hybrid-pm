@@ -397,3 +397,4 @@ button.danger { background: #d92d20; color: #fff; border-color: #d92d20; }
 .picker-list li { padding: 5px 10px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
 .picker-list li.active, .picker-list li:hover { background: var(--accent-soft); }
 .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: #d33; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.wp-resource { display: block; margin-top: 2px; }

@@ -28,6 +28,10 @@ type Resource struct {
 	Generic            bool     `json:"generic"`
 	Skills             []string `json:"skills"`
 	CalendarID         *string  `json:"calendar_id"` // nil = the tenant's default calendar
+	// The linked user's name and e-mail (pilot feedback: which resource is
+	// this person?); nil for generic resources.
+	UserName  *string `json:"user_name"`
+	UserEmail *string `json:"user_email"`
 }
 
 type ResourceCreate struct {
@@ -44,6 +48,9 @@ type ResourcePatch struct {
 	Department         Opt[string]  `json:"department"`
 	DailyCapacityHours Opt[float64] `json:"daily_capacity_hours"`
 	CalendarID         Opt[string]  `json:"calendar_id"`
+	// UserID links the resource to a user (a person) or, with null, unlinks
+	// it (a generic resource). A user has at most one resource.
+	UserID Opt[string] `json:"user_id"`
 }
 
 // RateCard is a cost (and optional bill) rate per hour, for one resource or
@@ -80,11 +87,13 @@ func requireRates(a Actor) error {
 	return nil
 }
 
-const resourceCols = `id, user_id, display_name, role_name, department, daily_capacity_hours::float8, is_generic, skills, calendar_id`
+const resourceCols = `id, user_id, display_name, role_name, department, daily_capacity_hours::float8, is_generic, skills, calendar_id,
+	(SELECT u.display_name FROM app_user u WHERE u.id = resource.user_id), (SELECT u.email FROM app_user u WHERE u.id = resource.user_id)`
 
 func scanResource(row pgx.Row) (Resource, error) {
 	var r Resource
-	err := row.Scan(&r.ID, &r.UserID, &r.DisplayName, &r.RoleName, &r.Department, &r.DailyCapacityHours, &r.Generic, &r.Skills, &r.CalendarID)
+	err := row.Scan(&r.ID, &r.UserID, &r.DisplayName, &r.RoleName, &r.Department, &r.DailyCapacityHours, &r.Generic, &r.Skills, &r.CalendarID,
+		&r.UserName, &r.UserEmail)
 	return r, err
 }
 
@@ -209,8 +218,19 @@ func (s *Service) UpdateResource(ctx context.Context, a Actor, id string, in Res
 			}
 			u.set("calendar_id", "::uuid", in.CalendarID.arg())
 		}
+		if in.UserID.Set {
+			if err := checkRef(ctx, tx, "user_id", `SELECT 1 FROM app_user WHERE id = $1`, ptrOf(in.UserID)); err != nil {
+				return err
+			}
+			u.set("user_id", "::uuid", in.UserID.arg())
+			u.set("is_generic", "", !in.UserID.Valid)
+		}
 		if len(u.sets) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE resource SET `+u.clause()+` WHERE id = `+u.bind(before.ID), u.args...); err != nil {
+			_, err := tx.Exec(ctx, `UPDATE resource SET `+u.clause()+` WHERE id = `+u.bind(before.ID), u.args...)
+			if isUnique(err) {
+				return apperr.Conflict("resource_user_taken", "this user already has a resource; unlink it there first")
+			}
+			if err != nil {
 				return err
 			}
 		}
