@@ -37,5 +37,15 @@ docker compose up -d --build
 ## Durum
 
 Faz 1 iskeleti: HTTP sunucusu, gömülü arayüz, zamanlama motoru (CPM),
-çekirdek veritabanı şeması (RLS ile tenant izolasyonu), CI. Veritabanı
-bağlantısı (pgx) ve ilk CRUD uçları sıradaki adım.
+çekirdek veritabanı şeması (RLS ile tenant izolasyonu), veritabanı bağlantısı
+(açılışta migration, `/readyz`), CI. Sıradaki adım: kimlik doğrulama ve ilk
+CRUD uçları.
+
+Uç noktalar: `/healthz` (süreç ayakta), `/readyz` (veritabanı erişilebilir),
+`/api/v1/version`.
+
+Veritabanı entegrasyon testleri için:
+
+```bash
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres go test ./internal/db/
+```

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/krmylmz/hybrid-pm/internal/config"
+	"github.com/krmylmz/hybrid-pm/internal/db"
 	"github.com/krmylmz/hybrid-pm/internal/httpapi"
 	"github.com/krmylmz/hybrid-pm/web"
 )
@@ -40,8 +41,27 @@ func run() error {
 	}
 	log := slog.New(handler)
 
-	// TODO(db): open the pgx pool from cfg.DatabaseURL and run
-	// migrate.Up(migrations.FS) on start-up once pgx is added (see CLAUDE.md).
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	var ready func(context.Context) error
+	if cfg.DatabaseURL == "" {
+		log.Warn("DATABASE_URL not set: running without a database (dev only); /readyz reports 503")
+	} else {
+		if cfg.MigrateOnStart {
+			applied, err := db.Migrate(ctx, cfg.MigrationDatabaseURL)
+			if err != nil {
+				return err
+			}
+			log.Info("migrations", "applied", applied)
+		}
+		pool, err := db.Open(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		ready = db.Ready(pool)
+	}
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -49,15 +69,13 @@ func run() error {
 			Log:   log,
 			Build: httpapi.BuildInfo{Version: version, Commit: commit},
 			Web:   web.Dist(),
+			Ready: ready,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	errc := make(chan error, 1)
 	go func() {

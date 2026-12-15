@@ -10,18 +10,27 @@ import (
 )
 
 type Config struct {
-	Env             string        // "dev" | "prod"
-	HTTPAddr        string        // listen address, e.g. ":8080"
-	DatabaseURL     string        // postgres://...
-	ShutdownTimeout time.Duration // graceful shutdown window
+	Env         string // "dev" | "prod"
+	HTTPAddr    string // listen address, e.g. ":8080"
+	DatabaseURL string // app connection; in prod a NON-owner role so RLS applies
+	// MigrationDatabaseURL is used to apply migrations (a schema-owner role).
+	// Defaults to DatabaseURL.
+	MigrationDatabaseURL string
+	MigrateOnStart       bool          // apply pending migrations at start-up
+	ShutdownTimeout      time.Duration // graceful shutdown window
 }
 
 func Load() (Config, error) {
 	c := Config{
-		Env:             getenv("APP_ENV", "dev"),
-		HTTPAddr:        getenv("HTTP_ADDR", ":8080"),
-		DatabaseURL:     os.Getenv("DATABASE_URL"),
-		ShutdownTimeout: 15 * time.Second,
+		Env:                  getenv("APP_ENV", "dev"),
+		HTTPAddr:             getenv("HTTP_ADDR", ":8080"),
+		DatabaseURL:          os.Getenv("DATABASE_URL"),
+		MigrationDatabaseURL: os.Getenv("MIGRATION_DATABASE_URL"),
+		MigrateOnStart:       getenv("MIGRATE_ON_START", "true") == "true",
+		ShutdownTimeout:      15 * time.Second,
+	}
+	if c.MigrationDatabaseURL == "" {
+		c.MigrationDatabaseURL = c.DatabaseURL
 	}
 	if v := os.Getenv("SHUTDOWN_TIMEOUT_SECONDS"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -32,6 +41,9 @@ func Load() (Config, error) {
 	}
 	if c.Env != "dev" && c.Env != "prod" {
 		return c, fmt.Errorf("APP_ENV must be dev or prod, got %q", c.Env)
+	}
+	if c.Env == "prod" && c.DatabaseURL == "" {
+		return c, fmt.Errorf("DATABASE_URL is required when APP_ENV=prod")
 	}
 	return c, nil
 }

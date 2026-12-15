@@ -4,7 +4,8 @@ info:
   version: 0.1.0
   description: |
     REST API of Hybrid PM. Spec-first: endpoints are added here before they are
-    implemented. Implemented today: /healthz and /api/v1/version. The other
+    implemented. Implemented today: /healthz, /readyz (outside /api/v1) and
+    /api/v1/version. The other
     paths are the first planned resources (FR-2xx projects, FR-3xx work items).
 servers:
   - url: /api/v1
