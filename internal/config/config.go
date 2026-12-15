@@ -1,0 +1,44 @@
+// Package config loads runtime settings from environment variables.
+// Keep the surface small: every new setting needs a sane default.
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Config struct {
+	Env             string        // "dev" | "prod"
+	HTTPAddr        string        // listen address, e.g. ":8080"
+	DatabaseURL     string        // postgres://...
+	ShutdownTimeout time.Duration // graceful shutdown window
+}
+
+func Load() (Config, error) {
+	c := Config{
+		Env:             getenv("APP_ENV", "dev"),
+		HTTPAddr:        getenv("HTTP_ADDR", ":8080"),
+		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		ShutdownTimeout: 15 * time.Second,
+	}
+	if v := os.Getenv("SHUTDOWN_TIMEOUT_SECONDS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return c, fmt.Errorf("SHUTDOWN_TIMEOUT_SECONDS must be a positive integer, got %q", v)
+		}
+		c.ShutdownTimeout = time.Duration(n) * time.Second
+	}
+	if c.Env != "dev" && c.Env != "prod" {
+		return c, fmt.Errorf("APP_ENV must be dev or prod, got %q", c.Env)
+	}
+	return c, nil
+}
+
+func getenv(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}

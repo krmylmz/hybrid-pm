@@ -1,0 +1,79 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func newTestHandler() http.Handler {
+	web := fstest.MapFS{
+		"index.html":      {Data: []byte("<html>app</html>")},
+		"assets/app-1.js": {Data: []byte("console.log(1)")},
+	}
+	return NewHandler(Deps{
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Build: BuildInfo{Version: "test", Commit: "abc"},
+		Web:   web,
+	})
+}
+
+func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+func TestHealthz(t *testing.T) {
+	rec := get(t, newTestHandler(), "/healthz")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if rec.Header().Get("X-Request-ID") == "" {
+		t.Fatal("missing X-Request-ID")
+	}
+}
+
+func TestVersion(t *testing.T) {
+	rec := get(t, newTestHandler(), "/api/v1/version")
+	var b BuildInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Version != "test" || b.Commit != "abc" {
+		t.Fatalf("got %+v", b)
+	}
+}
+
+func TestUnknownAPIRouteIsJSON404(t *testing.T) {
+	rec := get(t, newTestHandler(), "/api/v1/nope")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("content-type = %q", rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestSPAFallback(t *testing.T) {
+	rec := get(t, newTestHandler(), "/projects/HPM/plan")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "app") {
+		t.Fatalf("status = %d body = %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAssetsAreImmutable(t *testing.T) {
+	rec := get(t, newTestHandler(), "/assets/app-1.js")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("cache-control = %q", rec.Header().Get("Cache-Control"))
+	}
+}

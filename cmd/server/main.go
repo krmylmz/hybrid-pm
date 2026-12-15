@@ -1,0 +1,80 @@
+// Command server runs the Hybrid PM HTTP server: REST API + embedded web app.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/krmylmz/hybrid-pm/internal/config"
+	"github.com/krmylmz/hybrid-pm/internal/httpapi"
+	"github.com/krmylmz/hybrid-pm/web"
+)
+
+// Set at build time: -ldflags "-X main.version=... -X main.commit=..."
+var (
+	version = "dev"
+	commit  = "none"
+)
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	var handler slog.Handler = slog.NewTextHandler(os.Stdout, nil)
+	if cfg.Env == "prod" {
+		handler = slog.NewJSONHandler(os.Stdout, nil)
+	}
+	log := slog.New(handler)
+
+	// TODO(db): open the pgx pool from cfg.DatabaseURL and run
+	// migrate.Up(migrations.FS) on start-up once pgx is added (see CLAUDE.md).
+
+	srv := &http.Server{
+		Addr: cfg.HTTPAddr,
+		Handler: httpapi.NewHandler(httpapi.Deps{
+			Log:   log,
+			Build: httpapi.BuildInfo{Version: version, Commit: commit},
+			Web:   web.Dist(),
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", cfg.HTTPAddr, "env", cfg.Env, "version", version)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+		close(errc)
+	}()
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+	return srv.Shutdown(sctx)
+}
