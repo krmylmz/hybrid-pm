@@ -20,6 +20,7 @@ import Backlog from './Backlog'
 import Board from './Board'
 import SprintReports from './SprintReports'
 import WorkItemPanel from './WorkItemPanel'
+import ItemList from './ItemList'
 import Budget from './Budget'
 import Dashboard from './Dashboard'
 import Costs from './Costs'
@@ -178,14 +179,6 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
   const critical = new Set((sched?.items ?? []).filter((i) => i.critical).map((i) => i.id))
   const warnings = new Map((sched?.items ?? []).filter((i) => i.warnings?.length).map((i) => [i.id, i.warnings!.join('; ')]))
 
-  async function remove(w: WorkItem) {
-    try {
-      await api('DELETE', `/work-items/${w.id}`)
-      load()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    }
-  }
 
   return (
     <section className="page">
@@ -267,53 +260,19 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
         ) : items.length === 0 ? (
           <p className="muted">Henüz iş öğesi yok.</p>
         ) : (
-          <table className="grid">
-            <thead>
-              <tr>
-                <th>WBS</th>
-                <th>Anahtar</th>
-                <th>Tip</th>
-                <th>Başlık</th>
-                <th>Durum</th>
-                <th>Süre (gün)</th>
-                <th>Başlangıç</th>
-                <th>Bitiş</th>
-                <th>Tahmin (sa)</th>
-                <th>SP</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((w) => (
-                <tr key={w.id} style={critical.has(w.id) ? { fontWeight: 600 } : undefined} title={warnings.get(w.id)}>
-                  <td>{w.wbs}</td>
-                  <td>{w.key}</td>
-                  <td>{TYPE_LABEL[w.type]}</td>
-                  <td style={{ paddingLeft: 8 + (w.wbs.split('.').length - 1) * 16 }}>
-                    <button className="link" onClick={() => setOpen(w.id)}>
-                      {w.title}
-                    </button>
-                  </td>
-                  <td>{w.status}</td>
-                  <td>{w.duration_days ?? ''}</td>
-                  <td>{w.start_date ?? ''}</td>
-                  <td>
-                    {w.finish_date ?? ''}
-                    {warnings.has(w.id) ? ' ⚠' : ''}
-                  </td>
-                  <td>{w.estimate_hours ?? ''}</td>
-                  <td>{w.story_points ?? ''}</td>
-                  <td>
-                    {canWrite && (
-                      <button className="link" onClick={() => remove(w)} aria-label={`${w.key} sil`}>
-                        Sil
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ItemList
+            projectKey={projectKey}
+            items={items}
+            typeLabel={TYPE_LABEL}
+            canWrite={canWrite}
+            critical={critical}
+            warnings={warnings}
+            onOpen={setOpen}
+            onChanged={() => {
+              load()
+              setStamp((n) => n + 1)
+            }}
+          />
         )}
         </>
       )}

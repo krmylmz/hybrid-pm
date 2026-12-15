@@ -90,6 +90,8 @@ export type WorkItem = {
   assignee_id?: string | null
   assignee?: string | null
   sprint_id?: string | null
+  priority?: number
+  deadline?: string | null
 }
 
 export type ScheduledItem = {

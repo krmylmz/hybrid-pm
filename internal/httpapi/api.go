@@ -250,6 +250,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	// Effort report (FR-804) and downloads (FR-807): ?format=csv|xlsx.
 	h("GET /api/v1/reports/effort", a.effortReport)
 	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
+	// Bulk edit (FR-310): {ids, patch} or {ids, delete: true}, all or nothing.
+	h("POST /api/v1/projects/{key}/work-items/bulk", a.bulkEditWorkItems)
 	// Capacity and resource load (FR-701, FR-702): ?from=&weeks= (<= 26).
 	h("GET /api/v1/capacity", a.capacity)
 	// My work (FR-502): the caller's items across projects, ?today=&done=true.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -411,17 +412,33 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 
 // UpdateWorkItem applies a merge patch; a parent change moves the subtree.
 func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in WorkItemPatch) (WorkItem, error) {
+	u, err := patchSets(in)
+	if err != nil {
+		return WorkItem{}, err
+	}
+	var w WorkItem
+	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		var err error
+		w, err = updateItemTx(ctx, tx, a, ref, in, u)
+		return err
+	})
+	return w, err
+}
+
+// patchSets validates the patch fields that need no database and turns
+// them into SET clauses.
+func patchSets(in WorkItemPatch) (update, error) {
 	var u update
 	if in.Title.Set {
 		t, err := validateTitle(in.Title.V)
 		if err != nil || !in.Title.Valid {
-			return WorkItem{}, apperr.Invalid("title", "required, at most 500 characters")
+			return u, apperr.Invalid("title", "required, at most 500 characters")
 		}
 		u.set("title", "", t)
 	}
 	if in.Type.Set {
 		if !in.Type.Valid || !itemTypes[in.Type.V] {
-			return WorkItem{}, apperr.Invalid("type", "must be one of phase, epic, feature, story, task, subtask, bug, milestone")
+			return u, apperr.Invalid("type", "must be one of phase, epic, feature, story, task, subtask, bug, milestone")
 		}
 		u.set("item_type", "", in.Type.V)
 	}
@@ -430,13 +447,13 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 	}
 	if in.Status.Set {
 		if !in.Status.Valid || !statusRe.MatchString(in.Status.V) {
-			return WorkItem{}, apperr.Invalid("status", "lowercase identifier, at most 40 characters")
+			return u, apperr.Invalid("status", "lowercase identifier, at most 40 characters")
 		}
 		u.set("status", "", in.Status.V)
 	}
 	if in.Priority.Set {
 		if !in.Priority.Valid || in.Priority.V < 1 || in.Priority.V > 5 {
-			return WorkItem{}, apperr.Invalid("priority", "must be between 1 and 5")
+			return u, apperr.Invalid("priority", "must be between 1 and 5")
 		}
 		u.set("priority", "", in.Priority.V)
 	}
@@ -445,7 +462,7 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 		o   Opt[string]
 	}{{"start_date", in.StartDate}, {"finish_date", in.FinishDate}, {"deadline", in.Deadline}} {
 		if err := checkOptDate(d.col, d.o); err != nil {
-			return WorkItem{}, err
+			return u, err
 		}
 		if d.o.Set {
 			u.set(d.col, "::date", d.o.arg())
@@ -453,16 +470,16 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 	}
 	if in.DurationDays.Set {
 		if in.DurationDays.Valid && in.DurationDays.V < 0 {
-			return WorkItem{}, apperr.Invalid("duration_days", "must not be negative")
+			return u, apperr.Invalid("duration_days", "must not be negative")
 		}
 		u.set("duration_days", "", in.DurationDays.arg())
 	}
 	if in.ConstraintType.Set || in.ConstraintDate.Set {
 		if in.ConstraintType.Set && (!in.ConstraintType.Valid || !constraintTypes[in.ConstraintType.V]) {
-			return WorkItem{}, apperr.Invalid("constraint_type", "one of asap, start_no_earlier_than, finish_no_later_than, must_start_on")
+			return u, apperr.Invalid("constraint_type", "one of asap, start_no_earlier_than, finish_no_later_than, must_start_on")
 		}
 		if err := checkOptDate("constraint_date", in.ConstraintDate); err != nil {
-			return WorkItem{}, err
+			return u, err
 		}
 		if in.ConstraintType.Set {
 			u.set("constraint_type", "", in.ConstraintType.V)
@@ -479,7 +496,7 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 		o   Opt[float64]
 	}{{"estimate_hours", in.EstimateHours}, {"remaining_hours", in.RemainingHours}, {"story_points", in.StoryPoints}} {
 		if err := checkNonNeg(n.col, ptrOf(n.o)); err != nil {
-			return WorkItem{}, err
+			return u, err
 		}
 		if n.o.Set {
 			u.set(n.col, "", n.o.arg())
@@ -487,94 +504,97 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 	}
 	if in.PercentComplete.Set {
 		if err := checkPercent(ptrOf(in.PercentComplete)); err != nil {
-			return WorkItem{}, err
+			return u, err
 		}
 		u.set("percent_complete", "", in.PercentComplete.arg())
 	}
 	if in.SortOrder.Set {
 		if !in.SortOrder.Valid {
-			return WorkItem{}, apperr.Invalid("sort_order", "must be a number")
+			return u, apperr.Invalid("sort_order", "must be a number")
 		}
 		u.set("sort_order", "", in.SortOrder.V)
 	}
 
+	return u, nil
+}
+
+// updateItemTx applies a validated patch to one item inside tx.
+func updateItemTx(ctx context.Context, tx pgx.Tx, a Actor, ref string, in WorkItemPatch, u update) (WorkItem, error) {
+	u.sets, u.args = slices.Clone(u.sets), slices.Clone(u.args)
 	var w WorkItem
-	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		before, err := getItem(ctx, tx, ref, true)
-		if err != nil {
-			return err
+	before, err := getItem(ctx, tx, ref, true)
+	if err != nil {
+		return w, err
+	}
+	if err := requireFor(ctx, tx, a, before.projectID, AccessWrite, "work item"); err != nil {
+		return w, err
+	}
+	if err := withWBS(ctx, tx, &before); err != nil {
+		return w, err
+	}
+	var projectID string
+	var archived *time.Time
+	if err := tx.QueryRow(ctx, `SELECT p.id, p.archived_at FROM project p JOIN work_item w ON w.project_id = p.id
+		WHERE w.id = $1`, before.ID).Scan(&projectID, &archived); err != nil {
+		return w, err
+	}
+	if archived != nil {
+		return w, errArchived
+	}
+	if in.SprintID.Set {
+		if err := checkSprint(ctx, tx, projectID, ptrOf(in.SprintID)); err != nil {
+			return w, err
 		}
-		if err := requireFor(ctx, tx, a, before.projectID, AccessWrite, "work item"); err != nil {
-			return err
+		u.set("sprint_id", "", in.SprintID.arg())
+	}
+	if in.AssigneeID.Set {
+		if err := checkRef(ctx, tx, "assignee_id", `SELECT 1 FROM app_user WHERE id = $1 AND status <> 'disabled'`, ptrOf(in.AssigneeID)); err != nil {
+			return w, err
 		}
-		if err := withWBS(ctx, tx, &before); err != nil {
-			return err
+		u.set("assignee_id", "::uuid", in.AssigneeID.arg())
+	}
+	newType := before.Type
+	if in.Type.Set {
+		newType = in.Type.V
+	}
+	if newType == "milestone" && before.Type != "milestone" {
+		var kids int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM work_item WHERE parent_id = $1 AND deleted_at IS NULL`,
+			before.ID).Scan(&kids); err != nil {
+			return w, err
 		}
-		var projectID string
-		var archived *time.Time
-		if err := tx.QueryRow(ctx, `SELECT p.id, p.archived_at FROM project p JOIN work_item w ON w.project_id = p.id
-			WHERE w.id = $1`, before.ID).Scan(&projectID, &archived); err != nil {
-			return err
+		if kids > 0 {
+			return w, apperr.Invalid("type", "an item with children cannot become a milestone")
 		}
-		if archived != nil {
-			return errArchived
+	}
+	if in.ParentID.Set && !sameParent(before.ParentID, in.ParentID) {
+		if err := move(ctx, tx, before, projectID, in, &u); err != nil {
+			return w, err
 		}
-		if in.SprintID.Set {
-			if err := checkSprint(ctx, tx, projectID, ptrOf(in.SprintID)); err != nil {
-				return err
-			}
-			u.set("sprint_id", "", in.SprintID.arg())
+	}
+	if len(u.sets) > 0 {
+		u.sets = append(u.sets, "updated_at = now()")
+		id := u.bind(before.ID)
+		if _, err := tx.Exec(ctx, `UPDATE work_item SET `+u.clause()+` WHERE id = `+id, u.args...); err != nil {
+			return w, mapDBError(err)
 		}
-		if in.AssigneeID.Set {
-			if err := checkRef(ctx, tx, "assignee_id", `SELECT 1 FROM app_user WHERE id = $1 AND status <> 'disabled'`, ptrOf(in.AssigneeID)); err != nil {
-				return err
-			}
-			u.set("assignee_id", "::uuid", in.AssigneeID.arg())
-		}
-		newType := before.Type
-		if in.Type.Set {
-			newType = in.Type.V
-		}
-		if newType == "milestone" && before.Type != "milestone" {
-			var kids int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM work_item WHERE parent_id = $1 AND deleted_at IS NULL`,
-				before.ID).Scan(&kids); err != nil {
-				return err
-			}
-			if kids > 0 {
-				return apperr.Invalid("type", "an item with children cannot become a milestone")
-			}
-		}
-		if in.ParentID.Set && !sameParent(before.ParentID, in.ParentID) {
-			if err := move(ctx, tx, before, projectID, in, &u); err != nil {
-				return err
-			}
-		}
-		if len(u.sets) > 0 {
-			u.sets = append(u.sets, "updated_at = now()")
-			id := u.bind(before.ID)
-			if _, err := tx.Exec(ctx, `UPDATE work_item SET `+u.clause()+` WHERE id = `+id, u.args...); err != nil {
-				return mapDBError(err)
-			}
-		}
-		if w, err = getItem(ctx, tx, before.ID, false); err != nil {
-			return err
-		}
-		if err := withWBS(ctx, tx, &w); err != nil {
-			return err
-		}
-		if len(u.sets) == 0 {
-			return nil
-		}
-		if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
-			return err
-		}
-		if err := onItemChanged(ctx, tx, a, before, w); err != nil {
-			return err
-		}
-		return audit(ctx, tx, a, "work_item", w.ID, "update", before, w)
-	})
-	return w, err
+	}
+	if w, err = getItem(ctx, tx, before.ID, false); err != nil {
+		return w, err
+	}
+	if err := withWBS(ctx, tx, &w); err != nil {
+		return w, err
+	}
+	if len(u.sets) == 0 {
+		return w, nil
+	}
+	if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
+		return w, err
+	}
+	if err := onItemChanged(ctx, tx, a, before, w); err != nil {
+		return w, err
+	}
+	return w, audit(ctx, tx, a, "work_item", w.ID, "update", before, w)
 }
 
 func sameParent(cur *string, next Opt[string]) bool {
@@ -627,27 +647,32 @@ func (s *Service) DeleteWorkItem(ctx context.Context, a Actor, ref string) error
 		if err != nil {
 			return err
 		}
-		if err := requireFor(ctx, tx, a, w.projectID, AccessWrite, "work item"); err != nil {
-			return err
-		}
-		var projectID string
-		var archived *time.Time
-		if err := tx.QueryRow(ctx, `SELECT p.id, p.archived_at FROM project p JOIN work_item w ON w.project_id = p.id
-			WHERE w.id = $1`, w.ID).Scan(&projectID, &archived); err != nil {
-			return err
-		}
-		if archived != nil {
-			return errArchived
-		}
-		if _, err := tx.Exec(ctx, `UPDATE work_item SET deleted_at = now(), updated_at = now()
-			WHERE project_id = $1 AND path <@ $2::ltree AND deleted_at IS NULL`, projectID, w.path); err != nil {
-			return err
-		}
-		if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
-			return err
-		}
-		return audit(ctx, tx, a, "work_item", w.ID, "delete", w, nil)
+		return deleteItemTx(ctx, tx, a, w)
 	})
+}
+
+// deleteItemTx soft-deletes an item and its subtree inside tx.
+func deleteItemTx(ctx context.Context, tx pgx.Tx, a Actor, w WorkItem) error {
+	if err := requireFor(ctx, tx, a, w.projectID, AccessWrite, "work item"); err != nil {
+		return err
+	}
+	var projectID string
+	var archived *time.Time
+	if err := tx.QueryRow(ctx, `SELECT p.id, p.archived_at FROM project p JOIN work_item w ON w.project_id = p.id
+		WHERE w.id = $1`, w.ID).Scan(&projectID, &archived); err != nil {
+		return err
+	}
+	if archived != nil {
+		return errArchived
+	}
+	if _, err := tx.Exec(ctx, `UPDATE work_item SET deleted_at = now(), updated_at = now()
+		WHERE project_id = $1 AND path <@ $2::ltree AND deleted_at IS NULL`, projectID, w.path); err != nil {
+		return err
+	}
+	if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
+		return err
+	}
+	return audit(ctx, tx, a, "work_item", w.ID, "delete", w, nil)
 }
 
 // canParent enforces the first-cut hierarchy rule: milestones are leaves.
