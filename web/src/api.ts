@@ -583,3 +583,32 @@ export type EffortReport = {
   billable_hours: number
   approved_hours: number
 }
+
+// Notifications (FR-901..FR-903).
+export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold'
+export type AppNotification = {
+  id: string
+  kind: NotificationKind
+  title: string
+  body: string | null
+  project_key: string | null
+  work_item_key: string | null
+  actor_id: string | null
+  actor: string | null
+  created_at: string
+  read_at: string | null
+}
+export type NotificationPage = { items: AppNotification[]; unread: number }
+export type NotificationPref = { kind: NotificationKind; in_app: boolean; email: boolean }
+export type Watchers = { watching: boolean; items: { user_id: string; display_name: string }[] }
+
+export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
+  mention: 'Sizden bahsedildi',
+  assigned: 'Size atandı',
+  comment: 'Yeni yorum',
+  status: 'Durum değişti',
+  time_rejected: 'Zaman girişi reddedildi',
+  deadline_soon: 'Son tarih yaklaşıyor',
+  milestone_soon: 'Kilometre taşı yaklaşıyor',
+  budget_threshold: 'Bütçe eşiği aşıldı',
+}

@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, NOTIFICATION_LABEL, type AppNotification, type NotificationPage, type Project } from './api'
+import WorkItemPanel from './WorkItemPanel'
+
+const POLL_MS = 60_000
+
+function ago(s: string): string {
+  const min = Math.round((Date.now() - new Date(s).getTime()) / 60_000)
+  if (min < 1) return 'şimdi'
+  if (min < 60) return `${min} dk önce`
+  if (min < 24 * 60) return `${Math.round(min / 60)} sa önce`
+  return new Date(s).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })
+}
+
+// Notification center (FR-901): a bell with the unread count in the top
+// bar; the list opens below it, a click opens the work item panel.
+export default function Notifications() {
+  const [page, setPage] = useState<NotificationPage>({ items: [], unread: 0 })
+  const [open, setOpen] = useState(false)
+  const [onlyUnread, setOnlyUnread] = useState(false)
+  const [item, setItem] = useState<{ ref: string; project: string; canWrite: boolean } | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+
+  const load = useCallback(() => {
+    api<NotificationPage>('GET', `/notifications?limit=50${onlyUnread ? '&unread=true' : ''}`)
+      .then(setPage)
+      .catch(() => {})
+  }, [onlyUnread])
+  useEffect(() => {
+    load()
+    const t = window.setInterval(load, POLL_MS)
+    return () => window.clearInterval(t)
+  }, [load])
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  async function markRead(body: { ids?: string[]; all?: boolean }) {
+    await api('POST', '/notifications/read', body).catch(() => {})
+    load()
+  }
+
+  async function openItem(n: AppNotification) {
+    if (!n.read_at) void markRead({ ids: [n.id] })
+    if (!n.work_item_key || !n.project_key) return
+    setOpen(false)
+    try {
+      const p = await api<Project>('GET', `/projects/${n.project_key}`)
+      setItem({ ref: n.work_item_key, project: n.project_key, canWrite: p.access !== 'read' })
+    } catch {
+      // The item or project is gone or hidden now; the entry stays as text.
+    }
+  }
+
+  return (
+    <div className="notif" ref={box}>
+      <button className="notif-bell" aria-label={`Bildirimler, ${page.unread} okunmamış`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 16a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 12.6V9a6 6 0 0 0-6-6Zm-2.5 16a2.5 2.5 0 0 0 5 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        </svg>
+        {page.unread > 0 && <span className="notif-count">{page.unread > 99 ? '99+' : page.unread}</span>}
+      </button>
+      {open && (
+        <div className="notif-menu" role="dialog" aria-label="Bildirimler">
+          <div className="notif-head">
+            <strong>Bildirimler</strong>
+            <label className="muted">
+              <input type="checkbox" checked={onlyUnread} onChange={(e) => setOnlyUnread(e.target.checked)} /> Yalnızca okunmamış
+            </label>
+            <button className="link" disabled={page.unread === 0} onClick={() => void markRead({ all: true })}>
+              Tümünü okundu say
+            </button>
+          </div>
+          {page.items.length === 0 ? (
+            <p className="muted notif-empty">Bildirim yok.</p>
+          ) : (
+            <ul className="notif-list">
+              {page.items.map((n) => (
+                <li key={n.id} className={n.read_at ? '' : 'unread'}>
+                  <button className="notif-item" onClick={() => void openItem(n)}>
+                    <span className="notif-kind">
+                      {NOTIFICATION_LABEL[n.kind] ?? n.kind}
+                      {n.actor && <span className="muted"> · {n.actor}</span>}
+                      <span className="muted notif-ago">{ago(n.created_at)}</span>
+                    </span>
+                    <span className="notif-title">{n.title}</span>
+                    {n.body && <span className="notif-body">{n.body}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {item && <WorkItemPanel itemRef={item.ref} projectKey={item.project} canWrite={item.canWrite} onClose={() => setItem(null)} onChanged={() => {}} />}
+    </div>
+  )
+}

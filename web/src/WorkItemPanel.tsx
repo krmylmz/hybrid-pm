@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { api, upload, type Activity, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type WorkItemDetail } from './api'
+import { api, upload, type Activity, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
 
 type Tab = 'details' | 'comments' | 'activity'
 
@@ -23,6 +23,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
   const [members, setMembers] = useState<ProjectMember[]>([])
   const [statuses, setStatuses] = useState<{ status: string; name: string }[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [watchers, setWatchers] = useState<Watchers | null>(null)
 
   const load = useCallback(() => {
     api<WorkItemDetail>('GET', `/work-items/${itemRef}`)
@@ -30,6 +31,20 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
       .catch((e: Error) => setError(e.message))
   }, [itemRef])
   useEffect(load, [load])
+  useEffect(() => {
+    api<Watchers>('GET', `/work-items/${itemRef}/watchers`)
+      .then(setWatchers)
+      .catch(() => setWatchers(null))
+  }, [itemRef])
+
+  async function toggleWatch() {
+    if (!watchers) return
+    try {
+      setWatchers(await api<Watchers>(watchers.watching ? 'DELETE' : 'PUT', `/work-items/${itemRef}/watch`, watchers.watching ? undefined : {}))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
   useEffect(() => {
     api<{ items: ProjectMember[] }>('GET', `/projects/${projectKey}/members`)
       .then((r) => setMembers(r.items.filter((m) => m.status !== 'disabled')))
@@ -62,9 +77,16 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
     <aside className="wp-panel" role="dialog" aria-label="İş öğesi ayrıntısı">
       <header className="wp-head">
         <span className="bl-key">{item?.key ?? itemRef}</span>
-        <button className="link" onClick={onClose} aria-label="Kapat">
-          ✕
-        </button>
+        <span className="wp-watch">
+          {watchers && (
+            <button className="link" aria-pressed={watchers.watching} onClick={() => void toggleWatch()} title={watchers.items.map((w) => w.display_name).join(', ')}>
+              {watchers.watching ? 'İzlemeyi bırak' : 'İzle'} · {watchers.items.length}
+            </button>
+          )}
+          <button className="link" onClick={onClose} aria-label="Kapat">
+            ✕
+          </button>
+        </span>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {!item ? (
