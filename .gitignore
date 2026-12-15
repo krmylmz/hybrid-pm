@@ -1,0 +1,19 @@
+# Go
+/bin/
+*.test
+*.out
+coverage.*
+
+# Web
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+*.tsbuildinfo
+
+# Env / local
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
