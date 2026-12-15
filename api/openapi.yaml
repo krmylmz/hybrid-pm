@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hybrid PM API
-  version: 0.3.0
+  version: 0.3.1
   description: |
     REST API of Hybrid PM (FR-1001). Every route under /api/v1 is documented
     here; a test fails when a route is missing. Served at GET /api/v1/openapi.yaml. Outside /api/v1: /healthz and /readyz.
@@ -3268,6 +3268,56 @@ paths:
                 xml:
                   type: string
                   description: The MSPDI document, at most 20 MB
+                dry_run:
+                  type: boolean
+                  description: check and report, write nothing
+      responses:
+        '201':
+          description: Imported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '200':
+          description: Dry run result (nothing written)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/import/jira:
+    post:
+      tags:
+      - Import and export
+      operationId: importJira
+      summary: Import a Jira CSV issue export into the project; dry_run checks only (FR-1005, managers)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - csv
+              properties:
+                csv:
+                  type: string
+                  description: The CSV text of a Jira issue export, at most 20 MB
                 dry_run:
                   type: boolean
                   description: check and report, write nothing

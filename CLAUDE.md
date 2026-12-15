@@ -136,6 +136,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/msproject` — pure MSPDI (MS Project XML) reader/writer (FR-1004, ADR 0031). `project/msimport.go`:
   `POST /projects/{key}/import/msproject` `{xml, dry_run}` (managers, one tx via `createItemTx`, one cycle check,
   skipped links become warnings) and `GET /projects/{key}/export/msproject`. Resources are not mapped.
+- `internal/jira` — pure Jira CSV export reader (FR-1005, ADR 0032). `project/jiraimport.go`:
+  `POST /projects/{key}/import/jira` `{csv, dry_run}`, same flow as MS Project; parent = Parent id else Epic Link,
+  status by board column name / status category, Blocks → FS links. Imports run with `quiet(ctx)` (no notifications).
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.

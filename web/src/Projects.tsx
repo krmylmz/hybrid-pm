@@ -21,7 +21,7 @@ import Board from './Board'
 import SprintReports from './SprintReports'
 import WorkItemPanel from './WorkItemPanel'
 import ItemList from './ItemList'
-import MSProjectImport from './MSProjectImport'
+import FileImport from './FileImport'
 import Budget from './Budget'
 import Dashboard from './Dashboard'
 import Costs from './Costs'
@@ -223,7 +223,9 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
           {canManage ? (
             <>
               {' · '}
-              <MSProjectImport projectKey={projectKey} onDone={load} />
+              <FileImport kind="msproject" projectKey={projectKey} onDone={load} />
+              {' · '}
+              <FileImport kind="jira" projectKey={projectKey} onDone={load} />
             </>
           ) : (
             <>
