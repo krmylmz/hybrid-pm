@@ -81,6 +81,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert
   thresholds (`project.budget_warn_pct/alert_pct`). Managers edit; web tab "Bütçe".
+- `internal/project/sprint.go` — backlog and sprints (FR-407, FR-408, ADR 0019): stories, tasks,
+  bugs ordered by `work_item.backlog_rank`; `POST /backlog/move` plans + orders (members);
+  planned → active (one per project) → closed, committed/completed points frozen; managers run
+  sprints. "Done" = `doneStatuses()` (only `done` until board columns). `work_item.assignee_id`.
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.

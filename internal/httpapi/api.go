@@ -182,6 +182,16 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/projects/{key}/budget-lines", a.createBudgetLine)
 	h("PATCH /api/v1/budget-lines/{id}", a.updateBudgetLine)
 	h("DELETE /api/v1/budget-lines/{id}", a.deleteBudgetLine)
+	// Backlog and sprints (FR-407, FR-408): managers run sprints; members
+	// with write access plan and order items.
+	h("GET /api/v1/projects/{key}/sprints", a.listSprints)
+	h("POST /api/v1/projects/{key}/sprints", a.createSprint)
+	h("PATCH /api/v1/sprints/{id}", a.updateSprint)
+	h("DELETE /api/v1/sprints/{id}", a.deleteSprint)
+	h("POST /api/v1/sprints/{id}/start", a.startSprint)
+	h("POST /api/v1/sprints/{id}/close", a.closeSprint)
+	h("GET /api/v1/projects/{key}/backlog", a.backlog)
+	h("POST /api/v1/projects/{key}/backlog/move", a.moveBacklog)
 	// Earned value against a costed baseline (FR-607, FR-805).
 	h("GET /api/v1/projects/{key}/earned-value", a.earnedValue)
 	// Portfolios and programs (FR-201): everyone reads, admin and pmo define.
@@ -1031,6 +1041,93 @@ func (a *api) deleteBudgetLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) listSprints(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListSprints(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createSprint(w http.ResponseWriter, r *http.Request) {
+	var in project.SprintCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	sp, err := a.projects.CreateSprint(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, sp)
+}
+
+func (a *api) updateSprint(w http.ResponseWriter, r *http.Request) {
+	var in project.SprintPatch
+	if !decode(w, r, &in) {
+		return
+	}
+	sp, err := a.projects.UpdateSprint(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sp)
+}
+
+func (a *api) deleteSprint(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteSprint(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) startSprint(w http.ResponseWriter, r *http.Request) {
+	sp, err := a.projects.StartSprint(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sp)
+}
+
+func (a *api) closeSprint(w http.ResponseWriter, r *http.Request) {
+	var in project.SprintClose
+	if !decode(w, r, &in) {
+		return
+	}
+	res, err := a.projects.CloseSprint(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *api) backlog(w http.ResponseWriter, r *http.Request) {
+	b, err := a.projects.ProjectBacklog(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+func (a *api) moveBacklog(w http.ResponseWriter, r *http.Request) {
+	var in project.BacklogMove
+	if !decode(w, r, &in) {
+		return
+	}
+	b, err := a.projects.MoveBacklogItems(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
 }
 
 func (a *api) earnedValue(w http.ResponseWriter, r *http.Request) {

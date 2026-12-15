@@ -44,6 +44,8 @@ type WorkItem struct {
 	// reported (counts as 100 when the status is done, else 0).
 	PercentComplete *int      `json:"percent_complete"`
 	SprintID        *string   `json:"sprint_id"`
+	AssigneeID      *string   `json:"assignee_id"` // responsible person (FR-304)
+	Assignee        *string   `json:"assignee"`    // display name
 	SortOrder       float64   `json:"sort_order"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
@@ -71,6 +73,7 @@ type WorkItemCreate struct {
 	StoryPoints     *float64 `json:"story_points"`
 	PercentComplete *int     `json:"percent_complete"`
 	SprintID        *string  `json:"sprint_id"`
+	AssigneeID      *string  `json:"assignee_id"`
 	SortOrder       *float64 `json:"sort_order"` // default: after the last sibling
 }
 
@@ -94,6 +97,7 @@ type WorkItemPatch struct {
 	StoryPoints     Opt[float64] `json:"story_points"`
 	PercentComplete Opt[int]     `json:"percent_complete"`
 	SprintID        Opt[string]  `json:"sprint_id"`
+	AssigneeID      Opt[string]  `json:"assignee_id"`
 	SortOrder       Opt[float64] `json:"sort_order"`
 }
 
@@ -109,14 +113,15 @@ var (
 const itemCols = `w.id, p.key, w.parent_id, w.item_type, w.title, w.description, w.status, w.priority,
 	to_char(w.start_date, 'YYYY-MM-DD'), to_char(w.finish_date, 'YYYY-MM-DD'), to_char(w.deadline, 'YYYY-MM-DD'),
 	w.duration_days, w.constraint_type, to_char(w.constraint_date, 'YYYY-MM-DD'), w.estimate_hours::float8, w.remaining_hours::float8, w.story_points::float8,
-	w.percent_complete, w.sprint_id, w.sort_order, w.created_at, w.updated_at, w.seq, w.path::text, w.project_id`
+	w.percent_complete, w.sprint_id, w.assignee_id, (SELECT display_name FROM app_user WHERE id = w.assignee_id),
+	w.sort_order, w.created_at, w.updated_at, w.seq, w.path::text, w.project_id`
 
 func scanItem(row pgx.Row) (WorkItem, error) {
 	var w WorkItem
 	err := row.Scan(&w.ID, &w.ProjectKey, &w.ParentID, &w.Type, &w.Title, &w.Description, &w.Status, &w.Priority,
 		&w.StartDate, &w.FinishDate, &w.Deadline, &w.DurationDays,
 		&w.ConstraintType, &w.ConstraintDate, &w.EstimateHours, &w.RemainingHours,
-		&w.StoryPoints, &w.PercentComplete, &w.SprintID, &w.SortOrder, &w.CreatedAt, &w.UpdatedAt, &w.seq, &w.path, &w.projectID)
+		&w.StoryPoints, &w.PercentComplete, &w.SprintID, &w.AssigneeID, &w.Assignee, &w.SortOrder, &w.CreatedAt, &w.UpdatedAt, &w.seq, &w.path, &w.projectID)
 	w.Key = w.ProjectKey + "-" + strconv.FormatInt(w.seq, 10)
 	return w, err
 }
@@ -345,6 +350,9 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 		if err := checkSprint(ctx, tx, p.ID, in.SprintID); err != nil {
 			return err
 		}
+		if err := checkRef(ctx, tx, "assignee_id", `SELECT 1 FROM app_user WHERE id = $1 AND status <> 'disabled'`, in.AssigneeID); err != nil {
+			return err
+		}
 		// Allocate the next human key; the row lock serialises concurrent creates.
 		var seq int64
 		if err := tx.QueryRow(ctx, `UPDATE project SET next_item_seq = next_item_seq + 1
@@ -373,14 +381,14 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 			INSERT INTO work_item (tenant_id, project_id, parent_id, item_type, seq, path, sort_order,
 				title, description, status, priority, start_date, finish_date, deadline, duration_days,
 				estimate_hours, remaining_hours, story_points, sprint_id, created_by, constraint_type, constraint_date,
-				percent_complete)
+				percent_complete, assignee_id)
 			VALUES (app.current_tenant(), $1, $2, $3, $4, $5::ltree, $6, $7, $8, $9, $10,
-				$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19, $20, $21::date, $22)
+				$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19, $20, $21::date, $22, $23)
 			RETURNING id`,
 			p.ID, in.ParentID, in.Type, seq, path, *in.SortOrder, in.Title, in.Description, in.Status, priority,
 			in.StartDate, in.FinishDate, in.Deadline, in.DurationDays,
 			in.EstimateHours, in.RemainingHours, in.StoryPoints, in.SprintID, nilIfEmpty(a.UserID),
-			in.ConstraintType, in.ConstraintDate, in.PercentComplete).Scan(&id)
+			in.ConstraintType, in.ConstraintDate, in.PercentComplete, in.AssigneeID).Scan(&id)
 		if err != nil {
 			return mapDBError(err)
 		}
@@ -511,6 +519,12 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 			}
 			u.set("sprint_id", "", in.SprintID.arg())
 		}
+		if in.AssigneeID.Set {
+			if err := checkRef(ctx, tx, "assignee_id", `SELECT 1 FROM app_user WHERE id = $1 AND status <> 'disabled'`, ptrOf(in.AssigneeID)); err != nil {
+				return err
+			}
+			u.set("assignee_id", "::uuid", in.AssigneeID.arg())
+		}
 		newType := before.Type
 		if in.Type.Set {
 			newType = in.Type.V
@@ -637,10 +651,13 @@ func checkSprint(ctx context.Context, tx pgx.Tx, projectID string, id *string) e
 	if !uuidRe.MatchString(*id) {
 		return apperr.Invalid("sprint_id", "must be a UUID")
 	}
-	var one int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM sprint WHERE id = $1 AND project_id = $2`, *id, projectID).Scan(&one)
+	var state string
+	err := tx.QueryRow(ctx, `SELECT state FROM sprint WHERE id = $1 AND project_id = $2`, *id, projectID).Scan(&state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.Invalid("sprint_id", "no such sprint in this project")
+	}
+	if err == nil && state == "closed" {
+		return apperr.Invalid("sprint_id", "the sprint is closed")
 	}
 	return err
 }
