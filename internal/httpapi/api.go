@@ -123,8 +123,16 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/password-reset/confirm", a.confirmPasswordReset)
 	// Any role may change its own password, so no authorize here.
 	mux.Handle("POST /api/v1/auth/password", a.authenticate(http.HandlerFunc(a.changePassword)))
+	mux.HandleFunc("POST /api/v1/auth/invite/inspect", a.inspectInvite)
+	mux.HandleFunc("POST /api/v1/auth/invite/accept", a.acceptInvite)
 
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, a.authenticate(a.authorize(fn))) }
+	// User administration (FR-105). Listing is open to members (assignee
+	// pickers need it); changes are admin-only, checked in auth.Service.
+	h("GET /api/v1/users", a.listUsers)
+	h("POST /api/v1/users", a.inviteUser)
+	h("PATCH /api/v1/users/{id}", a.updateUser)
+	h("POST /api/v1/users/{id}/resend-invite", a.resendInvite)
 	h("GET /api/v1/projects", a.listProjects)
 	h("POST /api/v1/projects", a.createProject)
 	h("GET /api/v1/projects/{key}", a.getProject)
@@ -375,19 +383,9 @@ func (a *api) confirmPasswordReset(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	ip := clientIP(r, a.clientIPHeader)
-	if ok, retry := a.tokenIP.Check(ip); !ok {
-		tooManyAttempts(w, retry)
-		return
+	if a.tokenGuard(w, r, func() error { return a.auth.ResetPassword(r.Context(), in.Token, in.Password) }) {
+		w.WriteHeader(http.StatusNoContent)
 	}
-	if err := a.auth.ResetPassword(r.Context(), in.Token, in.Password); err != nil {
-		if errors.Is(err, auth.ErrInvalidToken) {
-			a.tokenIP.Add(ip)
-		}
-		a.fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *api) changePassword(w http.ResponseWriter, r *http.Request) {
@@ -429,6 +427,125 @@ func (a *api) writeMe(w http.ResponseWriter, r *http.Request, status int, p auth
 		return
 	}
 	writeJSON(w, status, map[string]any{"user": u, "tenant": t})
+}
+
+// ---- users and invitations (FR-105) ----
+
+func (a *api) listUsers(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	if p.Role == "guest" {
+		writeError(w, http.StatusForbidden, "forbidden", "guests cannot list users")
+		return
+	}
+	users, err := a.auth.ListUsers(r.Context(), p)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": users})
+}
+
+func (a *api) inviteUser(w http.ResponseWriter, r *http.Request) {
+	var in auth.InviteInput
+	if !decode(w, r, &in) {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	u, token, err := a.auth.Invite(r.Context(), p, in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.sendInvite(r, p, u, token)
+	w.Header().Set("Location", "/api/v1/users/"+u.ID)
+	writeJSON(w, http.StatusCreated, u)
+}
+
+func (a *api) resendInvite(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	u, token, err := a.auth.ResendInvite(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.sendInvite(r, p, u, token)
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (a *api) sendInvite(r *http.Request, p auth.Principal, u auth.UserAdmin, token string) {
+	inviter, tenant, err := a.auth.Me(r.Context(), p)
+	if err != nil {
+		a.log.Error("invite mail: load inviter", "err", err)
+		return
+	}
+	a.sendMail(a.inviteMail(u, inviter.DisplayName, tenant.Name, token))
+}
+
+func (a *api) updateUser(w http.ResponseWriter, r *http.Request) {
+	var in auth.UserPatch
+	if !decode(w, r, &in) {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	u, err := a.auth.UpdateUser(r.Context(), p, r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+// tokenGuard applies the bad-token limit around fn (reset and invite links).
+func (a *api) tokenGuard(w http.ResponseWriter, r *http.Request, fn func() error) bool {
+	ip := clientIP(r, a.clientIPHeader)
+	if ok, retry := a.tokenIP.Check(ip); !ok {
+		tooManyAttempts(w, retry)
+		return false
+	}
+	if err := fn(); err != nil {
+		if errors.Is(err, auth.ErrInvalidToken) {
+			a.tokenIP.Add(ip)
+		}
+		a.fail(w, r, err)
+		return false
+	}
+	return true
+}
+
+func (a *api) inspectInvite(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token string `json:"token"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	var info auth.InviteInfo
+	if a.tokenGuard(w, r, func() (err error) {
+		info, err = a.auth.InspectInvite(r.Context(), in.Token)
+		return err
+	}) {
+		writeJSON(w, http.StatusOK, info)
+	}
+}
+
+func (a *api) acceptInvite(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token       string `json:"token"`
+		Password    string `json:"password"`
+		DisplayName string `json:"display_name"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	var token string
+	var p auth.Principal
+	if a.tokenGuard(w, r, func() (err error) {
+		token, p, err = a.auth.AcceptInvite(r.Context(), in.Token, in.Password, in.DisplayName, r.UserAgent())
+		return err
+	}) {
+		a.setSession(w, token)
+		a.writeMe(w, r, http.StatusOK, p)
+	}
 }
 
 // ---- projects ----

@@ -80,3 +80,19 @@ için bile hangi tenant'ta olduğumuzu bilmemiz gerekiyor.
   rölesi için. Dev'de SMTP yoksa e-posta loga yazılır, prod'da gönderilmez.
 - Olaylar `audit_log`'a yazılır (`password_reset_requested`,
   `password_reset`, `password_change`); sır içermez.
+
+## Ek (2026-12-15): kullanıcı daveti ve yönetimi (FR-105)
+
+- Yalnızca `admin` davet eder, rol/durum değiştirir. Kullanıcı listesi
+  misafir (`guest`) dışındaki herkese açık (atama seçicileri için).
+- Davet: kullanıcı `invited` durumunda, parolasız oluşturulur;
+  `<PUBLIC_URL>/accept-invite#token=...` bağlantısı 7 gün geçerli, tek
+  kullanımlık (`user_token`, amaç `invite`). Yeniden gönderme eski bağlantıyı
+  iptal eder. Kabul edince parola belirlenir, durum `active` olur ve oturum açılır.
+- Davetli kullanıcı giriş yapamaz ve parola sıfırlama alamaz.
+- Devre dışı bırakma oturumları kapatır, bekleyen bağlantıları siler. Hiç
+  kabul etmemiş biri yeniden etkinleştirilirse `invited` durumuna döner.
+- Organizasyonda en az bir aktif admin kalır (409 `last_admin`); kontrol
+  admin satırları kilitlenerek yapılır, eşzamanlı iki düşürme ikisini de geçemez.
+- Rol değişikliği anında geçerli (rol her istekte veritabanından okunur).
+- Değişiklikler `audit_log`'a önce/sonra ile yazılır.

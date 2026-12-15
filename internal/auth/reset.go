@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -195,12 +196,33 @@ func useToken(ctx context.Context, tx pgx.Tx, secret []byte, purpose, userCond s
 
 // writeAudit appends a security event to audit_log (no secrets in it).
 func writeAudit(ctx context.Context, tx pgx.Tx, actorID, entity, entityID, action string) error {
+	return writeAuditChange(ctx, tx, actorID, entity, entityID, action, nil, nil)
+}
+
+// writeAuditChange appends an event with before/after snapshots (nil = none).
+func writeAuditChange(ctx context.Context, tx pgx.Tx, actorID, entity, entityID, action string, before, after any) error {
 	var actor any
 	if actorID != "" {
 		actor = actorID
 	}
-	_, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (tenant_id, actor_id, entity, entity_id, action)
-		VALUES (app.current_tenant(), $1, $2, $3, $4)`, actor, entity, entityID, action)
+	enc := func(v any) ([]byte, error) {
+		if v == nil {
+			return nil, nil
+		}
+		return json.Marshal(v)
+	}
+	b, err := enc(before)
+	if err != nil {
+		return err
+	}
+	a, err := enc(after)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO audit_log (tenant_id, actor_id, entity, entity_id, action, before, after)
+		VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`, actor, entity, entityID, action, b, a)
 	return err
 }
+
+func sha256Sum(b []byte) [32]byte { return sha256.Sum256(b) }

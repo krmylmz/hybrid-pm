@@ -38,6 +38,23 @@ değişmez.
 	}
 }
 
+func (a *api) inviteMail(u auth.UserAdmin, inviter, tenantName, token string) mail.Message {
+	return mail.Message{
+		To:      u.Email,
+		Subject: fmt.Sprintf("%s sizi Hybrid PM'e davet etti", inviter),
+		Text: fmt.Sprintf(`Merhaba %s,
+
+%s sizi Hybrid PM'de "%s" organizasyonuna davet etti. Daveti kabul edip
+parolanızı belirlemek için aşağıdaki bağlantıyı açın. Bağlantı %d gün
+geçerlidir ve yalnızca bir kez kullanılabilir.
+
+%s
+
+Bu daveti beklemiyorsanız bu e-postayı yok sayabilirsiniz.
+`, u.DisplayName, inviter, tenantName, int(auth.InviteTTL/(24*time.Hour)), a.link("/accept-invite", token)),
+	}
+}
+
 // sendMail delivers in the background so the response time does not tell
 // whether an account exists, and a slow mail server does not hold requests.
 func (a *api) sendMail(m mail.Message) {
