@@ -192,6 +192,20 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/sprints/{id}/close", a.closeSprint)
 	h("GET /api/v1/projects/{key}/backlog", a.backlog)
 	h("POST /api/v1/projects/{key}/backlog/move", a.moveBacklog)
+	// Work item collaboration (FR-309, FR-311).
+	h("GET /api/v1/work-items/{ref}/comments", a.listComments)
+	h("POST /api/v1/work-items/{ref}/comments", a.addComment)
+	h("PATCH /api/v1/comments/{id}", a.updateComment)
+	h("DELETE /api/v1/comments/{id}", a.deleteComment)
+	h("GET /api/v1/work-items/{ref}/attachments", a.listAttachments)
+	h("POST /api/v1/work-items/{ref}/attachments", a.addAttachment)
+	h("GET /api/v1/attachments/{id}", a.getAttachment)
+	h("DELETE /api/v1/attachments/{id}", a.deleteAttachment)
+	h("GET /api/v1/work-items/{ref}/checklist", a.listChecklist)
+	h("POST /api/v1/work-items/{ref}/checklist", a.addChecklistItem)
+	h("PATCH /api/v1/checklist/{id}", a.updateChecklistItem)
+	h("DELETE /api/v1/checklist/{id}", a.deleteChecklistItem)
+	h("GET /api/v1/work-items/{ref}/activity", a.workItemActivity)
 	// Sprint reports (FR-803): burn-down / burn-up and velocity.
 	h("GET /api/v1/sprints/{id}/report", a.sprintReport)
 	h("GET /api/v1/projects/{key}/velocity", a.velocity)
@@ -267,6 +281,9 @@ func requireJSON(next http.Handler) http.Handler {
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+				if mt == "application/octet-stream" && r.Method == http.MethodPost && uploadPath.MatchString(r.URL.Path) {
+					break
+				}
 				if mt != "application/json" {
 					writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
 					return

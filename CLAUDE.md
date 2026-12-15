@@ -92,6 +92,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/sprintreport.go` — burn-down / burn-up / velocity (FR-803, ADR 0021):
   `snapshotActiveSprint` rewrites today's `sprint_day` row (UTC) after every write that can
   change the active sprint (call it from new such writes); ideal line over working days.
+- `internal/project/collab.go` — work item detail (FR-309, FR-311, ADR 0022): comments
+  (@mentions stored in `comment.mentions` for notifications), attachments in DB (`attachment_blob`,
+  <= 10 MB, raw octet-stream upload = the only non-JSON write), checklist / acceptance criteria,
+  activity read from `audit_log`. Web `WorkItemPanel.tsx`.
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.

@@ -446,3 +446,31 @@ export type Velocity = {
   sprints: { sprint_id: string; name: string; end_date: string; committed_points: number; completed_points: number; committed_hours: number; completed_hours: number }[]
   average: number | null
 }
+
+// Work item detail panel (FR-309, FR-311).
+export type WorkItemDetail = WorkItem & {
+  description: string | null
+  priority: number
+  deadline: string | null
+  remaining_hours: number | null
+  constraint_type: string
+  updated_at: string
+}
+export type Comment = { id: string; work_item_id: string; author_id: string; author: string; body: string; mentions: string[]; created_at: string; edited_at: string | null }
+export type Attachment = { id: string; work_item_id: string; file_name: string; content_type: string; size_bytes: number; sha256: string; uploader: string | null; created_at: string }
+export type ChecklistItem = { id: string; work_item_id: string; kind: 'acceptance' | 'check'; text: string; done: boolean; position: number }
+export type Activity = { at: string; actor: string | null; entity: string; action: string; changes?: { field: string; from: unknown; to: unknown }[]; summary?: Record<string, unknown> }
+
+// upload sends a file as the raw body (the API's one non-JSON write).
+export async function upload<T>(path: string, file: File): Promise<T> {
+  const res = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-File-Type': file.type || 'application/octet-stream' },
+    body: file,
+  })
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
+  if (!res.ok) throw new ApiError(res.status, data)
+  return data as T
+}

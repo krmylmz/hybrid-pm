@@ -8,7 +8,7 @@ const CATEGORY = { todo: 'Yapılacak', in_progress: 'Devam', done: 'Bitti' }
 // Kanban / Scrum board (FR-409): columns are statuses, cards move by drag
 // and drop (a status change), WIP limits warn, swimlanes group by assignee
 // or epic. Managers edit the columns.
-export default function Board({ projectKey, canWrite, canManage }: { projectKey: string; canWrite: boolean; canManage: boolean }) {
+export default function Board({ projectKey, canWrite, canManage, onOpen }: { projectKey: string; canWrite: boolean; canManage: boolean; onOpen?: (id: string) => void }) {
   const [board, setBoard] = useState<BoardData | null>(null)
   const [lane, setLane] = useState<Lane>('none')
   const [drag, setDrag] = useState<string | null>(null)
@@ -115,7 +115,9 @@ export default function Board({ projectKey, canWrite, canManage }: { projectKey:
                       }}
                       onDragEnd={() => setDrag(null)}
                     >
-                      <div className="bd-title">{c.title}</div>
+                      <button className="link bd-title" onClick={() => onOpen?.(c.id)}>
+                        {c.title}
+                      </button>
                       {c.epic_title && lane !== 'epic' && <span className="bl-epic">{c.epic_title}</span>}
                       <div className="bd-meta">
                         <span title={c.type}>{TYPE_ICON[c.type] ?? '•'}</span>

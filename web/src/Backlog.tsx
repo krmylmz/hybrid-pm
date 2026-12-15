@@ -8,7 +8,7 @@ const num = (v: number | null) => (v === null ? '' : v.toLocaleString('tr-TR'))
 // Backlog and sprint planning (FR-407, FR-408). Rows are dragged to reorder
 // the backlog or to move them between sprints and the backlog; managers
 // create, start and close sprints.
-export default function Backlog({ projectKey, canWrite, canManage }: { projectKey: string; canWrite: boolean; canManage: boolean }) {
+export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { projectKey: string; canWrite: boolean; canManage: boolean; onOpen?: (id: string) => void }) {
   const [data, setData] = useState<BacklogData | null>(null)
   const [members, setMembers] = useState<ProjectMember[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -118,7 +118,9 @@ export default function Backlog({ projectKey, canWrite, canManage }: { projectKe
             {TYPE_ICON[it.type] ?? '•'}
           </span>
           <span className="bl-key">{it.key}</span>
-          <span className="bl-title">{it.title}</span>
+          <button className="link bl-title" onClick={() => onOpen?.(it.id)}>
+            {it.title}
+          </button>
           {it.epic_key && (
             <span className="bl-epic" title={it.epic_key}>
               {it.epic_title}

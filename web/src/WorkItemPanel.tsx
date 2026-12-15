@@ -1,0 +1,436 @@
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { api, upload, type Activity, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type WorkItemDetail } from './api'
+
+type Tab = 'details' | 'comments' | 'activity'
+
+const FIELD_LABEL: Record<string, string> = {
+  title: 'Başlık', description: 'Açıklama', status: 'Durum', priority: 'Öncelik', assignee: 'Sorumlu', type: 'Tip',
+  start_date: 'Başlangıç', finish_date: 'Bitiş', deadline: 'Son tarih', duration_days: 'Süre', estimate_hours: 'Tahmin (sa)',
+  remaining_hours: 'Kalan (sa)', story_points: 'SP', percent_complete: 'Tamamlanma %', sprint_id: 'Sprint', parent_id: 'Üst öğe',
+  sort_order: 'Sıra', constraint_type: 'Kısıt', constraint_date: 'Kısıt tarihi',
+}
+const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: 'kontrol maddesi', assignment: 'atama', time_entry: 'zaman girişi', work_item: 'iş' }
+const ACTION_LABEL: Record<string, string> = { create: 'ekledi', update: 'değiştirdi', delete: 'sildi', plan: 'sprint planladı' }
+const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v))
+const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`)
+const when = (s: string) => new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })
+
+// Work item detail panel (FR-309, FR-311): opens from the right on every
+// project screen. Fields save on change; comments mention project members.
+export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, onChanged }: { itemRef: string; projectKey: string; canWrite: boolean; onClose: () => void; onChanged: () => void }) {
+  const [item, setItem] = useState<WorkItemDetail | null>(null)
+  const [tab, setTab] = useState<Tab>('details')
+  const [members, setMembers] = useState<ProjectMember[]>([])
+  const [statuses, setStatuses] = useState<{ status: string; name: string }[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    api<WorkItemDetail>('GET', `/work-items/${itemRef}`)
+      .then(setItem)
+      .catch((e: Error) => setError(e.message))
+  }, [itemRef])
+  useEffect(load, [load])
+  useEffect(() => {
+    api<{ items: ProjectMember[] }>('GET', `/projects/${projectKey}/members`)
+      .then((r) => setMembers(r.items.filter((m) => m.status !== 'disabled')))
+      .catch(() => setMembers([]))
+    api<Board>('GET', `/projects/${projectKey}/board`)
+      .then((b) => setStatuses(b.columns.map((c) => ({ status: c.status, name: c.name }))))
+      .catch(() => setStatuses([]))
+  }, [projectKey])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  async function patch(body: Record<string, unknown>) {
+    setError(null)
+    try {
+      setItem(await api<WorkItemDetail>('PATCH', `/work-items/${itemRef}`, body))
+      onChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      load()
+    }
+  }
+
+  const statusOptions = item && !statuses.some((s) => s.status === item.status) ? [...statuses, { status: item.status, name: item.status }] : statuses
+  const num = (v: string) => (v === '' ? null : Number(v))
+
+  return (
+    <aside className="wp-panel" role="dialog" aria-label="İş öğesi ayrıntısı">
+      <header className="wp-head">
+        <span className="bl-key">{item?.key ?? itemRef}</span>
+        <button className="link" onClick={onClose} aria-label="Kapat">
+          ✕
+        </button>
+      </header>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!item ? (
+        <p className="muted">Yükleniyor…</p>
+      ) : (
+        <>
+          <input className="wp-title" aria-label="Başlık" defaultValue={item.title} key={`t-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== item.title && void patch({ title: e.target.value })} />
+          <div className="tabs compact" role="tablist">
+            {(
+              [
+                ['details', 'Ayrıntılar'],
+                ['comments', 'Yorumlar'],
+                ['activity', 'Geçmiş'],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === 'details' && (
+            <>
+              <dl className="wp-fields">
+                <dt>Durum</dt>
+                <dd>
+                  <select aria-label="Durum" value={item.status} disabled={!canWrite} onChange={(e) => void patch({ status: e.target.value })}>
+                    {statusOptions.map((s) => (
+                      <option key={s.status} value={s.status}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </dd>
+                <dt>Sorumlu</dt>
+                <dd>
+                  <select aria-label="Sorumlu" value={item.assignee_id ?? ''} disabled={!canWrite} onChange={(e) => void patch({ assignee_id: e.target.value || null })}>
+                    <option value="">Atanmadı</option>
+                    {members.map((m) => (
+                      <option key={m.user_id} value={m.user_id}>
+                        {m.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </dd>
+                <dt>Öncelik</dt>
+                <dd>
+                  <select aria-label="Öncelik" value={item.priority} disabled={!canWrite} onChange={(e) => void patch({ priority: Number(e.target.value) })}>
+                    {[1, 2, 3, 4, 5].map((p) => (
+                      <option key={p} value={p}>
+                        {p} {p === 1 ? '(en yüksek)' : p === 5 ? '(en düşük)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </dd>
+                <dt>Son tarih</dt>
+                <dd>
+                  <input type="date" aria-label="Son tarih" defaultValue={item.deadline ?? ''} key={`d-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== (item.deadline ?? '') && void patch({ deadline: e.target.value || null })} />
+                </dd>
+                <dt>Plan</dt>
+                <dd className="muted">
+                  {item.start_date ?? '—'} – {item.finish_date ?? '—'}
+                  {item.duration_days !== null && ` · ${item.duration_days} gün`}
+                </dd>
+                {(
+                  [
+                    ['estimate_hours', 'Tahmin (sa)', item.estimate_hours],
+                    ['remaining_hours', 'Kalan (sa)', item.remaining_hours],
+                    ['story_points', 'Story point', item.story_points],
+                    ['percent_complete', 'Tamamlanma %', item.percent_complete],
+                  ] as const
+                ).map(([f, label, v]) => (
+                  <NumField key={f} label={label} value={v} stamp={item.updated_at} disabled={!canWrite} onSave={(s) => void patch({ [f]: num(s) })} />
+                ))}
+              </dl>
+              <h4>Açıklama</h4>
+              <textarea className="wp-desc" aria-label="Açıklama" rows={5} defaultValue={item.description ?? ''} key={`x-${item.updated_at}`} disabled={!canWrite} placeholder={canWrite ? 'Açıklama ekleyin…' : ''} onBlur={(e) => e.target.value !== (item.description ?? '') && void patch({ description: e.target.value || null })} />
+              <Checklist itemRef={itemRef} canWrite={canWrite} />
+              <Files itemRef={itemRef} canWrite={canWrite} />
+            </>
+          )}
+          {tab === 'comments' && <Comments itemRef={itemRef} members={members} />}
+          {tab === 'activity' && <History itemRef={itemRef} />}
+        </>
+      )}
+    </aside>
+  )
+}
+
+function NumField({ label, value, stamp, disabled, onSave }: { label: string; value: number | null; stamp: string; disabled: boolean; onSave: (v: string) => void }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>
+        <input type="number" min="0" step="0.5" size={6} aria-label={label} defaultValue={value ?? ''} key={stamp} disabled={disabled} onBlur={(e) => e.target.value !== String(value ?? '') && onSave(e.target.value)} />
+      </dd>
+    </>
+  )
+}
+
+function Checklist({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }) {
+  const [items, setItems] = useState<ChecklistItem[]>([])
+  const [text, setText] = useState({ acceptance: '', check: '' })
+  const load = useCallback(() => {
+    api<{ items: ChecklistItem[] }>('GET', `/work-items/${itemRef}/checklist`)
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]))
+  }, [itemRef])
+  useEffect(load, [load])
+
+  async function add(e: FormEvent, kind: 'acceptance' | 'check') {
+    e.preventDefault()
+    await api('POST', `/work-items/${itemRef}/checklist`, { kind, text: text[kind] })
+    setText({ ...text, [kind]: '' })
+    load()
+  }
+
+  return (
+    <>
+      {(['acceptance', 'check'] as const).map((kind) => {
+        const list = items.filter((i) => i.kind === kind)
+        const done = list.filter((i) => i.done).length
+        return (
+          <section key={kind}>
+            <h4>
+              {kind === 'acceptance' ? 'Kabul kriterleri' : 'Kontrol listesi'}
+              {list.length > 0 && (
+                <span className="muted">
+                  {' '}
+                  {done}/{list.length}
+                </span>
+              )}
+            </h4>
+            <ul className="wp-check">
+              {list.map((i) => (
+                <li key={i.id}>
+                  <label>
+                    <input type="checkbox" checked={i.done} disabled={!canWrite} onChange={() => void api('PATCH', `/checklist/${i.id}`, { done: !i.done }).then(load)} /> <span className={i.done ? 'done' : ''}>{i.text}</span>
+                  </label>
+                  {canWrite && (
+                    <button className="link" aria-label="Sil" onClick={() => void api('DELETE', `/checklist/${i.id}`).then(load)}>
+                      ✕
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {canWrite && (
+              <form className="inline-form" onSubmit={(e) => void add(e, kind)}>
+                <input aria-label={kind === 'acceptance' ? 'Yeni kabul kriteri' : 'Yeni kontrol maddesi'} placeholder={kind === 'acceptance' ? 'Yeni kabul kriteri' : 'Yeni madde'} value={text[kind]} onChange={(e) => setText({ ...text, [kind]: e.target.value })} required />
+                <button>Ekle</button>
+              </form>
+            )}
+          </section>
+        )
+      })}
+    </>
+  )
+}
+
+function Files({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }) {
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const load = useCallback(() => {
+    api<{ items: Attachment[] }>('GET', `/work-items/${itemRef}/attachments`)
+      .then((r) => setFiles(r.items))
+      .catch(() => setFiles([]))
+  }, [itemRef])
+  useEffect(load, [load])
+
+  async function onPick(e: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(e.target.files ?? [])
+    setError(null)
+    setBusy(true)
+    try {
+      for (const f of picked) {
+        if (f.size > 10 << 20) throw new Error(`${f.name}: dosya en fazla 10 MB olabilir`)
+        await upload(`/work-items/${itemRef}/attachments`, f)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+      if (input.current) input.current.value = ''
+      load()
+    }
+  }
+
+  return (
+    <section>
+      <h4>Dosyalar</h4>
+      <ul className="wp-files">
+        {files.map((f) => (
+          <li key={f.id}>
+            <a href={`/api/v1/attachments/${f.id}`} target="_blank" rel="noopener noreferrer">
+              {f.file_name}
+            </a>{' '}
+            <span className="muted">
+              {kb(f.size_bytes)} · {f.uploader ?? ''} · {when(f.created_at)}
+            </span>
+            {canWrite && (
+              <button className="link" aria-label={`${f.file_name} sil`} onClick={() => void api('DELETE', `/attachments/${f.id}`).then(load)}>
+                ✕
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error">{error}</p>}
+      {canWrite && <input ref={input} type="file" multiple aria-label="Dosya ekle" disabled={busy} onChange={(e) => void onPick(e)} />}
+    </section>
+  )
+}
+
+function Comments({ itemRef, members }: { itemRef: string; members: ProjectMember[] }) {
+  const [list, setList] = useState<Comment[]>([])
+  const [me, setMe] = useState<string>('')
+  const [body, setBody] = useState('')
+  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(() => {
+    api<{ items: Comment[] }>('GET', `/work-items/${itemRef}/comments`)
+      .then((r) => setList(r.items))
+      .catch((e: Error) => setError(e.message))
+  }, [itemRef])
+  useEffect(load, [load])
+  useEffect(() => {
+    api<Me>('GET', '/auth/me')
+      .then((m) => setMe(m.user.id))
+      .catch(() => setMe(''))
+  }, [])
+
+  // Mentions are the members whose "@Name" appears in the text.
+  const mentionsIn = (text: string) => members.filter((m) => text.includes(`@${m.display_name}`)).map((m) => m.user_id)
+  const query = /@([^\s@]*)$/.exec(body)?.[1]
+  const suggestions = query === undefined ? [] : members.filter((m) => m.display_name.toLocaleLowerCase('tr').startsWith(query.toLocaleLowerCase('tr'))).slice(0, 6)
+
+  async function send(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    try {
+      await api('POST', `/work-items/${itemRef}/comments`, { body, mentions: mentionsIn(body) })
+      setBody('')
+      load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  return (
+    <section>
+      {list.length === 0 && <p className="muted">Henüz yorum yok.</p>}
+      <ul className="wp-comments">
+        {list.map((c) => (
+          <li key={c.id}>
+            <div className="muted">
+              <strong>{c.author}</strong> · {when(c.created_at)}
+              {c.edited_at && ' · düzenlendi'}
+              {c.author_id === me && !editing && (
+                <>
+                  {' '}
+                  <button className="link" onClick={() => setEditing({ id: c.id, body: c.body })}>
+                    Düzenle
+                  </button>{' '}
+                  <button className="link" onClick={() => void api('DELETE', `/comments/${c.id}`).then(load)}>
+                    Sil
+                  </button>
+                </>
+              )}
+            </div>
+            {editing?.id === c.id ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void api('PATCH', `/comments/${c.id}`, { body: editing.body, mentions: mentionsIn(editing.body) }).then(() => {
+                    setEditing(null)
+                    load()
+                  })
+                }}
+              >
+                <textarea rows={3} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
+                <button className="primary">Kaydet</button> <button type="button" onClick={() => setEditing(null)}>Vazgeç</button>
+              </form>
+            ) : (
+              <p className="wp-body">{highlight(c.body, members)}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error">{error}</p>}
+      <form onSubmit={(e) => void send(e)} className="wp-new-comment">
+        <textarea aria-label="Yorum" rows={3} placeholder="Yorum yazın; birini anmak için @ yazın" value={body} onChange={(e) => setBody(e.target.value)} required />
+        {suggestions.length > 0 && (
+          <div className="wp-suggest">
+            {suggestions.map((m) => (
+              <button type="button" key={m.user_id} onClick={() => setBody(body.replace(/@([^\s@]*)$/, `@${m.display_name} `))}>
+                @{m.display_name}
+              </button>
+            ))}
+          </div>
+        )}
+        <button className="primary">Gönder</button>
+      </form>
+    </section>
+  )
+}
+
+// highlight marks @mentions of known members in a comment.
+function highlight(text: string, members: ProjectMember[]) {
+  const names = members.map((m) => m.display_name).sort((a, b) => b.length - a.length)
+  if (names.length === 0) return text
+  const esc = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const parts = text.split(new RegExp(`(@(?:${esc.join('|')}))`, 'g'))
+  return parts.map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))
+}
+
+function History({ itemRef }: { itemRef: string }) {
+  const [items, setItems] = useState<Activity[] | null>(null)
+  useEffect(() => {
+    api<{ items: Activity[] }>('GET', `/work-items/${itemRef}/activity`)
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]))
+  }, [itemRef])
+  if (!items) return <p className="muted">Yükleniyor…</p>
+  return (
+    <ul className="wp-history">
+      {items.map((a, i) => (
+        <li key={i}>
+          <div className="muted">
+            <strong>{a.actor ?? 'sistem'}</strong> · {when(a.at)}
+          </div>
+          {a.entity === 'work_item' && a.changes ? (
+            <ul>
+              {a.changes.map((c) => (
+                <li key={c.field}>
+                  {FIELD_LABEL[c.field] ?? c.field}: <s>{show(c.from)}</s> → {show(c.to)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div>
+              {ENTITY_LABEL[a.entity] ?? a.entity} {ACTION_LABEL[a.action] ?? a.action}
+              {a.summary && <span className="muted"> {summaryText(a.entity, a.summary)}</span>}
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function summaryText(entity: string, s: Record<string, unknown>): string {
+  const pick = (k: string) => (typeof s[k] === 'string' || typeof s[k] === 'number' ? String(s[k]) : '')
+  switch (entity) {
+    case 'comment':
+      return `"${pick('body').slice(0, 80)}"`
+    case 'attachment':
+      return pick('file_name')
+    case 'checklist_item':
+      return `${pick('text')}${s.done ? ' ✓' : ''}`
+    case 'assignment':
+      return `${pick('resource')} ${pick('planned_hours')} sa`
+    case 'time_entry':
+      return `${pick('date')} ${pick('hours')} sa`
+    default:
+      return ''
+  }
+}
