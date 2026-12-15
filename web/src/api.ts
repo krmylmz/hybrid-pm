@@ -42,6 +42,7 @@ export type Project = {
   start_date: string | null
   finish_date: string | null
   currency: string
+  portfolio_id: string | null
   archived_at: string | null
   // The caller's effective access (FR-106).
   access: ProjectAccess
@@ -291,3 +292,6 @@ export type EarnedValue = {
 
 // Manual exchange rates (FR-606, ADR 0005): 1 base = rate quote on rate_date.
 export type FXRate = { base: string; quote: string; rate_date: string; rate: number; source: string; entered_by: string | null; updated_at: string }
+
+// Portfolios and programs (FR-201): a program sits under a portfolio or program.
+export type Portfolio = { id: string; parent_id: string | null; kind: 'portfolio' | 'program'; name: string; owner_id: string | null; owner: string | null; projects: number }

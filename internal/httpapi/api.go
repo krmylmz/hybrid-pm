@@ -177,6 +177,11 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/projects/{key}/costs", a.projectCosts)
 	// Earned value against a costed baseline (FR-607, FR-805).
 	h("GET /api/v1/projects/{key}/earned-value", a.earnedValue)
+	// Portfolios and programs (FR-201): everyone reads, admin and pmo define.
+	h("GET /api/v1/portfolios", a.listPortfolios)
+	h("POST /api/v1/portfolios", a.createPortfolio)
+	h("PATCH /api/v1/portfolios/{id}", a.updatePortfolio)
+	h("DELETE /api/v1/portfolios/{id}", a.deletePortfolio)
 	// Multi-project Gantt (FR-410): ?projects=A,B or ?portfolio=<id>.
 	h("GET /api/v1/gantt", a.multiGantt)
 	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
@@ -1013,6 +1018,51 @@ func (a *api) setFXRate(w http.ResponseWriter, r *http.Request) {
 func (a *api) deleteFXRate(w http.ResponseWriter, r *http.Request) {
 	err := a.projects.DeleteFXRate(r.Context(), actor(r), strings.ToUpper(r.PathValue("base")), strings.ToUpper(r.PathValue("quote")), r.PathValue("date"))
 	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- portfolios and programs (FR-201) ----
+
+func (a *api) listPortfolios(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListPortfolios(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createPortfolio(w http.ResponseWriter, r *http.Request) {
+	var in project.PortfolioCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	f, err := a.projects.CreatePortfolio(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, f)
+}
+
+func (a *api) updatePortfolio(w http.ResponseWriter, r *http.Request) {
+	var in project.PortfolioPatch
+	if !decode(w, r, &in) {
+		return
+	}
+	f, err := a.projects.UpdatePortfolio(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
+}
+
+func (a *api) deletePortfolio(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeletePortfolio(r.Context(), actor(r), r.PathValue("id")); err != nil {
 		a.fail(w, r, err)
 		return
 	}

@@ -130,7 +130,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         {active === 'projects' && me.user.id ? (
           <Projects me={me} />
         ) : active === 'portfolio' && me.user.id ? (
-          <Portfolio />
+          <Portfolio me={me} />
         ) : active === 'resources' && me.user.id ? (
           <Resources me={me} />
         ) : active === 'settings' && me.user.id ? (
