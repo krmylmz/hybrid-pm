@@ -222,7 +222,11 @@ func loadCalendar(ctx context.Context, tx pgx.Tx, calendarID *string) (*schedule
 func (s *Service) Schedule(ctx context.Context, a Actor, projectKey string, save bool) (ScheduleResult, error) {
 	var out ScheduleResult
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		p, err := getProject(ctx, tx, projectKey)
+		need := AccessRead
+		if save {
+			need = AccessManage // rewrites the dates of every item
+		}
+		p, err := projectFor(ctx, tx, a, projectKey, need)
 		if err != nil {
 			return err
 		}

@@ -37,7 +37,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/auth` — Argon2id hashing, sessions (ADR 0007). Token =
   `<tenant_id>.<secret>`; only sha256(secret) is stored.
 - `internal/project` — projects + work items. Handlers pass `project.Actor`
-  (tenant + user); every query runs in `db.InTenant`. FKs ignore RLS, so
+  (tenant + user + system role); every query runs in `db.InTenant`.
+  `member.go`: project roles (ADR 0009) — admin/pmo manage all projects,
+  others only see projects they are members of (pm/member/viewer);
+  every service method checks access via `projectFor`/`requireFor`. FKs ignore RLS, so
   references (parent, portfolio, owner, sprint) are checked in code.
   Writes append to `audit_log`. PATCH = merge patch via `Opt[T]`.
 - `internal/auth/reset.go` — `user_token` (single-use e-mailed links:
@@ -80,5 +83,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: project-level roles (FR-106), Gantt UI on the scheduling API,
-  cross-project links, baselines.
+- Next: Gantt UI on the scheduling API, cross-project links, baselines.
+  Portfolio-level roles and custom permission matrix (FR-107) later.

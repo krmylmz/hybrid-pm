@@ -1,5 +1,21 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, ITEM_TYPES, type ItemType, type Project, type ScheduleResult, type WorkItem } from './api'
+import {
+  api,
+  ApiError,
+  ITEM_TYPES,
+  PROJECT_CREATORS,
+  PROJECT_ROLE_LABELS,
+  PROJECT_ROLES,
+  type ItemType,
+  type Me,
+  type Project,
+  type ProjectAccess,
+  type ProjectMember,
+  type ProjectRole,
+  type ScheduleResult,
+  type User,
+  type WorkItem,
+} from './api'
 
 const TYPE_LABEL: Record<ItemType, string> = {
   phase: 'Faz',
@@ -13,7 +29,7 @@ const TYPE_LABEL: Record<ItemType, string> = {
 }
 
 // Project list and creation (FR-202); selecting a project opens its work items.
-export default function Projects() {
+export default function Projects({ me }: { me: Me }) {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,29 +58,31 @@ export default function Projects() {
 
   return (
     <section className="page">
-      <form className="inline-form" onSubmit={create}>
-        <input
-          aria-label="Anahtar"
-          placeholder="Anahtar (HPM)"
-          value={form.key}
-          onChange={(e) => setForm({ ...form, key: e.target.value.toUpperCase() })}
-          pattern="[A-Z][A-Z0-9]{1,9}"
-          required
-          size={10}
-        />
-        <input aria-label="Proje adı" placeholder="Proje adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-        <select aria-label="Metodoloji" value={form.methodology} onChange={(e) => setForm({ ...form, methodology: e.target.value })}>
-          <option value="hybrid">Hibrit</option>
-          <option value="waterfall">Waterfall</option>
-          <option value="agile">Agile</option>
-        </select>
-        <button className="primary">Proje oluştur</button>
-      </form>
+      {PROJECT_CREATORS.includes(me.user.role) && (
+        <form className="inline-form" onSubmit={create}>
+          <input
+            aria-label="Anahtar"
+            placeholder="Anahtar (HPM)"
+            value={form.key}
+            onChange={(e) => setForm({ ...form, key: e.target.value.toUpperCase() })}
+            pattern="[A-Z][A-Z0-9]{1,9}"
+            required
+            size={10}
+          />
+          <input aria-label="Proje adı" placeholder="Proje adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <select aria-label="Metodoloji" value={form.methodology} onChange={(e) => setForm({ ...form, methodology: e.target.value })}>
+            <option value="hybrid">Hibrit</option>
+            <option value="waterfall">Waterfall</option>
+            <option value="agile">Agile</option>
+          </select>
+          <button className="primary">Proje oluştur</button>
+        </form>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       {projects === null ? (
         <p className="muted">Yükleniyor…</p>
       ) : projects.length === 0 ? (
-        <p className="muted">Henüz proje yok.</p>
+        <p className="muted">Görebildiğiniz proje yok.</p>
       ) : (
         <table className="grid">
           <thead>
@@ -99,6 +117,15 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<{ type: ItemType; title: string; parent_id: string }>({ type: 'task', title: '', parent_id: '' })
   const [sched, setSched] = useState<ScheduleResult | null>(null)
+  const [access, setAccess] = useState<ProjectAccess>('read')
+
+  useEffect(() => {
+    api<Project>('GET', `/projects/${projectKey}`)
+      .then((p) => setAccess(p.access))
+      .catch((e: Error) => setError(e.message))
+  }, [projectKey])
+  const canWrite = access !== 'read'
+  const canManage = access === 'manage'
 
   const load = useCallback(() => {
     api<{ items: WorkItem[] }>('GET', `/projects/${projectKey}/work-items`)
@@ -152,30 +179,34 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
         ← Projeler
       </button>
       <h2>{projectKey} · İş kırılımı</h2>
-      <form className="inline-form" onSubmit={create}>
-        <select aria-label="Tip" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as ItemType })}>
-          {ITEM_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {TYPE_LABEL[t]}
-            </option>
-          ))}
-        </select>
-        <input aria-label="Başlık" placeholder="Başlık" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-        <select aria-label="Üst öğe" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
-          <option value="">(kök)</option>
-          {(items ?? [])
-            .filter((w) => w.type !== 'milestone')
-            .map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.wbs} {w.title}
+      {canWrite && (
+        <form className="inline-form" onSubmit={create}>
+          <select aria-label="Tip" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as ItemType })}>
+            {ITEM_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {TYPE_LABEL[t]}
               </option>
             ))}
-        </select>
-        <button className="primary">Ekle</button>
-        <button type="button" onClick={() => void runSchedule()}>
-          Zamanla
-        </button>
-      </form>
+          </select>
+          <input aria-label="Başlık" placeholder="Başlık" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+          <select aria-label="Üst öğe" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
+            <option value="">(kök)</option>
+            {(items ?? [])
+              .filter((w) => w.type !== 'milestone')
+              .map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.wbs} {w.title}
+                </option>
+              ))}
+          </select>
+          <button className="primary">Ekle</button>
+          {canManage && (
+            <button type="button" onClick={() => void runSchedule()}>
+              Zamanla
+            </button>
+          )}
+        </form>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       {sched && (
         <p className="muted">
@@ -221,15 +252,132 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
                 <td>{w.estimate_hours ?? ''}</td>
                 <td>{w.story_points ?? ''}</td>
                 <td>
-                  <button className="link" onClick={() => remove(w)} aria-label={`${w.key} sil`}>
-                    Sil
-                  </button>
+                  {canWrite && (
+                    <button className="link" onClick={() => remove(w)} aria-label={`${w.key} sil`}>
+                      Sil
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      <Members projectKey={projectKey} canManage={canManage} />
     </section>
+  )
+}
+
+// Project team and project roles (FR-106). Managers add, change and remove
+// members; everyone with access sees the list.
+function Members({ projectKey, canManage }: { projectKey: string; canManage: boolean }) {
+  const [members, setMembers] = useState<ProjectMember[] | null>(null)
+  const [users, setUsers] = useState<User[]>([])
+  const [form, setForm] = useState<{ user_id: string; role: ProjectRole }>({ user_id: '', role: 'member' })
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    api<{ items: ProjectMember[] }>('GET', `/projects/${projectKey}/members`)
+      .then((r) => setMembers(r.items))
+      .catch((e: Error) => setError(e.message))
+  }, [projectKey])
+  useEffect(load, [load])
+  useEffect(() => {
+    if (!canManage) return
+    api<{ items: User[] }>('GET', '/users')
+      .then((r) => setUsers(r.items))
+      .catch(() => setUsers([]))
+  }, [canManage])
+
+  async function run(fn: () => Promise<unknown>) {
+    setError(null)
+    try {
+      await fn()
+      load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  const setRole = (userID: string, role: ProjectRole) => run(() => api('PUT', `/projects/${projectKey}/members/${userID}`, { role }))
+  const inTeam = new Set((members ?? []).map((m) => m.user_id))
+
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    await setRole(form.user_id, form.role)
+    setForm({ ...form, user_id: '' })
+  }
+
+  return (
+    <>
+      <h3>Ekip</h3>
+      {canManage && (
+        <form className="inline-form" onSubmit={add}>
+          <select aria-label="Kişi" value={form.user_id} onChange={(e) => setForm({ ...form, user_id: e.target.value })} required>
+            <option value="">Kişi seçin</option>
+            {users
+              .filter((u) => !inTeam.has(u.id))
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.display_name} ({u.email})
+                </option>
+              ))}
+          </select>
+          <select aria-label="Proje rolü" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as ProjectRole })}>
+            {PROJECT_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {PROJECT_ROLE_LABELS[r]}
+              </option>
+            ))}
+          </select>
+          <button className="primary">Ekibe ekle</button>
+        </form>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      {members === null ? (
+        <p className="muted">Yükleniyor…</p>
+      ) : members.length === 0 ? (
+        <p className="muted">Ekipte kimse yok. Yönetici ve PMO tüm projeleri görür.</p>
+      ) : (
+        <table className="grid">
+          <thead>
+            <tr>
+              <th>Ad</th>
+              <th>E-posta</th>
+              <th>Proje rolü</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((m) => (
+              <tr key={m.user_id}>
+                <td>{m.display_name}</td>
+                <td>{m.email}</td>
+                <td>
+                  {canManage ? (
+                    <select aria-label={`${m.display_name} proje rolü`} value={m.role} onChange={(e) => void setRole(m.user_id, e.target.value as ProjectRole)}>
+                      {PROJECT_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {PROJECT_ROLE_LABELS[r]}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    PROJECT_ROLE_LABELS[m.role]
+                  )}
+                  {m.access === 'read' && m.role !== 'viewer' ? ' (sistem rolü gereği salt okunur)' : ''}
+                </td>
+                <td>
+                  {canManage && (
+                    <button className="link" onClick={() => void run(() => api('DELETE', `/projects/${projectKey}/members/${m.user_id}`))}>
+                      Çıkar
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   )
 }

@@ -20,10 +20,12 @@ import (
 	"github.com/krmylmz/hybrid-pm/internal/db"
 )
 
-// Actor is who performs an operation: the tenant scope and the user (for audit and defaults).
+// Actor is who performs an operation: the tenant scope, the user (for
+// audit and defaults) and the user's system role (for project access, FR-106).
 type Actor struct {
 	TenantID string
 	UserID   string
+	Role     string
 }
 
 // Service is the project and work item store.
@@ -45,6 +47,8 @@ type Project struct {
 	CustomerName      *string    `json:"customer_name"`
 	CreatedAt         time.Time  `json:"created_at"`
 	ArchivedAt        *time.Time `json:"archived_at"`
+	// Access is the caller's access to the project: read, write or manage.
+	Access Access `json:"access"`
 }
 
 type ProjectCreate struct {
@@ -96,20 +100,31 @@ func scanProject(row pgx.Row) (Project, error) {
 	return p, err
 }
 
-// ListProjects returns the tenant's projects; archived ones only when asked.
+// ListProjects returns the projects the actor can see (all of them for
+// system admin and pmo, otherwise those they are a member of); archived
+// ones only when asked.
 func (s *Service) ListProjects(ctx context.Context, a Actor, includeArchived bool) ([]Project, error) {
 	out := []Project{}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+projectCols+` FROM project
-			WHERE $1 OR archived_at IS NULL ORDER BY key`, includeArchived)
+		rows, err := tx.Query(ctx, `SELECT `+projectCols+`, coalesce(m.role, '') FROM project
+			LEFT JOIN project_member m ON m.project_id = project.id AND m.user_id = $2
+			WHERE ($1 OR archived_at IS NULL) AND ($3 OR m.user_id IS NOT NULL)
+			ORDER BY key`, includeArchived, nilIfEmpty(a.UserID), tenantWide[a.Role])
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			p, err := scanProject(rows)
+			var p Project
+			var role string
+			err := rows.Scan(&p.ID, &p.Key, &p.Name, &p.Methodology, &p.Status, &p.Health,
+				&p.StartDate, &p.FinishDate, &p.Currency, &p.ReportingCurrency,
+				&p.PortfolioID, &p.OwnerID, &p.CustomerName, &p.CreatedAt, &p.ArchivedAt, &role)
 			if err != nil {
 				return err
+			}
+			if p.Access = accessFor(a.Role, role); p.Access == AccessNone {
+				continue // a membership row with an unknown role
 			}
 			out = append(out, p)
 		}
@@ -123,7 +138,7 @@ func (s *Service) GetProject(ctx context.Context, a Actor, key string) (Project,
 	var p Project
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		var err error
-		p, err = getProject(ctx, tx, key)
+		p, err = projectFor(ctx, tx, a, key, AccessRead)
 		return err
 	})
 	return p, err
@@ -169,8 +184,12 @@ func (in *ProjectCreate) validate() error {
 	return nil
 }
 
-// CreateProject creates a project (FR-202).
+// CreateProject creates a project (FR-202). System admin, pmo and pm may
+// create projects; the creator and the owner become its project managers.
 func (s *Service) CreateProject(ctx context.Context, a Actor, in ProjectCreate) (Project, error) {
+	if !creators[a.Role] {
+		return Project{}, apperr.Forbidden("only admins, PMO and project managers can create projects")
+	}
 	if err := in.validate(); err != nil {
 		return Project{}, err
 	}
@@ -202,6 +221,15 @@ func (s *Service) CreateProject(ctx context.Context, a Actor, in ProjectCreate) 
 		if err != nil {
 			return mapDBError(err)
 		}
+		for _, u := range []string{a.UserID, *in.OwnerID} {
+			if u == "" {
+				continue
+			}
+			if err := addManager(ctx, tx, a, p.ID, u); err != nil {
+				return err
+			}
+		}
+		p.Access = AccessManage
 		return audit(ctx, tx, a, "project", p.ID, "create", nil, p)
 	})
 	return p, err
@@ -258,7 +286,7 @@ func (s *Service) UpdateProject(ctx context.Context, a Actor, key string, in Pro
 
 	var p Project
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		before, err := getProject(ctx, tx, key)
+		before, err := projectFor(ctx, tx, a, key, AccessManage)
 		if err != nil {
 			return err
 		}
@@ -280,6 +308,13 @@ func (s *Service) UpdateProject(ctx context.Context, a Actor, key string, in Pro
 		if err != nil {
 			return mapDBError(err)
 		}
+		// The owner is always one of the project's managers.
+		if in.OwnerID.Valid {
+			if err := addManager(ctx, tx, a, p.ID, in.OwnerID.V); err != nil {
+				return err
+			}
+		}
+		p.Access = before.Access
 		return audit(ctx, tx, a, "project", p.ID, "update", before, p)
 	})
 	return p, err
@@ -290,7 +325,7 @@ func (s *Service) UpdateProject(ctx context.Context, a Actor, key string, in Pro
 func (s *Service) SetArchived(ctx context.Context, a Actor, key string, archived bool) (Project, error) {
 	var p Project
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		before, err := getProject(ctx, tx, key)
+		before, err := projectFor(ctx, tx, a, key, AccessManage)
 		if err != nil {
 			return err
 		}
@@ -300,6 +335,7 @@ func (s *Service) SetArchived(ctx context.Context, a Actor, key string, archived
 		if err != nil {
 			return err
 		}
+		p.Access = before.Access
 		action := "unarchive"
 		if archived {
 			action = "archive"

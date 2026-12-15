@@ -32,7 +32,7 @@ func PrincipalFrom(ctx context.Context) (auth.Principal, bool) {
 
 func actor(r *http.Request) project.Actor {
 	p, _ := PrincipalFrom(r.Context())
-	return project.Actor{TenantID: p.TenantID, UserID: p.UserID}
+	return project.Actor{TenantID: p.TenantID, UserID: p.UserID, Role: p.Role}
 }
 
 type api struct {
@@ -139,6 +139,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("PATCH /api/v1/projects/{key}", a.updateProject)
 	h("POST /api/v1/projects/{key}/archive", a.archiveProject(true))
 	h("POST /api/v1/projects/{key}/restore", a.archiveProject(false))
+	// Project-level roles (FR-106); changes need the project's manager role.
+	h("GET /api/v1/projects/{key}/members", a.listMembers)
+	h("PUT /api/v1/projects/{key}/members/{user_id}", a.setMember)
+	h("DELETE /api/v1/projects/{key}/members/{user_id}", a.removeMember)
 	h("GET /api/v1/projects/{key}/work-items", a.listWorkItems)
 	h("POST /api/v1/projects/{key}/work-items", a.createWorkItem)
 	h("GET /api/v1/work-items/{ref}", a.getWorkItem)
@@ -176,8 +180,9 @@ func (a *api) authenticate(next http.Handler) http.Handler {
 	})
 }
 
-// authorize applies the first-cut system role rule (FR-106): viewer and
-// guest may read but not change anything.
+// authorize applies the system role rule (FR-106): viewer and guest may
+// read but not change anything. Project-level roles are checked in
+// project.Service, which knows the project.
 func (a *api) authorize(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := PrincipalFrom(r.Context())
@@ -610,6 +615,40 @@ func (a *api) archiveProject(archived bool) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, p)
 	}
+}
+
+// ---- project members (FR-106) ----
+
+func (a *api) listMembers(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListMembers(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) setMember(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Role string `json:"role"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	m, err := a.projects.SetMember(r.Context(), actor(r), r.PathValue("key"), r.PathValue("user_id"), in.Role)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (a *api) removeMember(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.RemoveMember(r.Context(), actor(r), r.PathValue("key"), r.PathValue("user_id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---- work items ----
