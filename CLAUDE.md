@@ -63,6 +63,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   (one tx per file, advisory lock, `schema_migrations`).
 - `test/sql/*.sql` — SQL assertion tests (RLS, constraints), run by `make test-sql`.
 - `web/` — SPA. Navigation mirrors the requirements' screen list.
+  `web/src/gantt/` — own virtualised SVG Gantt, no npm deps (ADR 0010); gestures
+  become API writes (SNET constraint, duration, FS link), dates always from the server.
+  Web style: no semicolons, single quotes, long lines; there is no prettier config.
 
 ## Rules that must not break
 - Multi-tenancy: every tenant-owned table has `tenant_id` + RLS (ENABLE + FORCE).
@@ -83,5 +86,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: Gantt UI on the scheduling API, cross-project links, baselines.
+- Next: cross-project links, baselines.
   Portfolio-level roles and custom permission matrix (FR-107) later.

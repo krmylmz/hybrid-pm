@@ -778,6 +778,8 @@ components:
         late_finish: { type: string, format: date }
         total_float: { type: integer, description: Working days }
         critical: { type: boolean }
+        parent_id: { type: [string, "null"], format: uuid }
+        deadline: { type: [string, "null"], format: date }
         warnings: { type: array, items: { type: string }, description: "must_start_on not met, finish_no_later_than or deadline missed" }
     ScheduleResult:
       type: object
@@ -789,6 +791,12 @@ components:
         changed: { type: integer, description: Items whose stored dates changed }
         warnings: { type: array, items: { type: string } }
         items: { type: array, items: { $ref: "#/components/schemas/ScheduledItem" } }
+        calendar:
+          type: object
+          description: The project's working calendar, for clients that draw or snap dates (Gantt)
+          properties:
+            non_working_weekdays: { type: array, items: { type: integer, minimum: 1, maximum: 7 }, description: "ISO weekdays, 1 = Monday" }
+            exceptions: { type: object, additionalProperties: { type: boolean }, description: "date -> working (true) or not (false)" }
     WorkItem:
       type: object
       required: [id, key, type, title, status]

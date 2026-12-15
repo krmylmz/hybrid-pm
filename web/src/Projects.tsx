@@ -16,6 +16,9 @@ import {
   type User,
   type WorkItem,
 } from './api'
+import Gantt from './gantt/Gantt'
+
+const TAB_LABEL = { list: 'Liste', gantt: 'Gantt', team: 'Ekip' }
 
 const TYPE_LABEL: Record<ItemType, string> = {
   phase: 'Faz',
@@ -118,6 +121,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
   const [form, setForm] = useState<{ type: ItemType; title: string; parent_id: string }>({ type: 'task', title: '', parent_id: '' })
   const [sched, setSched] = useState<ScheduleResult | null>(null)
   const [access, setAccess] = useState<ProjectAccess>('read')
+  const [tab, setTab] = useState<'list' | 'gantt' | 'team'>('list')
 
   useEffect(() => {
     api<Project>('GET', `/projects/${projectKey}`)
@@ -178,92 +182,104 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       <button className="link" onClick={onBack}>
         ← Projeler
       </button>
-      <h2>{projectKey} · İş kırılımı</h2>
-      {canWrite && (
-        <form className="inline-form" onSubmit={create}>
-          <select aria-label="Tip" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as ItemType })}>
-            {ITEM_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {TYPE_LABEL[t]}
-              </option>
-            ))}
-          </select>
-          <input aria-label="Başlık" placeholder="Başlık" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-          <select aria-label="Üst öğe" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
-            <option value="">(kök)</option>
-            {(items ?? [])
-              .filter((w) => w.type !== 'milestone')
-              .map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.wbs} {w.title}
+      <h2>{projectKey}</h2>
+      <div className="tabs" role="tablist">
+        {(['list', 'gantt', 'team'] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
+            {TAB_LABEL[t]}
+          </button>
+        ))}
+      </div>
+      {tab === 'gantt' && <Gantt projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
+      {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} />}
+      {tab === 'list' && (
+        <>
+        {canWrite && (
+          <form className="inline-form" onSubmit={create}>
+            <select aria-label="Tip" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as ItemType })}>
+              {ITEM_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {TYPE_LABEL[t]}
                 </option>
               ))}
-          </select>
-          <button className="primary">Ekle</button>
-          {canManage && (
-            <button type="button" onClick={() => void runSchedule()}>
-              Zamanla
-            </button>
-          )}
-        </form>
-      )}
-      {error && <p className="error" role="alert">{error}</p>}
-      {sched && (
-        <p className="muted">
-          Planlanan bitiş: {sched.finish_date} · {sched.changed} öğenin tarihi değişti · kritik yoldaki öğeler kalın
-          {sched.warnings?.length ? ` · ${sched.warnings.join('; ')}` : ''}
-        </p>
-      )}
-      {items === null ? (
-        <p className="muted">Yükleniyor…</p>
-      ) : items.length === 0 ? (
-        <p className="muted">Henüz iş öğesi yok.</p>
-      ) : (
-        <table className="grid">
-          <thead>
-            <tr>
-              <th>WBS</th>
-              <th>Anahtar</th>
-              <th>Tip</th>
-              <th>Başlık</th>
-              <th>Durum</th>
-              <th>Süre (gün)</th>
-              <th>Başlangıç</th>
-              <th>Bitiş</th>
-              <th>Tahmin (sa)</th>
-              <th>SP</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((w) => (
-              <tr key={w.id} style={critical.has(w.id) ? { fontWeight: 600 } : undefined} title={warnings.get(w.id)}>
-                <td>{w.wbs}</td>
-                <td>{w.key}</td>
-                <td>{TYPE_LABEL[w.type]}</td>
-                <td style={{ paddingLeft: 8 + (w.wbs.split('.').length - 1) * 16 }}>{w.title}</td>
-                <td>{w.status}</td>
-                <td>{w.duration_days ?? ''}</td>
-                <td>{w.start_date ?? ''}</td>
-                <td>
-                  {w.finish_date ?? ''}
-                  {warnings.has(w.id) ? ' ⚠' : ''}
-                </td>
-                <td>{w.estimate_hours ?? ''}</td>
-                <td>{w.story_points ?? ''}</td>
-                <td>
-                  {canWrite && (
-                    <button className="link" onClick={() => remove(w)} aria-label={`${w.key} sil`}>
-                      Sil
-                    </button>
-                  )}
-                </td>
+            </select>
+            <input aria-label="Başlık" placeholder="Başlık" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+            <select aria-label="Üst öğe" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
+              <option value="">(kök)</option>
+              {(items ?? [])
+                .filter((w) => w.type !== 'milestone')
+                .map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.wbs} {w.title}
+                  </option>
+                ))}
+            </select>
+            <button className="primary">Ekle</button>
+            {canManage && (
+              <button type="button" onClick={() => void runSchedule()}>
+                Zamanla
+              </button>
+            )}
+          </form>
+        )}
+        {error && <p className="error" role="alert">{error}</p>}
+        {sched && (
+          <p className="muted">
+            Planlanan bitiş: {sched.finish_date} · {sched.changed} öğenin tarihi değişti · kritik yoldaki öğeler kalın
+            {sched.warnings?.length ? ` · ${sched.warnings.join('; ')}` : ''}
+          </p>
+        )}
+        {items === null ? (
+          <p className="muted">Yükleniyor…</p>
+        ) : items.length === 0 ? (
+          <p className="muted">Henüz iş öğesi yok.</p>
+        ) : (
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>WBS</th>
+                <th>Anahtar</th>
+                <th>Tip</th>
+                <th>Başlık</th>
+                <th>Durum</th>
+                <th>Süre (gün)</th>
+                <th>Başlangıç</th>
+                <th>Bitiş</th>
+                <th>Tahmin (sa)</th>
+                <th>SP</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((w) => (
+                <tr key={w.id} style={critical.has(w.id) ? { fontWeight: 600 } : undefined} title={warnings.get(w.id)}>
+                  <td>{w.wbs}</td>
+                  <td>{w.key}</td>
+                  <td>{TYPE_LABEL[w.type]}</td>
+                  <td style={{ paddingLeft: 8 + (w.wbs.split('.').length - 1) * 16 }}>{w.title}</td>
+                  <td>{w.status}</td>
+                  <td>{w.duration_days ?? ''}</td>
+                  <td>{w.start_date ?? ''}</td>
+                  <td>
+                    {w.finish_date ?? ''}
+                    {warnings.has(w.id) ? ' ⚠' : ''}
+                  </td>
+                  <td>{w.estimate_hours ?? ''}</td>
+                  <td>{w.story_points ?? ''}</td>
+                  <td>
+                    {canWrite && (
+                      <button className="link" onClick={() => remove(w)} aria-label={`${w.key} sil`}>
+                        Sil
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        </>
       )}
-      <Members projectKey={projectKey} canManage={canManage} />
     </section>
   )
 }

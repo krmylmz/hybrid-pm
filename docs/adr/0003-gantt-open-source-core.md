@@ -1,6 +1,6 @@
 # ADR 0003 — Gantt: açık kaynak çekirdek üzerine kendi bileşenimiz
 
-- Durum: Kabul edildi
+- Durum: Yerini ADR 0010 aldı (kendi bileşenimiz, bağımlılıksız)
 - Tarih: 2026-12-15
 
 ## Karar
