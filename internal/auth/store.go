@@ -38,11 +38,14 @@ type Principal struct {
 	TenantID  string
 	UserID    string
 	Role      string
-	SessionID string
+	SessionID string // browser session; empty for API tokens
+	TokenID   string // API token (ADR 0030); empty for sessions
+	Scope     string // token scope: read or write; empty for sessions
 }
 
-// CanWrite reports whether the caller's system role may change data.
-func (p Principal) CanWrite() bool { return writeRoles[p.Role] }
+// CanWrite reports whether the caller's system role (and, for an API
+// token, its scope) may change data.
+func (p Principal) CanWrite() bool { return writeRoles[p.Role] && p.Scope != "read" }
 
 type Tenant struct {
 	ID                string `json:"id"`
@@ -176,7 +179,7 @@ func (s *Service) Login(ctx context.Context, tenantSlug, email, password, userAg
 		var hash *string
 		err := tx.QueryRow(ctx, `
 			SELECT id, role, password_hash FROM app_user
-			WHERE lower(email) = $1 AND status = 'active'`, email).Scan(&p.UserID, &p.Role, &hash)
+			WHERE lower(email) = $1 AND status = 'active' AND kind = 'human'`, email).Scan(&p.UserID, &p.Role, &hash)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && hash == nil) {
 			s.burnHash(password)
 			return ErrBadCredentials
@@ -209,6 +212,9 @@ func (s *Service) Login(ctx context.Context, tenantSlug, email, password, userAg
 
 // Authenticate resolves a session token to its principal.
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
+	if IsAPIToken(token) {
+		return s.authenticateToken(ctx, token)
+	}
 	tenantID, secret, ok := parseToken(token)
 	if !ok {
 		return Principal{}, ErrUnauthenticated

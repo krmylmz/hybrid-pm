@@ -43,6 +43,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   every service method checks access via `projectFor`/`requireFor`. FKs ignore RLS, so
   references (parent, portfolio, owner, sprint) are checked in code.
   Writes append to `audit_log`. PATCH = merge patch via `Opt[T]`.
+- `internal/auth/apitoken.go` — API tokens + service accounts (FR-1002, ADR 0030): `hpmt_<tenant>.<secret>`
+  bearer, sha256 stored, acts as its user narrowed by scope (`read` = GET only, enforced in `authenticate`;
+  `Principal.TokenID/Scope`). Tokens cannot manage tokens or passwords. `app_user.kind = 'service'`:
+  no password, never admin, no sign-in / reset / notifications.
 - `internal/auth/reset.go` — `user_token` (single-use e-mailed links:
   password reset, invite), password reset/change; tokens go in the URL fragment.
   `users.go` — invite/accept, user admin (admin-only; last active admin kept).

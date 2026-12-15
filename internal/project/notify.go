@@ -111,7 +111,7 @@ func notify(ctx context.Context, tx pgx.Tx, a Actor, users []string, n note) err
 			CASE WHEN coalesce(p.email, $8) THEN 'pending' ELSE 'none' END, $9
 		FROM app_user u
 		LEFT JOIN notification_pref p ON p.user_id = u.id AND p.kind = $2
-		WHERE u.id = ANY($1::uuid[]) AND u.status = 'active'
+		WHERE u.id = ANY($1::uuid[]) AND u.status = 'active' AND u.kind = 'human'
 			AND (coalesce(p.in_app, true) OR coalesce(p.email, $8))
 			AND ($5::uuid IS NULL OR u.role IN ('admin', 'pmo')
 				OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = $5 AND m.user_id = u.id))

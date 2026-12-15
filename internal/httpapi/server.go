@@ -116,7 +116,8 @@ func NewHandler(d Deps) http.Handler {
 			"/api/v1/timesheet", "/api/v1/timesheet/", "/api/v1/my-work", "/api/v1/calendars", "/api/v1/calendars/", "/api/v1/leaves", "/api/v1/leaves/", "/api/v1/capacity", "/api/v1/reports/", "/api/v1/time-entries", "/api/v1/time-entries/",
 			"/api/v1/time-approvals", "/api/v1/budget-lines/", "/api/v1/sprints/",
 			"/api/v1/comments/", "/api/v1/attachments/", "/api/v1/checklist/",
-			"/api/v1/notifications", "/api/v1/notifications/", "/api/v1/notification-prefs"} {
+			"/api/v1/notifications", "/api/v1/notifications/", "/api/v1/notification-prefs",
+			"/api/v1/api-tokens", "/api/v1/api-tokens/", "/api/v1/service-accounts"} {
 			mux.HandleFunc(p, noDB)
 		}
 	}

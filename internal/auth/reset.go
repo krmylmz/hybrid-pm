@@ -54,7 +54,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, tenantSlug, email st
 		var userID string
 		err := tx.QueryRow(ctx, `
 			SELECT id, email, display_name, locale FROM app_user
-			WHERE lower(email) = $1 AND status = 'active'`, email).
+			WHERE lower(email) = $1 AND status = 'active' AND kind = 'human'`, email).
 			Scan(&userID, &to.Email, &to.DisplayName, &to.Locale)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -112,6 +112,9 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 // ChangePassword changes the caller's password after checking the current
 // one. The caller's other sessions are ended; the current one stays.
 func (s *Service) ChangePassword(ctx context.Context, p Principal, current, newPassword string) error {
+	if p.TokenID != "" {
+		return apperr.Forbidden("the password cannot be changed with an API token")
+	}
 	if err := CheckPasswordPolicy(newPassword); err != nil {
 		return apperr.Invalid("new_password", "%s", err.Error())
 	}
