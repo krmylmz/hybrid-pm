@@ -1,14 +1,17 @@
 openapi: 3.1.0
 info:
   title: Hybrid PM API
-  version: 0.2.0
+  version: 0.3.0
   description: |
-    REST API of Hybrid PM. Spec-first: endpoints are added here before they are
-    implemented. Outside /api/v1: /healthz and /readyz.
+    REST API of Hybrid PM (FR-1001). Every route under /api/v1 is documented
+    here; a test fails when a route is missing. Served at GET /api/v1/openapi.yaml. Outside /api/v1: /healthz and /readyz.
 
     Authentication: POST /auth/login (or /auth/signup) sets the HttpOnly
     session cookie `hpm_session`; the same token is accepted as
-    `Authorization: Bearer <token>`. Every other endpoint answers 401 without
+    `Authorization: Bearer <token>`. For scripts and integrations use a
+    personal API token or a service account token (`hpmt_…`, FR-1002,
+    ADR 0030): scope `read` allows GET only, `write` everything the owner
+    may do. Every other endpoint answers 401 without
     it, and only ever sees the caller's tenant (RLS, ADR 0002).
     Writes (POST/PUT/PATCH) must send `Content-Type: application/json`
     (CSRF defence, 415 otherwise). Unknown JSON fields are rejected (400).
@@ -681,6 +684,2566 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api-tokens:
+    get:
+      tags:
+      - API tokens
+      operationId: listTokens
+      summary: 'List API tokens: own, or all for admins (FR-1002)'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/APIToken'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - API tokens
+      operationId: createToken
+      summary: Create an API token; the secret is returned once (FR-1002). Session only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    description: hpmt_… secret, shown only here
+                  api_token:
+                    $ref: '#/components/schemas/APIToken'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /api-tokens/{id}:
+    delete:
+      tags:
+      - API tokens
+      operationId: revokeToken
+      summary: Revoke an API token (own, or any for admins). Session only.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /service-accounts:
+    post:
+      tags:
+      - API tokens
+      operationId: createServiceAccount
+      summary: 'Create a service account: API-only user, never admin (admins, session only)'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceAccountInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAdmin'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /notifications:
+    get:
+      tags:
+      - Notifications
+      operationId: listNotifications
+      summary: The caller's in-app notifications, newest first, with the unread count (FR-901)
+      parameters:
+      - name: unread
+        in: query
+        schema:
+          type: boolean
+        description: true = unread only
+      - name: limit
+        in: query
+        schema:
+          type: integer
+        description: 1-200, default 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /notifications/read:
+    post:
+      tags:
+      - Notifications
+      operationId: readNotifications
+      summary: 'Mark notifications read: ids, or all: true (FR-901)'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadNotifications'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /notification-prefs:
+    get:
+      tags:
+      - Notifications
+      operationId: notificationPrefs
+      summary: The caller's in-app / e-mail channel per notification kind (FR-902)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NotificationPref'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Notifications
+      operationId: setNotificationPrefs
+      summary: Set channels for the given kinds; others keep theirs (FR-902)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - items
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/NotificationPref'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NotificationPref'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/watchers:
+    get:
+      tags:
+      - Notifications
+      operationId: listWatchers
+      summary: Watchers of a work item and whether the caller watches (FR-903)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Watchers'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/watch:
+    put:
+      tags:
+      - Notifications
+      operationId: watchWorkItem
+      summary: Watch a work item (FR-903)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Watchers'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Notifications
+      operationId: unwatchWorkItem
+      summary: Stop watching a work item (FR-903)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Watchers'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /resources:
+    get:
+      tags:
+      - Resources and cost
+      operationId: listResources
+      summary: List resources (people and generic roles) (FR-701)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Resource'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Resources and cost
+      operationId: createResource
+      summary: Create a resource (admin/pmo)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourceCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /resources/{id}:
+    patch:
+      tags:
+      - Resources and cost
+      operationId: updateResource
+      summary: Update a resource (admin/pmo)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourcePatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /rate-cards:
+    get:
+      tags:
+      - Resources and cost
+      operationId: listRateCards
+      summary: List rate cards (admin/pmo; rates are hidden from others) (FR-601)
+      parameters:
+      - name: resource_id
+        in: query
+        schema:
+          type: string
+        description: only this resource
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RateCard'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Resources and cost
+      operationId: createRateCard
+      summary: Add a rate with a validity period; periods never overlap (FR-601)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateCardCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateCard'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /rate-cards/{id}:
+    delete:
+      tags:
+      - Resources and cost
+      operationId: deleteRateCard
+      summary: Delete a rate card
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /fx-rates:
+    get:
+      tags:
+      - Resources and cost
+      operationId: listFXRates
+      summary: List exchange rates (FR-606, ADR 0005)
+      parameters:
+      - name: currency
+        in: query
+        schema:
+          type: string
+        description: ISO code
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: date
+      - name: to
+        in: query
+        schema:
+          type: string
+        description: date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FXRate'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Resources and cost
+      operationId: setFXRate
+      summary: Set the rate for a currency pair on a date (admin/pmo)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FXRateInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FXRate'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /fx-rates/{base}/{quote}/{date}:
+    delete:
+      tags:
+      - Resources and cost
+      operationId: deleteFXRate
+      summary: Delete an exchange rate (admin/pmo)
+      parameters:
+      - name: base
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: quote
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: date
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/assignments:
+    get:
+      tags:
+      - Resources and cost
+      operationId: listAssignments
+      summary: Resource assignments of a work item
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Assignment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/assignments/{resource_id}:
+    put:
+      tags:
+      - Resources and cost
+      operationId: setAssignment
+      summary: Assign a resource with planned hours (FR-603)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: resource_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                planned_hours:
+                  type:
+                  - number
+                  - 'null'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Resources and cost
+      operationId: removeAssignment
+      summary: Remove an assignment
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: resource_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/costs:
+    get:
+      tags:
+      - Resources and cost
+      operationId: projectCosts
+      summary: Planned labor cost per item, rolled up (FR-603, ADR 0013)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectCosts'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/budget:
+    get:
+      tags:
+      - Budget
+      operationId: projectBudget
+      summary: Budget vs planned vs actual with threshold level (FR-602, FR-604)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectBudget'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+      - Budget
+      operationId: setBudgetSettings
+      summary: Change warn / alert thresholds (managers)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetSettings'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetSettings'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/budget-lines:
+    post:
+      tags:
+      - Budget
+      operationId: createBudgetLine
+      summary: Add a budget line on the project or a work item (FR-602)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetLineCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetLine'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /budget-lines/{id}:
+    patch:
+      tags:
+      - Budget
+      operationId: updateBudgetLine
+      summary: Update a budget line
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetLinePatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetLine'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Budget
+      operationId: deleteBudgetLine
+      summary: Delete a budget line
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/sprints:
+    get:
+      tags:
+      - Agile
+      operationId: listSprints
+      summary: List sprints (FR-408)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Sprint'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Agile
+      operationId: createSprint
+      summary: Create a sprint (managers)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SprintCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sprint'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /sprints/{id}:
+    patch:
+      tags:
+      - Agile
+      operationId: updateSprint
+      summary: Update a sprint
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SprintPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sprint'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Agile
+      operationId: deleteSprint
+      summary: Delete a planned sprint
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /sprints/{id}/start:
+    post:
+      tags:
+      - Agile
+      operationId: startSprint
+      summary: Start a sprint; one active per project; freezes committed points
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sprint'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /sprints/{id}/close:
+    post:
+      tags:
+      - Agile
+      operationId: closeSprint
+      summary: Close the active sprint; unfinished items move to the backlog or a sprint
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SprintClose'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SprintCloseResult'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/backlog:
+    get:
+      tags:
+      - Agile
+      operationId: backlog
+      summary: Backlog and planned sprints in rank order (FR-407)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Backlog'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/backlog/move:
+    post:
+      tags:
+      - Agile
+      operationId: moveBacklog
+      summary: Plan items into a sprint (or the backlog) and order them
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BacklogMove'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Backlog'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/comments:
+    get:
+      tags:
+      - Collaboration
+      operationId: listComments
+      summary: Comments of a work item (FR-309)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Comment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Collaboration
+      operationId: addComment
+      summary: Comment, with @mentions by user id (FR-309, FR-903)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /comments/{id}:
+    patch:
+      tags:
+      - Collaboration
+      operationId: updateComment
+      summary: Edit own comment
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Collaboration
+      operationId: deleteComment
+      summary: Delete own comment (managers any)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/attachments:
+    get:
+      tags:
+      - Collaboration
+      operationId: listAttachments
+      summary: Attachments of a work item (FR-309)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Attachment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Collaboration
+      operationId: addAttachment
+      summary: Upload a file (raw body, <= 10 MB)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        description: The raw file. Headers X-File-Name (URL-encoded) and X-File-Type.
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /attachments/{id}:
+    get:
+      tags:
+      - Collaboration
+      operationId: getAttachment
+      summary: Download an attachment
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Collaboration
+      operationId: deleteAttachment
+      summary: Delete an attachment
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/checklist:
+    get:
+      tags:
+      - Collaboration
+      operationId: listChecklist
+      summary: Checklist and acceptance criteria (FR-311)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChecklistItem'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Collaboration
+      operationId: addChecklistItem
+      summary: Add a checklist item or acceptance criterion
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChecklistCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChecklistItem'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /checklist/{id}:
+    patch:
+      tags:
+      - Collaboration
+      operationId: updateChecklistItem
+      summary: Update a checklist item
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChecklistPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChecklistItem'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Collaboration
+      operationId: deleteChecklistItem
+      summary: Delete a checklist item
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/activity:
+    get:
+      tags:
+      - Collaboration
+      operationId: workItemActivity
+      summary: Activity history from the audit log (FR-309)
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Activity'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /sprints/{id}/report:
+    get:
+      tags:
+      - Agile
+      operationId: sprintReport
+      summary: Burn-down / burn-up of a sprint (FR-803)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SprintReport'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/velocity:
+    get:
+      tags:
+      - Agile
+      operationId: velocity
+      summary: Velocity of closed sprints (FR-803)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Velocity'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/board:
+    get:
+      tags:
+      - Agile
+      operationId: board
+      summary: 'Board: columns with cards, Scrum (active sprint) or Kanban (FR-409)'
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: sprint
+        in: query
+        schema:
+          type: string
+        description: sprint id; default the active sprint (Scrum)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Board'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/board/columns:
+    put:
+      tags:
+      - Agile
+      operationId: setBoardColumns
+      summary: Replace the board columns (managers)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - columns
+              properties:
+                columns:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/BoardColumn'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  columns:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BoardColumn'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/earned-value:
+    get:
+      tags:
+      - Reports
+      operationId: earnedValue
+      summary: Earned value (PV, EV, AC, SPI, CPI) against a baseline (FR-607)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: baseline
+        in: query
+        schema:
+          type: string
+        description: baseline id; default the latest costed one
+      - name: date
+        in: query
+        schema:
+          type: string
+        description: status date, default today
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EarnedValue'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /portfolios:
+    get:
+      tags:
+      - Portfolios
+      operationId: listPortfolios
+      summary: List portfolios and programs (FR-201)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Portfolio'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Portfolios
+      operationId: createPortfolio
+      summary: Create a portfolio or program (admin/pmo)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortfolioCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Portfolio'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /portfolios/{id}:
+    patch:
+      tags:
+      - Portfolios
+      operationId: updatePortfolio
+      summary: Update a portfolio
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortfolioPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Portfolio'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Portfolios
+      operationId: deletePortfolio
+      summary: Delete an empty portfolio
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /timesheet:
+    get:
+      tags:
+      - Time
+      operationId: myTimesheet
+      summary: The caller's weekly timesheet (FR-501)
+      parameters:
+      - name: week
+        in: query
+        schema:
+          type: string
+        description: any date of the week; default this week
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Timesheet'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /calendars:
+    get:
+      tags:
+      - Calendars
+      operationId: listCalendars
+      summary: List working calendars (FR-404)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Calendar'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Calendars
+      operationId: createCalendar
+      summary: Create a calendar (admin/pmo)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalendarInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Calendar'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /calendars/{id}:
+    get:
+      tags:
+      - Calendars
+      operationId: getCalendar
+      summary: A calendar with its exception days
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: year
+        in: query
+        schema:
+          type: integer
+        description: exception days of this year
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarDetail'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+      - Calendars
+      operationId: updateCalendar
+      summary: Update a calendar
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalendarPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Calendar'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Calendars
+      operationId: deleteCalendar
+      summary: Delete an unused calendar
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /calendars/{id}/days/{day}:
+    put:
+      tags:
+      - Calendars
+      operationId: setCalendarDay
+      summary: Set an exception day (holiday or changed hours)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: day
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalendarException'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarException'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Calendars
+      operationId: deleteCalendarDay
+      summary: Remove an exception day
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: day
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /calendars/{id}/holidays:
+    post:
+      tags:
+      - Calendars
+      operationId: addHolidays
+      summary: Add the built-in fixed-date holidays of the calendar's country for a year
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - year
+              properties:
+                year:
+                  type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  added:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /leaves:
+    get:
+      tags:
+      - Calendars
+      operationId: listLeaves
+      summary: 'List leave: own, or anyone''s for admin/pmo'
+      parameters:
+      - name: resource
+        in: query
+        schema:
+          type: string
+        description: resource id or "me"
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: date
+      - name: to
+        in: query
+        schema:
+          type: string
+        description: date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Leave'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Calendars
+      operationId: createLeave
+      summary: Record leave; resource "me" (default) or a resource id (admin/pmo)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/LeaveInput'
+              - type: object
+                properties:
+                  resource:
+                    type: string
+                    description: '"me" (default) or a resource id'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leave'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /leaves/{id}:
+    delete:
+      tags:
+      - Calendars
+      operationId: deleteLeave
+      summary: Delete leave
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/dashboard:
+    get:
+      tags:
+      - Reports
+      operationId: projectDashboard
+      summary: 'Project dashboard: progress, effort, budget, milestones, late items (FR-801)'
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: today
+        in: query
+        schema:
+          type: string
+        description: date, default today (UTC)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDashboard'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /reports/effort:
+    get:
+      tags:
+      - Reports
+      operationId: effortReport
+      summary: Effort report grouped by up to three dimensions (FR-804); ?format=csv|xlsx downloads (FR-807)
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: date
+      - name: to
+        in: query
+        schema:
+          type: string
+        description: date
+      - name: by
+        in: query
+        schema:
+          type: string
+        description: comma list of person, project, item, activity, week, month (max 3)
+      - name: project
+        in: query
+        schema:
+          type: string
+        description: project key
+      - name: status
+        in: query
+        schema:
+          type: string
+        description: draft, submitted, approved, rejected
+      - name: format
+        in: query
+        schema:
+          type: string
+        description: json (default), csv or xlsx
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EffortReport'
+            text/csv:
+              schema:
+                type: string
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/work-items/export:
+    get:
+      tags:
+      - Reports
+      operationId: exportWorkItems
+      summary: Download the work item list as CSV or Excel (FR-807)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: format
+        in: query
+        schema:
+          type: string
+        description: csv (default) or xlsx
+      responses:
+        '200':
+          description: CSV (UTF-8 with BOM) or XLSX file
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/work-items/bulk:
+    post:
+      tags:
+      - Work items
+      operationId: bulkEditWorkItems
+      summary: Bulk edit or delete up to 500 items, all or nothing (FR-310)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkEdit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkResult'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /capacity:
+    get:
+      tags:
+      - Resources and cost
+      operationId: capacity
+      summary: Capacity vs load per resource and week (FR-701, FR-702)
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: first week (date)
+      - name: weeks
+        in: query
+        schema:
+          type: integer
+        description: 1-26
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CapacityReport'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /my-work:
+    get:
+      tags:
+      - Time
+      operationId: myWork
+      summary: The caller's items across projects with due buckets (FR-502)
+      parameters:
+      - name: today
+        in: query
+        schema:
+          type: string
+        description: date
+      - name: done
+        in: query
+        schema:
+          type: boolean
+        description: include done items
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyWork'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /timesheet/submit:
+    post:
+      tags:
+      - Time
+      operationId: submitTimesheet
+      summary: Submit a week's draft entries for approval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - week
+              properties:
+                week:
+                  type: string
+                  format: date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  submitted:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /time-entries:
+    post:
+      tags:
+      - Time
+      operationId: createTimeEntry
+      summary: Record time on a work item (FR-503); cost is snapshotted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimeEntryCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeEntry'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /time-entries/{id}:
+    patch:
+      tags:
+      - Time
+      operationId: updateTimeEntry
+      summary: Change a draft or rejected entry
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimeEntryPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeEntry'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Time
+      operationId: deleteTimeEntry
+      summary: Delete a draft or rejected entry
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /time-approvals:
+    get:
+      tags:
+      - Time
+      operationId: pendingApprovals
+      summary: Submitted entries the caller may approve (FR-505)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TimeEntry'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Time
+      operationId: decideTimeEntries
+      summary: Approve or reject entries (reject needs a note)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalAction'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  decided:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /gantt:
+    get:
+      tags:
+      - Planning
+      operationId: multiGantt
+      summary: Multi-project Gantt, read-only (FR-410)
+      parameters:
+      - name: projects
+        in: query
+        schema:
+          type: string
+        description: comma separated project keys
+      - name: portfolio
+        in: query
+        schema:
+          type: string
+        description: portfolio id
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MultiGantt'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: hpm_session }
@@ -997,3 +3560,2028 @@ components:
         story_points: { type: [number, "null"] }
         sprint_id: { type: [string, "null"], format: uuid }
         sort_order: { type: number }
+    APIToken:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        scope:
+          type: string
+        prefix:
+          type: string
+        user_id:
+          type: string
+        user:
+          type: string
+          description: display name
+        user_kind:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        revoked_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    Activity:
+      type: object
+      properties:
+        at:
+          type: string
+          format: date-time
+        actor:
+          type:
+          - string
+          - 'null'
+        entity:
+          type: string
+          description: work_item, comment, attachment, checklist_item, assignment, ...
+        action:
+          type: string
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Change'
+          description: work item updates
+        summary:
+          description: the other entity as written
+    ApprovalAction:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+        action:
+          type: string
+          description: approve, reject
+        note:
+          type:
+          - string
+          - 'null'
+          description: reason, for reject
+    Assignment:
+      type: object
+      properties:
+        id:
+          type: string
+        work_item_id:
+          type: string
+        resource_id:
+          type: string
+        resource:
+          type: string
+          description: display name
+        role_name:
+          type:
+          - string
+          - 'null'
+        planned_hours:
+          type: number
+    Attachment:
+      type: object
+      properties:
+        id:
+          type: string
+        work_item_id:
+          type: string
+        file_name:
+          type: string
+        content_type:
+          type: string
+        size_bytes:
+          type: integer
+        sha256:
+          type: string
+        uploaded_by:
+          type:
+          - string
+          - 'null'
+        uploader:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+    Backlog:
+      type: object
+      properties:
+        project_key:
+          type: string
+        done_statuses:
+          type: array
+          items:
+            type: string
+        sprints:
+          type: array
+          items:
+            $ref: '#/components/schemas/SprintItems'
+        backlog:
+          type: array
+          items:
+            $ref: '#/components/schemas/BacklogItem'
+    BacklogItem:
+      type: object
+      properties:
+        id:
+          type: string
+        key:
+          type: string
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+        priority:
+          type: integer
+        story_points:
+          type:
+          - number
+          - 'null'
+        estimate_hours:
+          type:
+          - number
+          - 'null'
+        remaining_hours:
+          type:
+          - number
+          - 'null'
+        assignee_id:
+          type:
+          - string
+          - 'null'
+        assignee:
+          type:
+          - string
+          - 'null'
+        epic_id:
+          type:
+          - string
+          - 'null'
+        epic_key:
+          type:
+          - string
+          - 'null'
+        epic_title:
+          type:
+          - string
+          - 'null'
+        sprint_id:
+          type:
+          - string
+          - 'null'
+        done:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+    BacklogMove:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+        sprint_id:
+          type:
+          - string
+          - 'null'
+        before:
+          type:
+          - string
+          - 'null'
+    Board:
+      type: object
+      properties:
+        project_key:
+          type: string
+        mode:
+          type: string
+          description: scrum (a sprint) or kanban
+        sprint:
+          anyOf:
+          - $ref: '#/components/schemas/Sprint'
+          - type: 'null'
+          description: scrum only
+        custom:
+          type: boolean
+          description: the project has its own columns
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/BoardColumn'
+        cards:
+          type: array
+          items:
+            $ref: '#/components/schemas/BoardCard'
+    BoardCard:
+      allOf:
+      - $ref: '#/components/schemas/BacklogItem'
+      - type: object
+        properties:
+          column:
+            type: string
+    BoardColumn:
+      type: object
+      properties:
+        status:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+          description: todo, in_progress, done
+        wip_limit:
+          type:
+          - integer
+          - 'null'
+        count:
+          type: integer
+        over_wip:
+          type: boolean
+    BudgetFigures:
+      type: object
+      properties:
+        labor_budget:
+          type: number
+        labor_budget_hours:
+          type: number
+        expense_budget:
+          type: number
+        budget:
+          type: number
+          description: labor + expense
+        planned_cost:
+          type: number
+        planned_hours:
+          type: number
+        actual_cost:
+          type: number
+        actual_hours:
+          type: number
+        actual_expense:
+          type: number
+          description: 0 until direct expenses (FR-605)
+        remaining:
+          type: number
+          description: budget - actual
+        plan_variance:
+          type: number
+          description: 'budget - planned (negative: over budget)'
+        planned_pct:
+          type:
+          - number
+          - 'null'
+          description: planned labor cost / labor budget
+        actual_pct:
+          type:
+          - number
+          - 'null'
+          description: actual labor cost / labor budget
+        planned_hours_pct:
+          type:
+          - number
+          - 'null'
+        actual_hours_pct:
+          type:
+          - number
+          - 'null'
+        level:
+          type: string
+        warnings:
+          type: array
+          items:
+            type: string
+    BudgetLine:
+      type: object
+      properties:
+        id:
+          type: string
+        work_item_id:
+          type:
+          - string
+          - 'null'
+          description: 'nil: the whole project'
+        work_item_key:
+          type:
+          - string
+          - 'null'
+        work_item_title:
+          type:
+          - string
+          - 'null'
+        category:
+          type: string
+          description: labor, expense
+        label:
+          type: string
+        amount:
+          type: number
+        hours:
+          type:
+          - number
+          - 'null'
+          description: labor only
+        currency:
+          type: string
+        note:
+          type:
+          - string
+          - 'null'
+        updated_at:
+          type: string
+          format: date-time
+    BudgetLineCreate:
+      type: object
+      properties:
+        work_item:
+          type:
+          - string
+          - 'null'
+          description: id or key; nil = project level
+        category:
+          type: string
+        label:
+          type: string
+        amount:
+          type:
+          - number
+          - 'null'
+        hours:
+          type:
+          - number
+          - 'null'
+        currency:
+          type: string
+          description: 'default: the project currency'
+        note:
+          type:
+          - string
+          - 'null'
+    BudgetLinePatch:
+      type: object
+      properties:
+        work_item:
+          anyOf:
+          - type: string
+          - type: 'null'
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+        label:
+          anyOf:
+          - type: string
+          - type: 'null'
+        amount:
+          anyOf:
+          - type: number
+          - type: 'null'
+        hours:
+          anyOf:
+          - type: number
+          - type: 'null'
+        currency:
+          anyOf:
+          - type: string
+          - type: 'null'
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+    BudgetRow:
+      allOf:
+      - $ref: '#/components/schemas/BudgetFigures'
+      - type: object
+        properties:
+          id:
+            type: string
+          key:
+            type: string
+          wbs:
+            type: string
+          title:
+            type: string
+          type:
+            type: string
+    BudgetSettings:
+      type: object
+      properties:
+        warn_pct:
+          type:
+          - integer
+          - 'null'
+        alert_pct:
+          type:
+          - integer
+          - 'null'
+    BulkEdit:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+        patch:
+          anyOf:
+          - $ref: '#/components/schemas/WorkItemPatch'
+          - type: 'null'
+        delete:
+          type: boolean
+    BulkResult:
+      type: object
+      properties:
+        updated:
+          type: integer
+        deleted:
+          type: integer
+          description: items asked for; their subtrees go too
+    Calendar:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        parent_id:
+          type:
+          - string
+          - 'null'
+        working_days:
+          type: array
+          items:
+            type: integer
+          description: ISO, 1 = Monday .. 7 = Sunday
+        hours_per_day:
+          type: number
+        is_default:
+          type: boolean
+        country:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+        exception_count:
+          type: integer
+    CalendarDetail:
+      allOf:
+      - $ref: '#/components/schemas/Calendar'
+      - type: object
+        properties:
+          year:
+            type: integer
+          exceptions:
+            type: array
+            items:
+              $ref: '#/components/schemas/CalendarException'
+    CalendarException:
+      type: object
+      properties:
+        day:
+          type: string
+        working:
+          type: boolean
+        hours:
+          type:
+          - number
+          - 'null'
+          description: working hours on a working exception day
+        note:
+          type:
+          - string
+          - 'null'
+    CalendarInfo:
+      type: object
+      properties:
+        non_working_weekdays:
+          type: array
+          items:
+            type: integer
+        exceptions:
+          type: object
+          additionalProperties:
+            type: boolean
+    CalendarInput:
+      type: object
+      properties:
+        name:
+          type: string
+        parent_id:
+          type:
+          - string
+          - 'null'
+        working_days:
+          type: array
+          items:
+            type: integer
+          description: default Monday–Friday
+        hours_per_day:
+          type:
+          - number
+          - 'null'
+          description: default 8
+        is_default:
+          type: boolean
+        country:
+          type:
+          - string
+          - 'null'
+    CalendarPatch:
+      type: object
+      properties:
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        parent_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        working_days:
+          anyOf:
+          - type: array
+            items:
+              type: integer
+          - type: 'null'
+        hours_per_day:
+          anyOf:
+          - type: number
+          - type: 'null'
+        is_default:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        country:
+          anyOf:
+          - type: string
+          - type: 'null'
+    CapacityReport:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        weeks:
+          type: array
+          items:
+            type: string
+          description: Monday of each week
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapacityRow'
+    CapacityRow:
+      type: object
+      properties:
+        resource_id:
+          type: string
+        name:
+          type: string
+        role_name:
+          type:
+          - string
+          - 'null'
+        department:
+          type:
+          - string
+          - 'null'
+        generic:
+          type: boolean
+        daily_capacity_hours:
+          type: number
+        weeks:
+          type: array
+          items:
+            $ref: '#/components/schemas/CapacityWeek'
+        capacity_hours:
+          type: number
+        load_hours:
+          type: number
+        load_pct:
+          type:
+          - number
+          - 'null'
+        overloaded_weeks:
+          type: integer
+          description: weeks over 100 %
+        unscheduled_hours:
+          type: number
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectLoad'
+    CapacityWeek:
+      type: object
+      properties:
+        capacity_hours:
+          type: number
+        leave_hours:
+          type: number
+        load_hours:
+          type: number
+        load_pct:
+          type:
+          - number
+          - 'null'
+          description: nil when there is no capacity
+    Change:
+      type: object
+      properties:
+        field:
+          type: string
+        from: {}
+        to: {}
+    ChecklistCreate:
+      type: object
+      properties:
+        kind:
+          type: string
+        text:
+          type: string
+    ChecklistItem:
+      type: object
+      properties:
+        id:
+          type: string
+        work_item_id:
+          type: string
+        kind:
+          type: string
+          description: acceptance, check
+        text:
+          type: string
+        done:
+          type: boolean
+        position:
+          type: number
+    ChecklistPatch:
+      type: object
+      properties:
+        text:
+          anyOf:
+          - type: string
+          - type: 'null'
+        done:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        position:
+          anyOf:
+          - type: number
+          - type: 'null'
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+        work_item_id:
+          type: string
+        author_id:
+          type: string
+        author:
+          type: string
+        body:
+          type: string
+        mentions:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    CommentInput:
+      type: object
+      properties:
+        body:
+          type: string
+        mentions:
+          type: array
+          items:
+            type: string
+          description: user ids
+    CostItem:
+      type: object
+      properties:
+        id:
+          type: string
+        key:
+          type: string
+        wbs:
+          type: string
+        title:
+          type: string
+        type:
+          type: string
+        summary:
+          type: boolean
+        rate_date:
+          type: string
+        planned_hours:
+          type: number
+        planned_cost:
+          type: number
+        direct_hours:
+          type: number
+        direct_cost:
+          type: number
+        assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostLine'
+        complete:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
+    CostLine:
+      type: object
+      properties:
+        resource_id:
+          type: string
+        resource:
+          type: string
+        planned_hours:
+          type: number
+        rate:
+          type:
+          - number
+          - 'null'
+          description: in RateCurrency, per hour
+        rate_currency:
+          type:
+          - string
+          - 'null'
+          description: 'nil: no rate'
+        cost:
+          type:
+          - number
+          - 'null'
+          description: 'nil: no rate or no FX rate'
+    DashboardItem:
+      type: object
+      properties:
+        key:
+          type: string
+        title:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+        done:
+          type: boolean
+        finish_date:
+          type:
+          - string
+          - 'null'
+        deadline:
+          type:
+          - string
+          - 'null'
+        due:
+          type:
+          - string
+          - 'null'
+        days_late:
+          type: integer
+          description: calendar days past due, 0 if not late
+        at_risk:
+          type: boolean
+          description: finish after deadline
+        assignee:
+          type:
+          - string
+          - 'null'
+    DashboardProgress:
+      type: object
+      properties:
+        items:
+          type: integer
+        todo:
+          type: integer
+        in_progress:
+          type: integer
+        done:
+          type: integer
+        done_pct:
+          type:
+          - number
+          - 'null'
+        estimate_hours:
+          type: number
+        done_estimate_hours:
+          type: number
+        done_hours_pct:
+          type:
+          - number
+          - 'null'
+        logged_hours:
+          type: number
+        approved_hours:
+          type: number
+        remaining_hours:
+          type: number
+        story_points:
+          type: number
+        done_points:
+          type: number
+    DashboardSprint:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        start_date:
+          type: string
+        end_date:
+          type: string
+        committed_points:
+          type: number
+        done_points:
+          type: number
+        scope_points:
+          type: number
+        days_left:
+          type: integer
+    EVItem:
+      type: object
+      properties:
+        id:
+          type: string
+        key:
+          type: string
+          description: '"" when the item was deleted'
+        wbs:
+          type: string
+        title:
+          type: string
+        in_baseline:
+          type: boolean
+        baseline_start:
+          type:
+          - string
+          - 'null'
+        baseline_finish:
+          type:
+          - string
+          - 'null'
+        percent_complete:
+          type: number
+          description: 0..100, as used
+        bac:
+          type: number
+        pv:
+          type: number
+        ev:
+          type: number
+        ac:
+          type: number
+    EVPoint:
+      type: object
+      properties:
+        date:
+          type: string
+        pv:
+          type: number
+        ac:
+          type:
+          - number
+          - 'null'
+          description: up to the status date
+        ev:
+          type:
+          - number
+          - 'null'
+          description: only at the status date
+    EarnedValue:
+      type: object
+      properties:
+        project_key:
+          type: string
+        currency:
+          type: string
+        baseline:
+          $ref: '#/components/schemas/Baseline'
+        status_date:
+          type: string
+        bac:
+          type: number
+        pv:
+          type: number
+        ev:
+          type: number
+        ac:
+          type: number
+        sv:
+          type: number
+        cv:
+          type: number
+        spi:
+          type:
+          - number
+          - 'null'
+          description: nil when PV = 0
+        cpi:
+          type:
+          - number
+          - 'null'
+          description: nil when AC = 0
+        eac:
+          type:
+          - number
+          - 'null'
+          description: nil without CPI
+        etc:
+          type:
+          - number
+          - 'null'
+        vac:
+          type:
+          - number
+          - 'null'
+        tcpi:
+          type:
+          - number
+          - 'null'
+        percent_planned:
+          type: number
+          description: PV / BAC
+        percent_complete:
+          type: number
+          description: EV / BAC
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EVItem'
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/EVPoint'
+        warnings:
+          type: array
+          items:
+            type: string
+    EffortReport:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        by:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+        scope:
+          type: string
+          description: all, managed, own
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/EffortRow'
+        hours:
+          type: number
+        billable_hours:
+          type: number
+        approved_hours:
+          type: number
+    EffortRow:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            type: string
+          description: one per dimension, ids or values
+        labels:
+          type: array
+          items:
+            type: string
+          description: display text per dimension
+        hours:
+          type: number
+        billable_hours:
+          type: number
+        approved_hours:
+          type: number
+        entries:
+          type: integer
+    FXRate:
+      type: object
+      properties:
+        base:
+          type: string
+        quote:
+          type: string
+        rate_date:
+          type: string
+        rate:
+          type: number
+        source:
+          type: string
+        entered_by:
+          type:
+          - string
+          - 'null'
+          description: display name
+        updated_at:
+          type: string
+          format: date-time
+    FXRateInput:
+      type: object
+      properties:
+        base:
+          type: string
+        quote:
+          type: string
+        rate_date:
+          type: string
+        rate:
+          type:
+          - number
+          - 'null'
+    Leave:
+      type: object
+      properties:
+        id:
+          type: string
+        resource_id:
+          type: string
+        resource:
+          type: string
+        start_date:
+          type: string
+        end_date:
+          type: string
+        hours:
+          type:
+          - number
+          - 'null'
+          description: per day; nil = whole days
+        kind:
+          type: string
+        note:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+    LeaveInput:
+      type: object
+      properties:
+        start_date:
+          type: string
+        end_date:
+          type: string
+          description: 'default: start date'
+        hours:
+          type:
+          - number
+          - 'null'
+        kind:
+          type: string
+          description: default annual
+        note:
+          type:
+          - string
+          - 'null'
+    MultiGantt:
+      type: object
+      properties:
+        start_date:
+          type: string
+        finish_date:
+          type: string
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/MultiProject'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduledItem'
+        dependencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dependency'
+        calendar:
+          anyOf:
+          - $ref: '#/components/schemas/CalendarInfo'
+          - type: 'null'
+        warnings:
+          type: array
+          items:
+            type: string
+    MultiProject:
+      type: object
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        start_date:
+          type: string
+        finish_date:
+          type: string
+        items:
+          type: integer
+        warnings:
+          type: array
+          items:
+            type: string
+    MyWork:
+      type: object
+      properties:
+        today:
+          type: string
+        week_end:
+          type: string
+          description: Sunday
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyWorkItem'
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+          description: by due bucket
+        planned_hours:
+          type: number
+        spent_hours:
+          type: number
+        remaining_hours:
+          type: number
+        resource_id:
+          type:
+          - string
+          - 'null'
+    MyWorkItem:
+      type: object
+      properties:
+        id:
+          type: string
+        key:
+          type: string
+        title:
+          type: string
+        type:
+          type: string
+        project_key:
+          type: string
+        project_name:
+          type: string
+        status:
+          type: string
+        done:
+          type: boolean
+        priority:
+          type: integer
+        start_date:
+          type:
+          - string
+          - 'null'
+        finish_date:
+          type:
+          - string
+          - 'null'
+        deadline:
+          type:
+          - string
+          - 'null'
+        due:
+          type:
+          - string
+          - 'null'
+        due_bucket:
+          type: string
+          description: overdue, today, this_week, later, none
+        assigned_to_me:
+          type: boolean
+        estimate_hours:
+          type:
+          - number
+          - 'null'
+        my_planned_hours:
+          type:
+          - number
+          - 'null'
+          description: the caller's assignment
+        my_spent_hours:
+          type: number
+          description: all of the caller's entries
+        my_spent_today:
+          type: number
+        spent_hours:
+          type: number
+          description: everyone
+        remaining_hours:
+          type:
+          - number
+          - 'null'
+        remaining_estimated:
+          type: boolean
+        story_points:
+          type:
+          - number
+          - 'null'
+        percent_complete:
+          type:
+          - integer
+          - 'null'
+        sprint:
+          type:
+          - string
+          - 'null'
+        can_write:
+          type: boolean
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        title:
+          type: string
+          description: subject, e.g. "HPM-42 Login page"
+        body:
+          type:
+          - string
+          - 'null'
+          description: 'detail: comment excerpt, status change, note'
+        project_key:
+          type:
+          - string
+          - 'null'
+        work_item_key:
+          type:
+          - string
+          - 'null'
+        actor_id:
+          type:
+          - string
+          - 'null'
+        actor:
+          type:
+          - string
+          - 'null'
+          description: display name
+        created_at:
+          type: string
+          format: date-time
+        read_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    NotificationPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        unread:
+          type: integer
+    NotificationPref:
+      type: object
+      properties:
+        kind:
+          type: string
+        in_app:
+          type: boolean
+        email:
+          type: boolean
+    Portfolio:
+      type: object
+      properties:
+        id:
+          type: string
+        parent_id:
+          type:
+          - string
+          - 'null'
+        kind:
+          type: string
+          description: portfolio, program
+        name:
+          type: string
+        owner_id:
+          type:
+          - string
+          - 'null'
+        owner:
+          type:
+          - string
+          - 'null'
+          description: display name
+        projects:
+          type: integer
+    PortfolioCreate:
+      type: object
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        parent_id:
+          type:
+          - string
+          - 'null'
+        owner_id:
+          type:
+          - string
+          - 'null'
+    PortfolioPatch:
+      type: object
+      properties:
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        parent_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        owner_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+    ProjectBudget:
+      type: object
+      properties:
+        project_key:
+          type: string
+        currency:
+          type: string
+        as_of:
+          type: string
+        warn_pct:
+          type: integer
+        alert_pct:
+          type: integer
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetLine'
+        total:
+          $ref: '#/components/schemas/BudgetFigures'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetRow'
+        complete:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
+    ProjectCosts:
+      type: object
+      properties:
+        project_key:
+          type: string
+        currency:
+          type: string
+        planned_hours:
+          type: number
+        planned_cost:
+          type: number
+        complete:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CostItem'
+    ProjectDashboard:
+      type: object
+      properties:
+        project:
+          $ref: '#/components/schemas/Project'
+        today:
+          type: string
+        progress:
+          $ref: '#/components/schemas/DashboardProgress'
+        milestones:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardItem'
+        late:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardItem'
+          description: first 20
+        late_count:
+          type: integer
+        at_risk_count:
+          type: integer
+        due_soon:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardItem'
+          description: due in the next 14 days
+        budget:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetFigures'
+          - type: 'null'
+        currency:
+          type: string
+        sprint:
+          anyOf:
+          - $ref: '#/components/schemas/DashboardSprint'
+          - type: 'null'
+    ProjectLoad:
+      type: object
+      properties:
+        project_key:
+          type: string
+        project_name:
+          type: string
+        hours:
+          type: array
+          items:
+            type: number
+        total:
+          type: number
+    RateCard:
+      type: object
+      properties:
+        id:
+          type: string
+        resource_id:
+          type:
+          - string
+          - 'null'
+        role_name:
+          type:
+          - string
+          - 'null'
+        cost_rate:
+          type: number
+        bill_rate:
+          type:
+          - number
+          - 'null'
+        currency:
+          type: string
+        valid_from:
+          type: string
+        valid_to:
+          type:
+          - string
+          - 'null'
+    RateCardCreate:
+      type: object
+      properties:
+        resource_id:
+          type:
+          - string
+          - 'null'
+        role_name:
+          type:
+          - string
+          - 'null'
+        cost_rate:
+          type:
+          - number
+          - 'null'
+        bill_rate:
+          type:
+          - number
+          - 'null'
+        currency:
+          type: string
+        valid_from:
+          type: string
+        valid_to:
+          type:
+          - string
+          - 'null'
+    ReadNotifications:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+        all:
+          type: boolean
+    Resource:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type:
+          - string
+          - 'null'
+        display_name:
+          type: string
+        role_name:
+          type:
+          - string
+          - 'null'
+        department:
+          type:
+          - string
+          - 'null'
+        daily_capacity_hours:
+          type: number
+        generic:
+          type: boolean
+        skills:
+          type: array
+          items:
+            type: string
+        calendar_id:
+          type:
+          - string
+          - 'null'
+          description: nil = the tenant's default calendar
+    ResourceCreate:
+      type: object
+      properties:
+        user_id:
+          type:
+          - string
+          - 'null'
+        display_name:
+          type: string
+        role_name:
+          type:
+          - string
+          - 'null'
+        department:
+          type:
+          - string
+          - 'null'
+        daily_capacity_hours:
+          type:
+          - number
+          - 'null'
+    ResourcePatch:
+      type: object
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        role_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        department:
+          anyOf:
+          - type: string
+          - type: 'null'
+        daily_capacity_hours:
+          anyOf:
+          - type: number
+          - type: 'null'
+        calendar_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+    ServiceAccountInput:
+      type: object
+      properties:
+        display_name:
+          type: string
+        role:
+          type: string
+    Sprint:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        goal:
+          type:
+          - string
+          - 'null'
+        start_date:
+          type: string
+        end_date:
+          type: string
+        state:
+          type: string
+          description: planned, active, closed
+        capacity_points:
+          type:
+          - number
+          - 'null'
+        capacity_hours:
+          type:
+          - number
+          - 'null'
+        committed_points:
+          type:
+          - number
+          - 'null'
+          description: frozen at start
+        committed_hours:
+          type:
+          - number
+          - 'null'
+        completed_points:
+          type:
+          - number
+          - 'null'
+          description: frozen at close
+        completed_hours:
+          type:
+          - number
+          - 'null'
+        started_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        closed_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        items:
+          type: integer
+        done_items:
+          type: integer
+        points:
+          type: number
+        done_points:
+          type: number
+        hours:
+          type: number
+          description: estimate hours
+        remaining:
+          type: number
+          description: remaining hours of unfinished items
+    SprintClose:
+      type: object
+      properties:
+        move_to:
+          type:
+          - string
+          - 'null'
+    SprintCloseResult:
+      type: object
+      properties:
+        sprint:
+          $ref: '#/components/schemas/Sprint'
+        moved:
+          type: integer
+    SprintCreate:
+      type: object
+      properties:
+        name:
+          type: string
+        goal:
+          type:
+          - string
+          - 'null'
+        start_date:
+          type: string
+        end_date:
+          type: string
+        capacity_points:
+          type:
+          - number
+          - 'null'
+        capacity_hours:
+          type:
+          - number
+          - 'null'
+    SprintDay:
+      type: object
+      properties:
+        date:
+          type: string
+        working:
+          type: boolean
+        ideal_points:
+          type: number
+        ideal_hours:
+          type: number
+        scope_points:
+          type:
+          - number
+          - 'null'
+        done_points:
+          type:
+          - number
+          - 'null'
+        remaining_points:
+          type:
+          - number
+          - 'null'
+        remaining_hours:
+          type:
+          - number
+          - 'null'
+    SprintItems:
+      allOf:
+      - $ref: '#/components/schemas/Sprint'
+      - type: object
+        properties:
+          entries:
+            type: array
+            items:
+              $ref: '#/components/schemas/BacklogItem'
+    SprintPatch:
+      type: object
+      properties:
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+        goal:
+          anyOf:
+          - type: string
+          - type: 'null'
+        start_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+        end_date:
+          anyOf:
+          - type: string
+          - type: 'null'
+        capacity_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+        capacity_hours:
+          anyOf:
+          - type: number
+          - type: 'null'
+    SprintReport:
+      type: object
+      properties:
+        sprint:
+          $ref: '#/components/schemas/Sprint'
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/SprintDay'
+        added_points:
+          type: number
+          description: scope change since start
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BacklogItem'
+          description: items in the sprint now
+        warnings:
+          type: array
+          items:
+            type: string
+    TimeEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        work_item_id:
+          type: string
+        work_item_key:
+          type: string
+        work_item_title:
+          type: string
+        project_key:
+          type: string
+        resource_id:
+          type: string
+        resource:
+          type: string
+        date:
+          type: string
+        hours:
+          type: number
+        note:
+          type:
+          - string
+          - 'null'
+        activity_type:
+          type: string
+        billable:
+          type: boolean
+        status:
+          type: string
+          description: draft, submitted, approved, rejected
+        cost_rate:
+          type:
+          - number
+          - 'null'
+        cost_amount:
+          type:
+          - number
+          - 'null'
+        currency:
+          type:
+          - string
+          - 'null'
+        submitted_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        approved_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        approved_by:
+          type:
+          - string
+          - 'null'
+          description: display name
+        rejected_note:
+          type:
+          - string
+          - 'null'
+    TimeEntryCreate:
+      type: object
+      properties:
+        work_item:
+          type: string
+          description: id or key (HPM-12)
+        date:
+          type: string
+        hours:
+          type:
+          - number
+          - 'null'
+        note:
+          type:
+          - string
+          - 'null'
+        activity_type:
+          type: string
+          description: default development
+        billable:
+          type:
+          - boolean
+          - 'null'
+          description: default true
+    TimeEntryPatch:
+      type: object
+      properties:
+        hours:
+          anyOf:
+          - type: number
+          - type: 'null'
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+        activity_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+        billable:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+    Timesheet:
+      type: object
+      properties:
+        week_start:
+          type: string
+        week_end:
+          type: string
+        resource_id:
+          type:
+          - string
+          - 'null'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimesheetRow'
+        day_totals:
+          type: array
+          items:
+            type: number
+          description: Monday first
+        total:
+          type: number
+        draft:
+          type: integer
+        submitted:
+          type: integer
+        approved:
+          type: integer
+        rejected:
+          type: integer
+    TimesheetRow:
+      type: object
+      properties:
+        work_item_id:
+          type: string
+        key:
+          type: string
+        title:
+          type: string
+        project_key:
+          type: string
+        item_status:
+          type: string
+        planned_hours:
+          type:
+          - number
+          - 'null'
+          description: the caller's assignment
+        remaining_hours:
+          type:
+          - number
+          - 'null'
+        can_write:
+          type: boolean
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeEntry'
+    TokenInput:
+      type: object
+      properties:
+        name:
+          type: string
+        scope:
+          type: string
+        expires_in_days:
+          type: integer
+        user_id:
+          type: string
+    Velocity:
+      type: object
+      properties:
+        project_key:
+          type: string
+        sprints:
+          type: array
+          items:
+            $ref: '#/components/schemas/VelocityPoint'
+          description: oldest first
+        average:
+          type:
+          - number
+          - 'null'
+    VelocityPoint:
+      type: object
+      properties:
+        sprint_id:
+          type: string
+        name:
+          type: string
+        end_date:
+          type: string
+        committed_points:
+          type: number
+        completed_points:
+          type: number
+        committed_hours:
+          type: number
+        completed_hours:
+          type: number
+    Watcher:
+      type: object
+      properties:
+        user_id:
+          type: string
+        display_name:
+          type: string
+    Watchers:
+      type: object
+      properties:
+        watching:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Watcher'
