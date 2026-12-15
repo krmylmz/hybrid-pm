@@ -80,6 +80,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.
+- `internal/project/calendar.go` — working calendars and leave (FR-404, ADR 0024): admin/pmo
+  define calendars (weekdays, hours/day, parent, exception days, built-in fixed TR/KR holidays);
+  one `is_default` calendar per tenant is what `loadCalendar(nil)` uses. `resource_leave`: own
+  leave via `resource: "me"`, anyone's for admin/pmo. Web `Calendars.tsx`, `Leaves.tsx`.
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert

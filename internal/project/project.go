@@ -45,6 +45,7 @@ type Project struct {
 	PortfolioID       *string    `json:"portfolio_id"`
 	OwnerID           *string    `json:"owner_id"`
 	CustomerName      *string    `json:"customer_name"`
+	CalendarID        *string    `json:"calendar_id"` // nil = the tenant's default calendar
 	CreatedAt         time.Time  `json:"created_at"`
 	ArchivedAt        *time.Time `json:"archived_at"`
 	// Access is the caller's access to the project: read, write or manage.
@@ -76,6 +77,7 @@ type ProjectPatch struct {
 	PortfolioID  Opt[string] `json:"portfolio_id"`
 	OwnerID      Opt[string] `json:"owner_id"`
 	CustomerName Opt[string] `json:"customer_name"`
+	CalendarID   Opt[string] `json:"calendar_id"`
 }
 
 var (
@@ -90,13 +92,13 @@ var (
 
 const projectCols = `id, key, name, methodology, status, health,
 	to_char(start_date, 'YYYY-MM-DD'), to_char(finish_date, 'YYYY-MM-DD'),
-	currency, reporting_currency, portfolio_id, owner_id, customer_name, created_at, archived_at`
+	currency, reporting_currency, portfolio_id, owner_id, customer_name, created_at, archived_at, calendar_id`
 
 func scanProject(row pgx.Row) (Project, error) {
 	var p Project
 	err := row.Scan(&p.ID, &p.Key, &p.Name, &p.Methodology, &p.Status, &p.Health,
 		&p.StartDate, &p.FinishDate, &p.Currency, &p.ReportingCurrency,
-		&p.PortfolioID, &p.OwnerID, &p.CustomerName, &p.CreatedAt, &p.ArchivedAt)
+		&p.PortfolioID, &p.OwnerID, &p.CustomerName, &p.CreatedAt, &p.ArchivedAt, &p.CalendarID)
 	return p, err
 }
 
@@ -119,7 +121,7 @@ func (s *Service) ListProjects(ctx context.Context, a Actor, includeArchived boo
 			var role string
 			err := rows.Scan(&p.ID, &p.Key, &p.Name, &p.Methodology, &p.Status, &p.Health,
 				&p.StartDate, &p.FinishDate, &p.Currency, &p.ReportingCurrency,
-				&p.PortfolioID, &p.OwnerID, &p.CustomerName, &p.CreatedAt, &p.ArchivedAt, &role)
+				&p.PortfolioID, &p.OwnerID, &p.CustomerName, &p.CreatedAt, &p.ArchivedAt, &p.CalendarID, &role)
 			if err != nil {
 				return err
 			}
@@ -280,6 +282,9 @@ func (s *Service) UpdateProject(ctx context.Context, a Actor, key string, in Pro
 	if in.PortfolioID.Set {
 		u.set("portfolio_id", "", in.PortfolioID.arg())
 	}
+	if in.CalendarID.Set {
+		u.set("calendar_id", "", in.CalendarID.arg())
+	}
 	if in.OwnerID.Set {
 		u.set("owner_id", "", in.OwnerID.arg())
 	}
@@ -297,6 +302,9 @@ func (s *Service) UpdateProject(ctx context.Context, a Actor, key string, in Pro
 			return err
 		}
 		if err := checkRef(ctx, tx, "owner_id", `SELECT 1 FROM app_user WHERE id = $1`, ptrOf(in.OwnerID)); err != nil {
+			return err
+		}
+		if err := checkRef(ctx, tx, "calendar_id", `SELECT 1 FROM calendar WHERE id = $1`, ptrOf(in.CalendarID)); err != nil {
 			return err
 		}
 		if len(u.sets) == 0 {

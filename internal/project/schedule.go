@@ -177,11 +177,20 @@ func (n *network) cycleError(err error) error {
 }
 
 // loadCalendar builds the working calendar of a project: its calendar
-// (with parents; a child's exceptions win), or Monday–Friday without one.
+// (with parents; a child's exceptions win), else the tenant's default
+// calendar (ADR 0024), else Monday–Friday.
 func loadCalendar(ctx context.Context, tx pgx.Tx, calendarID *string) (*schedule.Calendar, error) {
 	cal := schedule.StandardCalendar()
 	if calendarID == nil {
-		return cal, nil
+		var def string
+		err := tx.QueryRow(ctx, `SELECT id FROM calendar WHERE is_default`).Scan(&def)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return cal, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		calendarID = &def
 	}
 	// Chain from the project's calendar up to the root.
 	var chain []string

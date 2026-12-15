@@ -4,7 +4,7 @@ import Login from './Login'
 import AcceptInvite from './AcceptInvite'
 import Projects from './Projects'
 import Portfolio from './Portfolio'
-import Resources from './Resources'
+import ResourceHub from './ResourceHub'
 import ResetPassword from './ResetPassword'
 import Settings from './Settings'
 import MyWork from './MyWork'
@@ -135,7 +135,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         ) : active === 'portfolio' && me.user.id ? (
           <Portfolio me={me} />
         ) : active === 'resources' && me.user.id ? (
-          <Resources me={me} />
+          <ResourceHub me={me} />
         ) : active === 'settings' && me.user.id ? (
           <Settings me={me} />
         ) : (
