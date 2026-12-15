@@ -1,3 +1,4 @@
+import { t, locale } from './i18n'
 // Thin client for /api/v1. The session lives in an HttpOnly cookie, so
 // requests only need same-origin credentials and a JSON content type.
 
@@ -28,7 +29,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return data as T
 }
 
-export type User = { id: string; email: string; display_name: string; role: string }
+export type User = { id: string; email: string; display_name: string; role: string; locale?: string }
 export type Tenant = { id: string; slug: string; name: string; base_currency: string; reporting_currency: string }
 export type Me = { user: User; tenant: Tenant }
 
@@ -53,9 +54,9 @@ export type ProjectAccess = 'read' | 'write' | 'manage'
 export const PROJECT_ROLES = ['pm', 'member', 'viewer'] as const
 export type ProjectRole = (typeof PROJECT_ROLES)[number]
 export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
-  pm: 'Proje yöneticisi',
-  member: 'Üye',
-  viewer: 'İzleyici',
+  pm: t('Proje yöneticisi'),
+  member: t('Üye'),
+  viewer: t('İzleyici'),
 }
 // System roles that may create projects; admin and PMO see every project.
 export const PROJECT_CREATORS: readonly string[] = ['admin', 'pmo', 'pm']
@@ -144,12 +145,12 @@ export type Dependency = {
 export const ROLES = ['admin', 'pmo', 'pm', 'member', 'viewer', 'guest'] as const
 export type Role = (typeof ROLES)[number]
 export const ROLE_LABELS: Record<Role, string> = {
-  admin: 'Yönetici',
+  admin: t('Yönetici'),
   pmo: 'PMO',
-  pm: 'Proje yöneticisi',
-  member: 'Üye',
-  viewer: 'İzleyici',
-  guest: 'Misafir',
+  pm: t('Proje yöneticisi'),
+  member: t('Üye'),
+  viewer: t('İzleyici'),
+  guest: t('Misafir'),
 }
 
 export type UserAdmin = User & {
@@ -252,7 +253,7 @@ export type ProjectCosts = { project_key: string; currency: string; planned_hour
 
 export function money(v: number | null | undefined, currency?: string): string {
   if (v === null || v === undefined) return ''
-  const s = v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const s = v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return currency ? `${s} ${currency}` : s
 }
 
@@ -330,7 +331,7 @@ export type TimeEntry = {
 }
 export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[] }
 export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number }
-export const TIME_STATUS_LABELS: Record<TimeStatus, string> = { draft: 'Taslak', submitted: 'Onayda', approved: 'Onaylandı', rejected: 'Reddedildi' }
+export const TIME_STATUS_LABELS: Record<TimeStatus, string> = { draft: t('Taslak'), submitted: t('Onayda'), approved: t('Onaylandı'), rejected: t('Reddedildi') }
 
 // Budget (FR-602) and budget vs planned vs actual with thresholds (FR-604).
 export type BudgetLevel = 'none' | 'green' | 'amber' | 'red'
@@ -535,7 +536,7 @@ export type Calendar = {
 export type CalendarDay = { day: string; working: boolean; hours: number | null; note: string | null }
 export type CalendarDetail = Calendar & { year: number; exceptions: CalendarDay[] }
 export type LeaveKind = 'annual' | 'sick' | 'training' | 'other'
-export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = { annual: 'Yıllık izin', sick: 'Hastalık', training: 'Eğitim', other: 'Diğer' }
+export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = { annual: t('Yıllık izin'), sick: t('Hastalık'), training: t('Eğitim'), other: t('Diğer') }
 export type Leave = { id: string; resource_id: string; resource: string; start_date: string; end_date: string; hours: number | null; kind: LeaveKind; note: string | null }
 
 // Capacity and resource load heatmap (FR-701, FR-702).
@@ -606,14 +607,14 @@ export type NotificationPref = { kind: NotificationKind; in_app: boolean; email:
 export type Watchers = { watching: boolean; items: { user_id: string; display_name: string }[] }
 
 export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
-  mention: 'Sizden bahsedildi',
-  assigned: 'Size atandı',
-  comment: 'Yeni yorum',
-  status: 'Durum değişti',
-  time_rejected: 'Zaman girişi reddedildi',
-  deadline_soon: 'Son tarih yaklaşıyor',
-  milestone_soon: 'Kilometre taşı yaklaşıyor',
-  budget_threshold: 'Bütçe eşiği aşıldı',
+  mention: t('Sizden bahsedildi'),
+  assigned: t('Size atandı'),
+  comment: t('Yeni yorum'),
+  status: t('Durum değişti'),
+  time_rejected: t('Zaman girişi reddedildi'),
+  deadline_soon: t('Son tarih yaklaşıyor'),
+  milestone_soon: t('Kilometre taşı yaklaşıyor'),
+  budget_threshold: t('Bütçe eşiği aşıldı'),
 }
 
 // API tokens and service accounts (FR-1002).

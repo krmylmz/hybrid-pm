@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError, type Me, type Portfolio as PF, type Project } from './api'
 import Gantt from './gantt/Gantt'
+import { t } from './i18n'
 
 // Portfolio screen: the portfolio / program structure (FR-201), which
 // project belongs where, and the multi-project Gantt (FR-410) over the
@@ -51,8 +52,8 @@ export default function Portfolio({ me }: { me: Me }) {
       load()
       return true
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'portfolio_not_empty') setMsg({ ok: false, text: 'Önce altındaki programları ve projeleri başka yere taşıyın.' })
-      else if (err instanceof ApiError && err.field === 'parent_id') setMsg({ ok: false, text: 'Program bir portföyün ya da programın altında olmalı; portföyün üstü olmaz.' })
+      if (err instanceof ApiError && err.code === 'portfolio_not_empty') setMsg({ ok: false, text: t('Önce altındaki programları ve projeleri başka yere taşıyın.') })
+      else if (err instanceof ApiError && err.field === 'parent_id') setMsg({ ok: false, text: t('Program bir portföyün ya da programın altında olmalı; portföyün üstü olmaz.') })
       else setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
       return false
     }
@@ -61,14 +62,14 @@ export default function Portfolio({ me }: { me: Me }) {
   async function create(e: FormEvent) {
     e.preventDefault()
     const body = { kind: form.kind, name: form.name, parent_id: form.kind === 'program' ? form.parent_id || undefined : undefined }
-    if (await run(() => api('POST', '/portfolios', body), `${form.name} eklendi.`)) setForm({ ...form, name: '' })
+    if (await run(() => api('POST', '/portfolios', body), t('{name} eklendi.', { name: form.name }))) setForm({ ...form, name: '' })
   }
 
-  if (!projects) return msg ? <p className="error">{msg.text}</p> : <p className="muted">Yükleniyor…</p>
+  if (!projects) return msg ? <p className="error">{msg.text}</p> : <p className="muted">{t('Yükleniyor…')}</p>
 
   const inScope = scope ? subtree(scope) : null
   const keys = projects.filter((p) => p.start_date && (inScope ? p.portfolio_id && inScope.has(p.portfolio_id) : chosen.has(p.key))).map((p) => p.key)
-  const label = (f: PF) => `${'  '.repeat(depth.get(f.id) ?? 0)}${f.kind === 'program' ? 'Program: ' : ''}${f.name}`
+  const label = (f: PF) => `${'  '.repeat(depth.get(f.id) ?? 0)}${f.kind === 'program' ? t('Program: ') : ''}${f.name}`
   const toggle = (key: string) => {
     const next = new Set(chosen)
     if (next.has(key)) next.delete(key)
@@ -78,17 +79,17 @@ export default function Portfolio({ me }: { me: Me }) {
 
   return (
     <section className="page">
-      <h2>Portföy ve programlar</h2>
+      <h2>{t('Portföy ve programlar')}</h2>
       {canDefine && (
         <form className="inline-form" onSubmit={create}>
-          <select aria-label="Tür" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as PF['kind'] })}>
-            <option value="portfolio">Portföy</option>
-            <option value="program">Program</option>
+          <select aria-label={t('Tür')} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as PF['kind'] })}>
+            <option value="portfolio">{t('Portföy')}</option>
+            <option value="program">{t('Program')}</option>
           </select>
-          <input aria-label="Ad" placeholder="Ad" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <input aria-label={t('Ad')} placeholder={t('Ad')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           {form.kind === 'program' && (
-            <select aria-label="Üst" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })} required>
-              <option value="">Üst portföy / program…</option>
+            <select aria-label={t('Üst')} value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })} required>
+              <option value="">{t('Üst portföy / program…')}</option>
               {portfolios.map((f) => (
                 <option key={f.id} value={f.id}>
                   {label(f)}
@@ -96,7 +97,7 @@ export default function Portfolio({ me }: { me: Me }) {
               ))}
             </select>
           )}
-          <button className="primary">Ekle</button>
+          <button className="primary">{t('Ekle')}</button>
         </form>
       )}
       {msg && (
@@ -105,14 +106,14 @@ export default function Portfolio({ me }: { me: Me }) {
         </p>
       )}
       {portfolios.length === 0 ? (
-        <p className="muted">Henüz portföy tanımlanmadı.</p>
+        <p className="muted">{t('Henüz portföy tanımlanmadı.')}</p>
       ) : (
         <table className="grid">
           <thead>
             <tr>
-              <th>Ad</th>
-              <th>Tür</th>
-              <th>Proje</th>
+              <th>{t('Ad')}</th>
+              <th>{t('Tür')}</th>
+              <th>{t('Proje')}</th>
               <th />
             </tr>
           </thead>
@@ -120,16 +121,16 @@ export default function Portfolio({ me }: { me: Me }) {
             {portfolios.map((f) => (
               <tr key={f.id}>
                 <td style={{ paddingLeft: 8 + (depth.get(f.id) ?? 0) * 16 }}>{f.name}</td>
-                <td>{f.kind === 'portfolio' ? 'Portföy' : 'Program'}</td>
+                <td>{f.kind === 'portfolio' ? t('Portföy') : t('Program')}</td>
                 <td>{f.projects}</td>
                 <td>
                   {canDefine && (
                     <>
-                      <button className="link" onClick={() => { const n = window.prompt('Yeni ad', f.name); if (n && n !== f.name) void run(() => api('PATCH', `/portfolios/${f.id}`, { name: n }), 'Ad değişti.') }}>
-                        Yeniden adlandır
+                      <button className="link" onClick={() => { const n = window.prompt(t('Yeni ad'), f.name); if (n && n !== f.name) void run(() => api('PATCH', `/portfolios/${f.id}`, { name: n }), t('Ad değişti.')) }}>
+                        {t('Yeniden adlandır')}
                       </button>{' '}
-                      <button className="link" onClick={() => void run(() => api('DELETE', `/portfolios/${f.id}`), `${f.name} silindi.`)}>
-                        Sil
+                      <button className="link" onClick={() => void run(() => api('DELETE', `/portfolios/${f.id}`), t('{name} silindi.', { name: f.name }))}>
+                        {t('Sil')}
                       </button>
                     </>
                   )}
@@ -140,12 +141,12 @@ export default function Portfolio({ me }: { me: Me }) {
         </table>
       )}
 
-      <h3>Projelerin yeri</h3>
+      <h3>{t('Projelerin yeri')}</h3>
       <table className="grid">
         <thead>
           <tr>
-            <th>Proje</th>
-            <th>Portföy / program</th>
+            <th>{t('Proje')}</th>
+            <th>{t('Portföy / program')}</th>
           </tr>
         </thead>
         <tbody>
@@ -156,8 +157,8 @@ export default function Portfolio({ me }: { me: Me }) {
               </td>
               <td>
                 {p.access === 'manage' ? (
-                  <select aria-label={`${p.key} portföyü`} value={p.portfolio_id ?? ''} onChange={(e) => void run(() => api('PATCH', `/projects/${p.key}`, { portfolio_id: e.target.value || null }), `${p.key} taşındı.`)}>
-                    <option value="">(yok)</option>
+                  <select aria-label={t('{key} portföyü', { key: p.key })} value={p.portfolio_id ?? ''} onChange={(e) => void run(() => api('PATCH', `/projects/${p.key}`, { portfolio_id: e.target.value || null }), t('{key} taşındı.', { key: p.key }))}>
+                    <option value="">{t('(yok)')}</option>
                     {portfolios.map((f) => (
                       <option key={f.id} value={f.id}>
                         {label(f)}
@@ -173,10 +174,10 @@ export default function Portfolio({ me }: { me: Me }) {
         </tbody>
       </table>
 
-      <h3>Çok projeli Gantt</h3>
+      <h3>{t('Çok projeli Gantt')}</h3>
       <div className="inline-form">
-        <select aria-label="Kapsam" value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="">Projeleri seç</option>
+        <select aria-label={t('Kapsam')} value={scope} onChange={(e) => setScope(e.target.value)}>
+          <option value="">{t('Projeleri seç')}</option>
           {portfolios.map((f) => (
             <option key={f.id} value={f.id}>
               {label(f)}
@@ -185,13 +186,13 @@ export default function Portfolio({ me }: { me: Me }) {
         </select>
         {!scope &&
           projects.map((p) => (
-            <label key={p.key} className={chosen.has(p.key) ? 'chip active' : 'chip'} title={p.start_date ? p.name : `${p.name}: başlangıç tarihi yok`}>
+            <label key={p.key} className={chosen.has(p.key) ? 'chip active' : 'chip'} title={p.start_date ? p.name : t('{name}: başlangıç tarihi yok', { name: p.name })}>
               <input type="checkbox" size={1} checked={chosen.has(p.key)} onChange={() => toggle(p.key)} disabled={!p.start_date} /> {p.key}
             </label>
           ))}
       </div>
-      <p className="muted small">Her projenin güncel planı kendi satırının altında gösterilir; projeler arası bağlantılar çizilir. Planı değiştirmek için projenin kendi Gantt'ını kullanın.</p>
-      {keys.length === 0 ? <p className="muted">Bu kapsamda başlangıç tarihi olan proje yok.</p> : <Gantt projects={keys} canWrite={false} canManage={false} />}
+      <p className="muted small">{t('Her projenin güncel planı kendi satırının altında gösterilir; projeler arası bağlantılar çizilir. Planı değiştirmek için projenin kendi Gantt\'ını kullanın.')}</p>
+      {keys.length === 0 ? <p className="muted">{t('Bu kapsamda başlangıç tarihi olan proje yok.')}</p> : <Gantt projects={keys} canWrite={false} canManage={false} />}
     </section>
   )
 }

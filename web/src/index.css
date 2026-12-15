@@ -73,6 +73,7 @@ kbd {
 .placeholder { padding: 24px; color: var(--text-muted); }
 
 .auth { display: grid; place-items: center; min-height: 100vh; background: var(--bg-muted); }
+.lang-switch { text-align: center; margin: 0; }
 .card {
   display: flex;
   flex-direction: column;

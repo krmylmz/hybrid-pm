@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { api, upload, type Activity, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
+import { t, locale, colName } from './i18n'
 
 type Tab = 'details' | 'comments' | 'activity'
 
 const FIELD_LABEL: Record<string, string> = {
-  title: 'Başlık', description: 'Açıklama', status: 'Durum', priority: 'Öncelik', assignee: 'Sorumlu', type: 'Tip',
-  start_date: 'Başlangıç', finish_date: 'Bitiş', deadline: 'Son tarih', duration_days: 'Süre', estimate_hours: 'Tahmin (sa)',
-  remaining_hours: 'Kalan (sa)', story_points: 'SP', percent_complete: 'Tamamlanma %', sprint_id: 'Sprint', parent_id: 'Üst öğe',
-  sort_order: 'Sıra', constraint_type: 'Kısıt', constraint_date: 'Kısıt tarihi',
+  title: t('Başlık'), description: t('Açıklama'), status: t('Durum'), priority: t('Öncelik'), assignee: t('Sorumlu'), type: t('Tip'),
+  start_date: t('Başlangıç'), finish_date: t('Bitiş'), deadline: t('Son tarih'), duration_days: t('Süre'), estimate_hours: t('Tahmin (sa)'),
+  remaining_hours: t('Kalan (sa)'), story_points: 'SP', percent_complete: t('Tamamlanma %'), sprint_id: t('Sprint'), parent_id: t('Üst öğe'),
+  sort_order: t('Sıra'), constraint_type: t('Kısıt'), constraint_date: t('Kısıt tarihi'),
 }
-const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: 'kontrol maddesi', assignment: 'atama', time_entry: 'zaman girişi', work_item: 'iş' }
-const ACTION_LABEL: Record<string, string> = { create: 'ekledi', update: 'değiştirdi', delete: 'sildi', plan: 'sprint planladı' }
+const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: t('kontrol maddesi'), assignment: 'atama', time_entry: t('zaman girişi'), work_item: t('iş') }
+const ACTION_LABEL: Record<string, string> = { create: 'ekledi', update: t('değiştirdi'), delete: 'sildi', plan: t('sprint planladı') }
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v))
-const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`)
-const when = (s: string) => new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })
+const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? t('{v} KB', { v: (n / 1024).toFixed(1) }) : t('{v} MB', { v: (n / (1 << 20)).toFixed(1) }))
+const when = (s: string) => new Date(s).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })
 
 // Work item detail panel (FR-309, FR-311): opens from the right on every
 // project screen. Fields save on change; comments mention project members.
@@ -50,7 +51,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
       .then((r) => setMembers(r.items.filter((m) => m.status !== 'disabled')))
       .catch(() => setMembers([]))
     api<Board>('GET', `/projects/${projectKey}/board`)
-      .then((b) => setStatuses(b.columns.map((c) => ({ status: c.status, name: c.name }))))
+      .then((b) => setStatuses(b.columns.map((c) => ({ status: c.status, name: colName(c.name) }))))
       .catch(() => setStatuses([]))
   }, [projectKey])
   useEffect(() => {
@@ -74,32 +75,32 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
   const num = (v: string) => (v === '' ? null : Number(v))
 
   return (
-    <aside className="wp-panel" role="dialog" aria-label="İş öğesi ayrıntısı">
+    <aside className="wp-panel" role="dialog" aria-label={t('İş öğesi ayrıntısı')}>
       <header className="wp-head">
         <span className="bl-key">{item?.key ?? itemRef}</span>
         <span className="wp-watch">
           {watchers && (
             <button className="link" aria-pressed={watchers.watching} onClick={() => void toggleWatch()} title={watchers.items.map((w) => w.display_name).join(', ')}>
-              {watchers.watching ? 'İzlemeyi bırak' : 'İzle'} · {watchers.items.length}
+              {watchers.watching ? t('İzlemeyi bırak') : t('İzle')} · {watchers.items.length}
             </button>
           )}
-          <button className="link" onClick={onClose} aria-label="Kapat">
+          <button className="link" onClick={onClose} aria-label={t('Kapat')}>
             ✕
           </button>
         </span>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {!item ? (
-        <p className="muted">Yükleniyor…</p>
+        <p className="muted">{t('Yükleniyor…')}</p>
       ) : (
         <>
-          <input className="wp-title" aria-label="Başlık" defaultValue={item.title} key={`t-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== item.title && void patch({ title: e.target.value })} />
+          <input className="wp-title" aria-label={t('Başlık')} defaultValue={item.title} key={`t-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== item.title && void patch({ title: e.target.value })} />
           <div className="tabs compact" role="tablist">
             {(
               [
-                ['details', 'Ayrıntılar'],
-                ['comments', 'Yorumlar'],
-                ['activity', 'Geçmiş'],
+                ['details', t('Ayrıntılar')],
+                ['comments', t('Yorumlar')],
+                ['activity', t('Geçmiş')],
               ] as const
             ).map(([k, label]) => (
               <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
@@ -110,9 +111,9 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
           {tab === 'details' && (
             <>
               <dl className="wp-fields">
-                <dt>Durum</dt>
+                <dt>{t('Durum')}</dt>
                 <dd>
-                  <select aria-label="Durum" value={item.status} disabled={!canWrite} onChange={(e) => void patch({ status: e.target.value })}>
+                  <select aria-label={t('Durum')} value={item.status} disabled={!canWrite} onChange={(e) => void patch({ status: e.target.value })}>
                     {statusOptions.map((s) => (
                       <option key={s.status} value={s.status}>
                         {s.name}
@@ -120,10 +121,10 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
                     ))}
                   </select>
                 </dd>
-                <dt>Sorumlu</dt>
+                <dt>{t('Sorumlu')}</dt>
                 <dd>
-                  <select aria-label="Sorumlu" value={item.assignee_id ?? ''} disabled={!canWrite} onChange={(e) => void patch({ assignee_id: e.target.value || null })}>
-                    <option value="">Atanmadı</option>
+                  <select aria-label={t('Sorumlu')} value={item.assignee_id ?? ''} disabled={!canWrite} onChange={(e) => void patch({ assignee_id: e.target.value || null })}>
+                    <option value="">{t('Atanmadı')}</option>
                     {members.map((m) => (
                       <option key={m.user_id} value={m.user_id}>
                         {m.display_name}
@@ -131,38 +132,38 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
                     ))}
                   </select>
                 </dd>
-                <dt>Öncelik</dt>
+                <dt>{t('Öncelik')}</dt>
                 <dd>
-                  <select aria-label="Öncelik" value={item.priority} disabled={!canWrite} onChange={(e) => void patch({ priority: Number(e.target.value) })}>
+                  <select aria-label={t('Öncelik')} value={item.priority} disabled={!canWrite} onChange={(e) => void patch({ priority: Number(e.target.value) })}>
                     {[1, 2, 3, 4, 5].map((p) => (
                       <option key={p} value={p}>
-                        {p} {p === 1 ? '(en yüksek)' : p === 5 ? '(en düşük)' : ''}
+                        {p} {p === 1 ? t('(en yüksek)') : p === 5 ? t('(en düşük)') : ''}
                       </option>
                     ))}
                   </select>
                 </dd>
-                <dt>Son tarih</dt>
+                <dt>{t('Son tarih')}</dt>
                 <dd>
-                  <input type="date" aria-label="Son tarih" defaultValue={item.deadline ?? ''} key={`d-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== (item.deadline ?? '') && void patch({ deadline: e.target.value || null })} />
+                  <input type="date" aria-label={t('Son tarih')} defaultValue={item.deadline ?? ''} key={`d-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== (item.deadline ?? '') && void patch({ deadline: e.target.value || null })} />
                 </dd>
-                <dt>Plan</dt>
+                <dt>{t('Plan')}</dt>
                 <dd className="muted">
                   {item.start_date ?? '—'} – {item.finish_date ?? '—'}
-                  {item.duration_days !== null && ` · ${item.duration_days} gün`}
+                  {item.duration_days !== null && t(' · {duration_days} gün', { duration_days: item.duration_days })}
                 </dd>
                 {(
                   [
-                    ['estimate_hours', 'Tahmin (sa)', item.estimate_hours],
-                    ['remaining_hours', 'Kalan (sa)', item.remaining_hours],
-                    ['story_points', 'Story point', item.story_points],
-                    ['percent_complete', 'Tamamlanma %', item.percent_complete],
+                    ['estimate_hours', t('Tahmin (sa)'), item.estimate_hours],
+                    ['remaining_hours', t('Kalan (sa)'), item.remaining_hours],
+                    ['story_points', t('Story point'), item.story_points],
+                    ['percent_complete', t('Tamamlanma %'), item.percent_complete],
                   ] as const
                 ).map(([f, label, v]) => (
                   <NumField key={f} label={label} value={v} stamp={item.updated_at} disabled={!canWrite} onSave={(s) => void patch({ [f]: num(s) })} />
                 ))}
               </dl>
-              <h4>Açıklama</h4>
-              <textarea className="wp-desc" aria-label="Açıklama" rows={5} defaultValue={item.description ?? ''} key={`x-${item.updated_at}`} disabled={!canWrite} placeholder={canWrite ? 'Açıklama ekleyin…' : ''} onBlur={(e) => e.target.value !== (item.description ?? '') && void patch({ description: e.target.value || null })} />
+              <h4>{t('Açıklama')}</h4>
+              <textarea className="wp-desc" aria-label={t('Açıklama')} rows={5} defaultValue={item.description ?? ''} key={`x-${item.updated_at}`} disabled={!canWrite} placeholder={canWrite ? t('Açıklama ekleyin…') : ''} onBlur={(e) => e.target.value !== (item.description ?? '') && void patch({ description: e.target.value || null })} />
               <Checklist itemRef={itemRef} canWrite={canWrite} />
               <Files itemRef={itemRef} canWrite={canWrite} />
             </>
@@ -211,7 +212,7 @@ function Checklist({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }
         return (
           <section key={kind}>
             <h4>
-              {kind === 'acceptance' ? 'Kabul kriterleri' : 'Kontrol listesi'}
+              {kind === 'acceptance' ? t('Kabul kriterleri') : t('Kontrol listesi')}
               {list.length > 0 && (
                 <span className="muted">
                   {' '}
@@ -226,7 +227,7 @@ function Checklist({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }
                     <input type="checkbox" checked={i.done} disabled={!canWrite} onChange={() => void api('PATCH', `/checklist/${i.id}`, { done: !i.done }).then(load)} /> <span className={i.done ? 'done' : ''}>{i.text}</span>
                   </label>
                   {canWrite && (
-                    <button className="link" aria-label="Sil" onClick={() => void api('DELETE', `/checklist/${i.id}`).then(load)}>
+                    <button className="link" aria-label={t('Sil')} onClick={() => void api('DELETE', `/checklist/${i.id}`).then(load)}>
                       ✕
                     </button>
                   )}
@@ -235,8 +236,8 @@ function Checklist({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }
             </ul>
             {canWrite && (
               <form className="inline-form" onSubmit={(e) => void add(e, kind)}>
-                <input aria-label={kind === 'acceptance' ? 'Yeni kabul kriteri' : 'Yeni kontrol maddesi'} placeholder={kind === 'acceptance' ? 'Yeni kabul kriteri' : 'Yeni madde'} value={text[kind]} onChange={(e) => setText({ ...text, [kind]: e.target.value })} required />
-                <button>Ekle</button>
+                <input aria-label={kind === 'acceptance' ? t('Yeni kabul kriteri') : t('Yeni kontrol maddesi')} placeholder={kind === 'acceptance' ? t('Yeni kabul kriteri') : t('Yeni madde')} value={text[kind]} onChange={(e) => setText({ ...text, [kind]: e.target.value })} required />
+                <button>{t('Ekle')}</button>
               </form>
             )}
           </section>
@@ -264,7 +265,7 @@ function Files({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }) {
     setBusy(true)
     try {
       for (const f of picked) {
-        if (f.size > 10 << 20) throw new Error(`${f.name}: dosya en fazla 10 MB olabilir`)
+        if (f.size > 10 << 20) throw new Error(t('{name}: dosya en fazla 10 MB olabilir', { name: f.name }))
         await upload(`/work-items/${itemRef}/attachments`, f)
       }
     } catch (err) {
@@ -278,7 +279,7 @@ function Files({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }) {
 
   return (
     <section>
-      <h4>Dosyalar</h4>
+      <h4>{t('Dosyalar')}</h4>
       <ul className="wp-files">
         {files.map((f) => (
           <li key={f.id}>
@@ -289,7 +290,7 @@ function Files({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }) {
               {kb(f.size_bytes)} · {f.uploader ?? ''} · {when(f.created_at)}
             </span>
             {canWrite && (
-              <button className="link" aria-label={`${f.file_name} sil`} onClick={() => void api('DELETE', `/attachments/${f.id}`).then(load)}>
+              <button className="link" aria-label={t('{file_name} sil', { file_name: f.file_name })} onClick={() => void api('DELETE', `/attachments/${f.id}`).then(load)}>
                 ✕
               </button>
             )}
@@ -297,7 +298,7 @@ function Files({ itemRef, canWrite }: { itemRef: string; canWrite: boolean }) {
         ))}
       </ul>
       {error && <p className="error">{error}</p>}
-      {canWrite && <input ref={input} type="file" multiple aria-label="Dosya ekle" disabled={busy} onChange={(e) => void onPick(e)} />}
+      {canWrite && <input ref={input} type="file" multiple aria-label={t('Dosya ekle')} disabled={busy} onChange={(e) => void onPick(e)} />}
     </section>
   )
 }
@@ -323,7 +324,7 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
   // Mentions are the members whose "@Name" appears in the text.
   const mentionsIn = (text: string) => members.filter((m) => text.includes(`@${m.display_name}`)).map((m) => m.user_id)
   const query = /@([^\s@]*)$/.exec(body)?.[1]
-  const suggestions = query === undefined ? [] : members.filter((m) => m.display_name.toLocaleLowerCase('tr').startsWith(query.toLocaleLowerCase('tr'))).slice(0, 6)
+  const suggestions = query === undefined ? [] : members.filter((m) => m.display_name.toLocaleLowerCase(locale).startsWith(query.toLocaleLowerCase(locale))).slice(0, 6)
 
   async function send(e: FormEvent) {
     e.preventDefault()
@@ -339,21 +340,21 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
 
   return (
     <section>
-      {list.length === 0 && <p className="muted">Henüz yorum yok.</p>}
+      {list.length === 0 && <p className="muted">{t('Henüz yorum yok.')}</p>}
       <ul className="wp-comments">
         {list.map((c) => (
           <li key={c.id}>
             <div className="muted">
               <strong>{c.author}</strong> · {when(c.created_at)}
-              {c.edited_at && ' · düzenlendi'}
+              {c.edited_at && t(' · düzenlendi')}
               {c.author_id === me && !editing && (
                 <>
                   {' '}
                   <button className="link" onClick={() => setEditing({ id: c.id, body: c.body })}>
-                    Düzenle
+                    {t('Düzenle')}
                   </button>{' '}
                   <button className="link" onClick={() => void api('DELETE', `/comments/${c.id}`).then(load)}>
-                    Sil
+                    {t('Sil')}
                   </button>
                 </>
               )}
@@ -369,7 +370,7 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
                 }}
               >
                 <textarea rows={3} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
-                <button className="primary">Kaydet</button> <button type="button" onClick={() => setEditing(null)}>Vazgeç</button>
+                <button className="primary">{t('Kaydet')}</button> <button type="button" onClick={() => setEditing(null)}>{t('Vazgeç')}</button>
               </form>
             ) : (
               <p className="wp-body">{highlight(c.body, members)}</p>
@@ -379,7 +380,7 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
       </ul>
       {error && <p className="error">{error}</p>}
       <form onSubmit={(e) => void send(e)} className="wp-new-comment">
-        <textarea aria-label="Yorum" rows={3} placeholder="Yorum yazın; birini anmak için @ yazın" value={body} onChange={(e) => setBody(e.target.value)} required />
+        <textarea aria-label={t('Yorum')} rows={3} placeholder={t('Yorum yazın; birini anmak için @ yazın')} value={body} onChange={(e) => setBody(e.target.value)} required />
         {suggestions.length > 0 && (
           <div className="wp-suggest">
             {suggestions.map((m) => (
@@ -389,7 +390,7 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
             ))}
           </div>
         )}
-        <button className="primary">Gönder</button>
+        <button className="primary">{t('Gönder')}</button>
       </form>
     </section>
   )
@@ -411,7 +412,7 @@ function History({ itemRef }: { itemRef: string }) {
       .then((r) => setItems(r.items))
       .catch(() => setItems([]))
   }, [itemRef])
-  if (!items) return <p className="muted">Yükleniyor…</p>
+  if (!items) return <p className="muted">{t('Yükleniyor…')}</p>
   return (
     <ul className="wp-history">
       {items.map((a, i) => (
@@ -449,9 +450,9 @@ function summaryText(entity: string, s: Record<string, unknown>): string {
     case 'checklist_item':
       return `${pick('text')}${s.done ? ' ✓' : ''}`
     case 'assignment':
-      return `${pick('resource')} ${pick('planned_hours')} sa`
+      return t('{pick} {pick2} sa', { pick: pick('resource'), pick2: pick('planned_hours') })
     case 'time_entry':
-      return `${pick('date')} ${pick('hours')} sa`
+      return t('{pick} {pick2} sa', { pick: pick('date'), pick2: pick('hours') })
     default:
       return ''
   }

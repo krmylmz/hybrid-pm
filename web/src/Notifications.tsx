@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, NOTIFICATION_LABEL, type AppNotification, type NotificationPage, type Project } from './api'
 import WorkItemPanel from './WorkItemPanel'
+import { t, locale } from './i18n'
 
 const POLL_MS = 60_000
 
 function ago(s: string): string {
   const min = Math.round((Date.now() - new Date(s).getTime()) / 60_000)
-  if (min < 1) return 'şimdi'
-  if (min < 60) return `${min} dk önce`
-  if (min < 24 * 60) return `${Math.round(min / 60)} sa önce`
-  return new Date(s).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })
+  if (min < 1) return t('şimdi')
+  if (min < 60) return t('{min} dk önce', { min })
+  if (min < 24 * 60) return t('{v} sa önce', { v: Math.round(min / 60) })
+  return new Date(s).toLocaleDateString(locale, { day: 'numeric', month: 'short' })
 }
 
 // Notification center (FR-901): a bell with the unread count in the top
@@ -28,8 +29,8 @@ export default function Notifications() {
   }, [onlyUnread])
   useEffect(() => {
     load()
-    const t = window.setInterval(load, POLL_MS)
-    return () => window.clearInterval(t)
+    const timer = window.setInterval(load, POLL_MS)
+    return () => window.clearInterval(timer)
   }, [load])
   useEffect(() => {
     if (!open) return
@@ -62,25 +63,25 @@ export default function Notifications() {
 
   return (
     <div className="notif" ref={box}>
-      <button className="notif-bell" aria-label={`Bildirimler, ${page.unread} okunmamış`} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="notif-bell" aria-label={t('Bildirimler, {unread} okunmamış', { unread: page.unread })} aria-expanded={open} onClick={() => setOpen(!open)}>
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 16a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 12.6V9a6 6 0 0 0-6-6Zm-2.5 16a2.5 2.5 0 0 0 5 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
         </svg>
         {page.unread > 0 && <span className="notif-count">{page.unread > 99 ? '99+' : page.unread}</span>}
       </button>
       {open && (
-        <div className="notif-menu" role="dialog" aria-label="Bildirimler">
+        <div className="notif-menu" role="dialog" aria-label={t('Bildirimler')}>
           <div className="notif-head">
-            <strong>Bildirimler</strong>
+            <strong>{t('Bildirimler')}</strong>
             <label className="muted">
-              <input type="checkbox" checked={onlyUnread} onChange={(e) => setOnlyUnread(e.target.checked)} /> Yalnızca okunmamış
+              <input type="checkbox" checked={onlyUnread} onChange={(e) => setOnlyUnread(e.target.checked)} />{' '}{t('Yalnızca okunmamış')}
             </label>
             <button className="link" disabled={page.unread === 0} onClick={() => void markRead({ all: true })}>
-              Tümünü okundu say
+              {t('Tümünü okundu say')}
             </button>
           </div>
           {page.items.length === 0 ? (
-            <p className="muted notif-empty">Bildirim yok.</p>
+            <p className="muted notif-empty">{t('Bildirim yok.')}</p>
           ) : (
             <ul className="notif-list">
               {page.items.map((n) => (

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type PointerEvent } from 'react'
 import { api, ApiError, money, type Baseline, type EarnedValue as EV, type EVPoint } from './api'
+import { t, locale, pct } from './i18n'
 
 const today = () => new Date().toISOString().slice(0, 10)
-const idx = (v: number | null) => (v === null ? '—' : v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+const idx = (v: number | null) => (v === null ? '—' : v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
 // Earned value against a costed baseline (FR-607) with its S-curve (FR-805).
 // Percent complete is edited here; EV has no history yet, so the curve shows
@@ -30,7 +31,7 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
       })
       .catch((e: unknown) => {
         setEv(null)
-        if (e instanceof ApiError && e.field === 'baseline') setError('Kazanılmış değer için maliyetli bir baseline gerekir: Gantt sekmesinden baseline alın.')
+        if (e instanceof ApiError && e.field === 'baseline') setError(t('Kazanılmış değer için maliyetli bir baseline gerekir: Gantt sekmesinden baseline alın.'))
         else setError(e instanceof Error ? e.message : String(e))
       })
   }, [projectKey, baselineID, date])
@@ -50,8 +51,8 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
   return (
     <div className="ev-root">
       <div className="inline-form">
-        <select aria-label="Baseline" value={baselineID} onChange={(e) => setBaselineID(e.target.value)}>
-          <option value="">En yeni maliyetli baseline</option>
+        <select aria-label={t('Baseline')} value={baselineID} onChange={(e) => setBaselineID(e.target.value)}>
+          <option value="">{t('En yeni maliyetli baseline')}</option>
           {baselines.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name} · {b.created_at.slice(0, 10)}
@@ -59,21 +60,21 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
           ))}
         </select>
         <label className="muted">
-          Durum tarihi <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+          {t('Durum tarihi')}{' '}<input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {ev && (
         <>
           <div className="ev-tiles">
-            <Tile k="BAC (bütçe)" v={money(ev.bac, cur)} s={`baseline: ${ev.baseline.name}`} />
-            <Tile k="PV (planlanan değer)" v={money(ev.pv, cur)} s={`%${idx(ev.percent_planned)} planlanan`} />
-            <Tile k="EV (kazanılmış değer)" v={money(ev.ev, cur)} s={`%${idx(ev.percent_complete)} tamamlandı`} />
-            <Tile k="AC (gerçekleşen)" v={money(ev.ac, cur)} s="onaylı zaman girişleri" />
-            <Tile k="SV / SPI" v={money(ev.sv, cur)} s={`SPI ${idx(ev.spi)}${ev.spi !== null ? (ev.spi < 1 ? ' · gecikmede' : ' · planda/önde') : ''}`} />
-            <Tile k="CV / CPI" v={money(ev.cv, cur)} s={`CPI ${idx(ev.cpi)}${ev.cpi !== null ? (ev.cpi < 1 ? ' · bütçe aşımında' : ' · bütçe içinde') : ''}`} />
-            <Tile k="EAC (tahmini bitiş maliyeti)" v={ev.eac === null ? '—' : money(ev.eac, cur)} s={`ETC ${ev.etc === null ? '—' : money(ev.etc, cur)}`} />
-            <Tile k="VAC / TCPI" v={ev.vac === null ? '—' : money(ev.vac, cur)} s={`TCPI ${idx(ev.tcpi)}`} />
+            <Tile k={t('BAC (bütçe)')} v={money(ev.bac, cur)} s={t('baseline: {name}', { name: ev.baseline.name })} />
+            <Tile k={t('PV (planlanan değer)')} v={money(ev.pv, cur)} s={t('{pct} planlanan', { pct: pct(idx(ev.percent_planned)) })} />
+            <Tile k={t('EV (kazanılmış değer)')} v={money(ev.ev, cur)} s={t('{pct} tamamlandı', { pct: pct(idx(ev.percent_complete)) })} />
+            <Tile k={t('AC (gerçekleşen)')} v={money(ev.ac, cur)} s={t('onaylı zaman girişleri')} />
+            <Tile k={t('SV / SPI')} v={money(ev.sv, cur)} s={t('SPI {spi}{v}', { spi: idx(ev.spi), v: ev.spi !== null ? (ev.spi < 1 ? t(' · gecikmede') : t(' · planda/önde')) : '' })} />
+            <Tile k={t('CV / CPI')} v={money(ev.cv, cur)} s={t('CPI {cpi}{v}', { cpi: idx(ev.cpi), v: ev.cpi !== null ? (ev.cpi < 1 ? t(' · bütçe aşımında') : t(' · bütçe içinde')) : '' })} />
+            <Tile k={t('EAC (tahmini bitiş maliyeti)')} v={ev.eac === null ? '—' : money(ev.eac, cur)} s={t('ETC {v}', { v: ev.etc === null ? '—' : money(ev.etc, cur) })} />
+            <Tile k={t('VAC / TCPI')} v={ev.vac === null ? '—' : money(ev.vac, cur)} s={t('TCPI {tcpi}', { tcpi: idx(ev.tcpi) })} />
           </div>
           {ev.warnings?.map((w) => (
             <p key={w} className="muted">
@@ -82,14 +83,14 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
           ))}
           <SCurve series={ev.series} currency={ev.currency} />
           <details>
-            <summary className="muted">S-eğrisi verisi (tablo)</summary>
+            <summary className="muted">{t('S-eğrisi verisi (tablo)')}</summary>
             <table className="grid">
               <thead>
                 <tr>
-                  <th>Tarih</th>
-                  <th>PV</th>
-                  <th>AC</th>
-                  <th>EV</th>
+                  <th>{t('Tarih')}</th>
+                  <th>{t('PV')}</th>
+                  <th>{t('AC')}</th>
+                  <th>{t('EV')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -104,32 +105,32 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
               </tbody>
             </table>
           </details>
-          <h3>İş kalemleri</h3>
+          <h3>{t('İş kalemleri')}</h3>
           <table className="grid">
             <thead>
               <tr>
-                <th>WBS</th>
-                <th>Anahtar</th>
-                <th>Başlık</th>
-                <th>Baseline</th>
-                <th>Tamamlanma %</th>
-                <th>BAC</th>
-                <th>PV</th>
-                <th>EV</th>
-                <th>AC</th>
+                <th>{t('WBS')}</th>
+                <th>{t('Anahtar')}</th>
+                <th>{t('Başlık')}</th>
+                <th>{t('Baseline')}</th>
+                <th>{t('Tamamlanma %')}</th>
+                <th>{t('BAC')}</th>
+                <th>{t('PV')}</th>
+                <th>{t('EV')}</th>
+                <th>{t('AC')}</th>
               </tr>
             </thead>
             <tbody>
               {ev.items.map((it) => (
                 <tr key={it.id}>
                   <td>{it.wbs}</td>
-                  <td>{it.key || '(silindi)'}</td>
+                  <td>{it.key || t('(silindi)')}</td>
                   <td>{it.title}</td>
-                  <td>{it.in_baseline ? `${it.baseline_start} – ${it.baseline_finish}` : 'baseline dışı'}</td>
+                  <td>{it.in_baseline ? `${it.baseline_start} – ${it.baseline_finish}` : t('baseline dışı')}</td>
                   <td>
                     {canWrite && it.key ? (
                       <input
-                        aria-label={`${it.key} tamamlanma yüzdesi`}
+                        aria-label={t('{key} tamamlanma yüzdesi', { key: it.key })}
                         type="number"
                         min="0"
                         max="100"
@@ -150,7 +151,7 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
               ))}
             </tbody>
           </table>
-          <p className="muted">Tamamlanma yüzdesi girilmemiş öğe, durumu "done" ise %100, değilse %0 sayılır. Baseline'dan sonra eklenen işin bütçesi olmadığı için kazanılmış değeri de yoktur.</p>
+          <p className="muted">{t('Tamamlanma yüzdesi girilmemiş öğe, durumu "done" ise %100, değilse %0 sayılır. Baseline\'dan sonra eklenen işin bütçesi olmadığı için kazanılmış değeri de yoktur.')}</p>
         </>
       )}
     </div>
@@ -176,11 +177,11 @@ function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
   const [hover, setHover] = useState<number | null>(null)
   const geo = useMemo(() => {
     if (series.length < 2) return null
-    const t = (d: string) => Date.parse(d)
-    const t0 = t(series[0].date)
-    const t1 = t(series[series.length - 1].date)
+    const ms = (d: string) => Date.parse(d)
+    const t0 = ms(series[0].date)
+    const t1 = ms(series[series.length - 1].date)
     const top = Math.max(1, ...series.map((p) => Math.max(p.pv, p.ac ?? 0, p.ev ?? 0)))
-    const x = (d: string) => M.l + ((t(d) - t0) / Math.max(1, t1 - t0)) * (W - M.l - M.r)
+    const x = (d: string) => M.l + ((ms(d) - t0) / Math.max(1, t1 - t0)) * (W - M.l - M.r)
     const y = (v: number) => H - M.b - (v / top) * (H - M.t - M.b)
     const path = (pts: [number, number][]) => pts.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)},${b.toFixed(1)}`).join('')
     const pv = path(series.map((p) => [x(p.date), y(p.pv)]))
@@ -208,23 +209,23 @@ function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
       <div className="ev-legend" aria-hidden="true">
         <span>
           <i style={{ background: 'var(--series-1)' }} />
-          PV planlanan
+          {t('PV planlanan')}
         </span>
         <span>
           <i style={{ background: 'var(--series-2)' }} />
-          AC gerçekleşen
+          {t('AC gerçekleşen')}
         </span>
         <span>
           <i style={{ background: 'var(--series-3)', height: 8, width: 8, borderRadius: 4 }} />
-          EV kazanılmış (durum tarihi)
+          {t('EV kazanılmış (durum tarihi)')}
         </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`S-eğrisi, ${currency}`} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('S-eğrisi, {currency}', { currency })} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         {geo.ticks.map((v) => (
           <g key={v}>
             <line className="grid-line" x1={M.l} x2={W - M.r} y1={geo.y(v)} y2={geo.y(v)} />
             <text className="axis" x={M.l - 6} y={geo.y(v) + 4} textAnchor="end">
-              {Math.round(v).toLocaleString('tr-TR')}
+              {Math.round(v).toLocaleString(locale)}
             </text>
           </g>
         ))}
@@ -237,11 +238,11 @@ function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
         <path d={geo.pv} fill="none" stroke="var(--series-1)" strokeWidth={2} strokeLinejoin="round" />
         {geo.ac && <path d={geo.ac} fill="none" stroke="var(--series-2)" strokeWidth={2} strokeLinejoin="round" />}
         <text className="lbl" x={W - M.r + 4} y={geo.y(geo.last.pv) + 4}>
-          PV
+          {t('PV')}
         </text>
         {geo.acLast && geo.acLast.ac !== null && (
           <text className="lbl" x={geo.x(geo.acLast.date) + 6} y={geo.y(geo.acLast.ac) + 4}>
-            AC
+            {t('AC')}
           </text>
         )}
         {geo.evPt && geo.evPt.ev !== null && (
@@ -253,16 +254,16 @@ function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
         <div className="ev-tip" style={{ left: `${(Math.min(geo.x(hp.date), W - 180) / W) * 100}%`, top: 24 }}>
           <div>{hp.date}</div>
           <div>
-            <b>{money(hp.pv, currency)}</b> PV
+            <b>{money(hp.pv, currency)}</b>{' '}{t('PV')}
           </div>
           {hp.ac !== null && (
             <div>
-              <b>{money(hp.ac, currency)}</b> AC
+              <b>{money(hp.ac, currency)}</b>{' '}{t('AC')}
             </div>
           )}
           {hp.ev !== null && (
             <div>
-              <b>{money(hp.ev, currency)}</b> EV
+              <b>{money(hp.ev, currency)}</b>{' '}{t('EV')}
             </div>
           )}
         </div>

@@ -24,7 +24,7 @@ test-go: ## Go vet + tests
 	go test -race ./...
 
 test-web: ## Web lint + typecheck
-	cd web && npm run lint && npm run typecheck
+	cd web && npm run lint && npm run typecheck && npm run i18n
 
 test-sql: ## Apply migrations to an EMPTY database and run SQL assertions (needs psql)
 	@for f in migrations/*.sql; do psql "$(DATABASE_URL)" -v ON_ERROR_STOP=1 -q -1 -f $$f || exit 1; done

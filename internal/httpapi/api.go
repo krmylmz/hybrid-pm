@@ -119,6 +119,7 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.Handle("POST /api/v1/auth/logout", a.authenticate(http.HandlerFunc(a.logout)))
 	mux.Handle("GET /api/v1/auth/me", a.authenticate(http.HandlerFunc(a.me)))
+	mux.Handle("PATCH /api/v1/auth/me", a.authenticate(http.HandlerFunc(a.updateMe)))
 	mux.HandleFunc("POST /api/v1/auth/password-reset", a.requestPasswordReset)
 	mux.HandleFunc("POST /api/v1/auth/password-reset/confirm", a.confirmPasswordReset)
 	// Any role may change its own password, so no authorize here.
@@ -562,6 +563,22 @@ func (a *api) changePassword(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) me(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	a.writeMe(w, r, http.StatusOK, p)
+}
+
+// updateMe changes the caller's own settings; for now the language.
+func (a *api) updateMe(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Locale string `json:"locale"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	if err := a.auth.SetLocale(r.Context(), p, in.Locale); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	a.writeMe(w, r, http.StatusOK, p)
 }
 

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react'
 import { api, type Sprint, type SprintDay, type SprintReport, type Velocity } from './api'
+import { t, locale } from './i18n'
 
 type Chart = 'burndown' | 'burnup' | 'hours'
-const STATE_LABEL = { planned: 'planlandı', active: 'aktif', closed: 'kapandı' }
-const n = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString('tr-TR'))
+const STATE_LABEL = { planned: t('planlandı'), active: 'aktif', closed: t('kapandı') }
+const n = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString(locale))
 
 // Sprint reports (FR-803): burn-down (points or hours), burn-up and
 // velocity. Points and hours are separate series (ADR 0004).
@@ -35,13 +36,13 @@ export default function SprintReports({ projectKey }: { projectKey: string }) {
   }, [sel])
 
   if (error) return <p className="error" role="alert">{error}</p>
-  if (sprints.length === 0) return <p className="muted">Henüz sprint yok. Backlog sekmesinden sprint oluşturun.</p>
+  if (sprints.length === 0) return <p className="muted">{t('Henüz sprint yok. Backlog sekmesinden sprint oluşturun.')}</p>
   const s = rep?.sprint
 
   return (
     <div className="ev-root">
       <div className="inline-form">
-        <select aria-label="Sprint" value={sel} onChange={(e) => setSel(e.target.value)}>
+        <select aria-label={t('Sprint')} value={sel} onChange={(e) => setSel(e.target.value)}>
           {sprints.map((x) => (
             <option key={x.id} value={x.id}>
               {x.name} ({STATE_LABEL[x.state]}, {x.start_date} – {x.end_date})
@@ -51,9 +52,9 @@ export default function SprintReports({ projectKey }: { projectKey: string }) {
         <div className="tabs compact" role="tablist">
           {(
             [
-              ['burndown', 'Burn-down (SP)'],
-              ['hours', 'Burn-down (saat)'],
-              ['burnup', 'Burn-up'],
+              ['burndown', t('Burn-down (SP)')],
+              ['hours', t('Burn-down (saat)')],
+              ['burnup', t('Burn-up')],
             ] as const
           ).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={chart === k} className={chart === k ? 'active' : ''} onClick={() => setChart(k)}>
@@ -65,11 +66,11 @@ export default function SprintReports({ projectKey }: { projectKey: string }) {
       {rep && s && (
         <>
           <div className="ev-tiles">
-            <Tile k="Taahhüt" v={`${n(s.committed_points ?? s.points)} SP`} s={`${n(s.committed_hours ?? s.hours)} sa tahmin`} />
-            <Tile k="Tamamlanan" v={`${n(s.state === 'closed' ? s.completed_points : s.done_points)} SP`} s={`${s.done_items} / ${s.items} iş`} />
-            <Tile k="Kapsam değişimi" v={`${rep.added_points > 0 ? '+' : ''}${n(rep.added_points)} SP`} s="başlangıçtan bu yana" />
-            <Tile k="Kalan efor" v={`${n(s.remaining)} sa`} s="bitmemiş işlerin kalan saati" />
-            {s.goal && <Tile k="Sprint hedefi" v="" s={s.goal} />}
+            <Tile k={t('Taahhüt')} v={t('{n} SP', { n: n(s.committed_points ?? s.points) })} s={t('{n} sa tahmin', { n: n(s.committed_hours ?? s.hours) })} />
+            <Tile k={t('Tamamlanan')} v={t('{n} SP', { n: n(s.state === 'closed' ? s.completed_points : s.done_points) })} s={t('{done_items} / {items} iş', { done_items: s.done_items, items: s.items })} />
+            <Tile k={t('Kapsam değişimi')} v={t('{v}{added_points} SP', { v: rep.added_points > 0 ? '+' : '', added_points: n(rep.added_points) })} s={t('başlangıçtan bu yana')} />
+            <Tile k={t('Kalan efor')} v={t('{remaining} sa', { remaining: n(s.remaining) })} s={t('bitmemiş işlerin kalan saati')} />
+            {s.goal && <Tile k={t('Sprint hedefi')} v="" s={s.goal} />}
           </div>
           {rep.warnings?.map((w) => (
             <p key={w} className="muted">
@@ -78,16 +79,16 @@ export default function SprintReports({ projectKey }: { projectKey: string }) {
           ))}
           <Burn days={rep.days} chart={chart} />
           <details>
-            <summary className="muted">Günlük veri (tablo)</summary>
+            <summary className="muted">{t('Günlük veri (tablo)')}</summary>
             <table className="grid">
               <thead>
                 <tr>
-                  <th>Tarih</th>
-                  <th>İdeal SP</th>
-                  <th>Kapsam SP</th>
-                  <th>Biten SP</th>
-                  <th>Kalan SP</th>
-                  <th>Kalan saat</th>
+                  <th>{t('Tarih')}</th>
+                  <th>{t('İdeal SP')}</th>
+                  <th>{t('Kapsam SP')}</th>
+                  <th>{t('Biten SP')}</th>
+                  <th>{t('Kalan SP')}</th>
+                  <th>{t('Kalan saat')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -106,8 +107,8 @@ export default function SprintReports({ projectKey }: { projectKey: string }) {
           </details>
         </>
       )}
-      <h3>Velocity</h3>
-      {vel && vel.sprints.length > 0 ? <VelocityChart v={vel} /> : <p className="muted">Velocity için en az bir kapanmış sprint gerekir.</p>}
+      <h3>{t('Velocity')}</h3>
+      {vel && vel.sprints.length > 0 ? <VelocityChart v={vel} /> : <p className="muted">{t('Velocity için en az bir kapanmış sprint gerekir.')}</p>}
     </div>
   )
 }
@@ -133,17 +134,17 @@ function Burn({ days, chart }: { days: SprintDay[]; chart: Chart }) {
   const lines: Line[] = useMemo(() => {
     if (chart === 'hours')
       return [
-        { key: 'ideal', label: 'İdeal', color: 'var(--text-muted)', dash: '4 4', values: days.map((d) => d.ideal_hours) },
-        { key: 'rem', label: 'Kalan saat', color: 'var(--series-1)', values: days.map((d) => d.remaining_hours) },
+        { key: 'ideal', label: t('İdeal'), color: 'var(--text-muted)', dash: '4 4', values: days.map((d) => d.ideal_hours) },
+        { key: 'rem', label: t('Kalan saat'), color: 'var(--series-1)', values: days.map((d) => d.remaining_hours) },
       ]
     if (chart === 'burnup')
       return [
-        { key: 'scope', label: 'Kapsam', color: 'var(--series-2)', values: days.map((d) => d.scope_points) },
-        { key: 'done', label: 'Biten', color: 'var(--series-3)', values: days.map((d) => d.done_points) },
+        { key: 'scope', label: t('Kapsam'), color: 'var(--series-2)', values: days.map((d) => d.scope_points) },
+        { key: 'done', label: t('Biten'), color: 'var(--series-3)', values: days.map((d) => d.done_points) },
       ]
     return [
-      { key: 'ideal', label: 'İdeal', color: 'var(--text-muted)', dash: '4 4', values: days.map((d) => d.ideal_points) },
-      { key: 'rem', label: 'Kalan SP', color: 'var(--series-1)', values: days.map((d) => d.remaining_points) },
+      { key: 'ideal', label: t('İdeal'), color: 'var(--text-muted)', dash: '4 4', values: days.map((d) => d.ideal_points) },
+      { key: 'rem', label: t('Kalan SP'), color: 'var(--series-1)', values: days.map((d) => d.remaining_points) },
     ]
   }, [days, chart])
   if (days.length === 0) return null
@@ -183,7 +184,7 @@ function Burn({ days, chart }: { days: SprintDay[]; chart: Chart }) {
           </span>
         ))}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Sprint grafiği" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('Sprint grafiği')} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         {days.map((d, i) => !d.working && <rect key={d.date} className="g-off" x={x(i) - step / 2} y={M.t} width={step} height={H - M.t - M.b} />)}
         {ticks.map((v) => (
           <g key={v}>
@@ -238,15 +239,15 @@ function VelocityChart({ v }: { v: Velocity }) {
       <div className="ev-legend" aria-hidden="true">
         <span>
           <i style={{ background: 'var(--series-2)', height: 8 }} />
-          Taahhüt
+          {t('Taahhüt')}
         </span>
         <span>
           <i style={{ background: 'var(--series-3)', height: 8 }} />
-          Tamamlanan
+          {t('Tamamlanan')}
         </span>
-        {v.average !== null && <span>Son 3 sprint ortalaması: {n(v.average)} SP</span>}
+        {v.average !== null && <span>{t('Son 3 sprint ortalaması: {average} SP', { average: n(v.average) })}</span>}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Velocity">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('Velocity')}>
         {[0, 0.5, 1].map((f) => (
           <g key={f}>
             <line className="grid-line" x1={M.l} x2={W - M.r} y1={y(f * top)} y2={y(f * top)} />
@@ -259,10 +260,10 @@ function VelocityChart({ v }: { v: Velocity }) {
         {v.sprints.map((s, i) => (
           <g key={s.sprint_id}>
             <rect x={gx(i) - bw - 1} y={y(s.committed_points)} width={bw} height={H - M.b - y(s.committed_points)} fill="var(--series-2)" rx={2}>
-              <title>{`${s.name}: taahhüt ${s.committed_points} SP`}</title>
+              <title>{t('{name}: taahhüt {committed_points} SP', { name: s.name, committed_points: s.committed_points })}</title>
             </rect>
             <rect x={gx(i) + 1} y={y(s.completed_points)} width={bw} height={H - M.b - y(s.completed_points)} fill="var(--series-3)" rx={2}>
-              <title>{`${s.name}: tamamlanan ${s.completed_points} SP`}</title>
+              <title>{t('{name}: tamamlanan {completed_points} SP', { name: s.name, completed_points: s.completed_points })}</title>
             </rect>
             <text className="axis" x={gx(i)} y={H - 8} textAnchor="middle">
               {s.name}

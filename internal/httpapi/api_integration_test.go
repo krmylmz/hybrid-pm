@@ -144,6 +144,14 @@ func TestAuthFlow(t *testing.T) {
 	if me.User.Role != "admin" || me.Tenant.Slug != "acme" || me.Tenant.BaseCurrency != "TRY" {
 		t.Fatalf("me = %+v", me)
 	}
+	// Own language (web client and e-mails).
+	c.must(http.StatusOK, "PATCH", "/api/v1/auth/me", map[string]string{"locale": "en"}, &me)
+	if me.User.Locale != "en" {
+		t.Fatalf("locale = %q", me.User.Locale)
+	}
+	if got := c.do("PATCH", "/api/v1/auth/me", map[string]string{"locale": "de"}, nil); got != http.StatusUnprocessableEntity {
+		t.Fatalf("bad locale: %d", got)
+	}
 
 	// Same slug again: conflict. Weak password: 422 on the password field.
 	var er errResp

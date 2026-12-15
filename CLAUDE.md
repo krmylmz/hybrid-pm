@@ -149,6 +149,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   `web/src/gantt/` — own virtualised SVG Gantt, no npm deps (ADR 0010); gestures
   become API writes (SNET constraint, duration, FS link), dates always from the server.
   Web style: no semicolons, single quotes, long lines; there is no prettier config.
+  UI text goes through `t('Türkçe metin', { vars })` from `web/src/i18n` (ADR 0033); add the English to
+  `i18n/en.ts` in the same change (`npm run i18n` checks, also in `make test`). Numbers `toLocaleString(locale)`,
+  percentages `pct()`, dates `dmy()`. User language = `app_user.locale` (`PATCH /auth/me`).
 
 ## Rules that must not break
 - Multi-tenancy: every tenant-owned table has `tenant_id` + RLS (ENABLE + FORCE).

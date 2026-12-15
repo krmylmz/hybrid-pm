@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, money, type Me, type RateCard, type Resource } from './api'
+import { t } from './i18n'
 
 // Resources and rate cards (FR-601). Everyone sees the resource list;
 // admins and the PMO add resources and manage their cost rates.
@@ -23,7 +24,7 @@ export default function Resources({ me }: { me: Me }) {
   useEffect(load, [load])
 
   const explain = (err: unknown) => {
-    if (err instanceof ApiError && err.code === 'rate_period_overlap') return 'Bu kaynak veya rol için bu dönemle çakışan bir oran var.'
+    if (err instanceof ApiError && err.code === 'rate_period_overlap') return t('Bu kaynak veya rol için bu dönemle çakışan bir oran var.')
     if (err instanceof ApiError && err.field) return `${err.field}: ${err.message}`
     return err instanceof Error ? err.message : String(err)
   }
@@ -44,7 +45,7 @@ export default function Resources({ me }: { me: Me }) {
   async function addResource(e: FormEvent) {
     e.preventDefault()
     const body = { display_name: form.display_name, role_name: form.role_name || undefined, department: form.department || undefined }
-    if (await run(() => api('POST', '/resources', body), `${form.display_name} eklendi.`)) setForm({ display_name: '', role_name: '', department: '' })
+    if (await run(() => api('POST', '/resources', body), t('{display_name} eklendi.', { display_name: form.display_name }))) setForm({ display_name: '', role_name: '', department: '' })
   }
 
   async function addRate(e: FormEvent) {
@@ -60,20 +61,20 @@ export default function Resources({ me }: { me: Me }) {
       valid_from: rate.valid_from,
       valid_to: rate.valid_to || undefined,
     }
-    if (await run(() => api('POST', '/rate-cards', body), 'Oran eklendi.')) setRate({ ...rate, cost_rate: '', valid_from: '', valid_to: '' })
+    if (await run(() => api('POST', '/rate-cards', body), t('Oran eklendi.'))) setRate({ ...rate, cost_rate: '', valid_from: '', valid_to: '' })
   }
 
   const roles = [...new Set((resources ?? []).map((r) => r.role_name).filter((r): r is string => !!r))].sort()
-  const nameOf = (rc: RateCard) => (rc.resource_id ? (resources ?? []).find((r) => r.id === rc.resource_id)?.display_name ?? rc.resource_id : `Rol: ${rc.role_name}`)
+  const nameOf = (rc: RateCard) => (rc.resource_id ? (resources ?? []).find((r) => r.id === rc.resource_id)?.display_name ?? rc.resource_id : t('Rol: {role_name}', { role_name: rc.role_name }))
 
   return (
     <section className="page">
       {canManage && (
         <form className="inline-form" onSubmit={addResource}>
-          <input aria-label="Ad" placeholder="Ad (kişi veya genel rol)" value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} required />
-          <input aria-label="Rol" placeholder="Rol (ör. Developer)" value={form.role_name} onChange={(e) => setForm({ ...form, role_name: e.target.value })} />
-          <input aria-label="Departman" placeholder="Departman" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
-          <button className="primary">Kaynak ekle</button>
+          <input aria-label={t('Ad')} placeholder={t('Ad (kişi veya genel rol)')} value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} required />
+          <input aria-label={t('Rol')} placeholder={t('Rol (ör. Developer)')} value={form.role_name} onChange={(e) => setForm({ ...form, role_name: e.target.value })} />
+          <input aria-label={t('Departman')} placeholder={t('Departman')} value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
+          <button className="primary">{t('Kaynak ekle')}</button>
         </form>
       )}
       {msg && (
@@ -82,17 +83,17 @@ export default function Resources({ me }: { me: Me }) {
         </p>
       )}
       {resources === null ? (
-        <p className="muted">Yükleniyor…</p>
+        <p className="muted">{t('Yükleniyor…')}</p>
       ) : resources.length === 0 ? (
-        <p className="muted">Henüz kaynak yok.</p>
+        <p className="muted">{t('Henüz kaynak yok.')}</p>
       ) : (
         <table className="grid">
           <thead>
             <tr>
-              <th>Ad</th>
-              <th>Rol</th>
-              <th>Departman</th>
-              <th>Günlük kapasite (sa)</th>
+              <th>{t('Ad')}</th>
+              <th>{t('Rol')}</th>
+              <th>{t('Departman')}</th>
+              <th>{t('Günlük kapasite (sa)')}</th>
             </tr>
           </thead>
           <tbody>
@@ -110,11 +111,11 @@ export default function Resources({ me }: { me: Me }) {
 
       {canManage && (
         <>
-          <h3>Maliyet oranları</h3>
-          <p className="muted">Kaynağın kendi oranı yoksa rolünün oranı kullanılır. Dönemler çakışamaz; açık uçlu bir oranı kapatmak için silip bitiş tarihiyle yeniden ekleyin.</p>
+          <h3>{t('Maliyet oranları')}</h3>
+          <p className="muted">{t('Kaynağın kendi oranı yoksa rolünün oranı kullanılır. Dönemler çakışamaz; açık uçlu bir oranı kapatmak için silip bitiş tarihiyle yeniden ekleyin.')}</p>
           <form className="inline-form" onSubmit={addRate}>
-            <select aria-label="Kaynak veya rol" value={rate.target} onChange={(e) => setRate({ ...rate, target: e.target.value })} required>
-              <option value="">Kaynak veya rol…</option>
+            <select aria-label={t('Kaynak veya rol')} value={rate.target} onChange={(e) => setRate({ ...rate, target: e.target.value })} required>
+              <option value="">{t('Kaynak veya rol…')}</option>
               {(resources ?? []).map((r) => (
                 <option key={r.id} value={`r:${r.id}`}>
                   {r.display_name}
@@ -122,22 +123,22 @@ export default function Resources({ me }: { me: Me }) {
               ))}
               {roles.map((r) => (
                 <option key={r} value={`role:${r}`}>
-                  Rol: {r}
+                  {t('Rol:')}{' '}{r}
                 </option>
               ))}
             </select>
-            <input aria-label="Saatlik maliyet" type="number" min="0" step="0.01" placeholder="Saatlik maliyet" value={rate.cost_rate} onChange={(e) => setRate({ ...rate, cost_rate: e.target.value })} required />
-            <input aria-label="Para birimi" value={rate.currency} maxLength={3} size={4} onChange={(e) => setRate({ ...rate, currency: e.target.value })} required />
-            <input aria-label="Başlangıç" type="date" value={rate.valid_from} onChange={(e) => setRate({ ...rate, valid_from: e.target.value })} required />
-            <input aria-label="Bitiş" type="date" value={rate.valid_to} onChange={(e) => setRate({ ...rate, valid_to: e.target.value })} />
-            <button className="primary">Oran ekle</button>
+            <input aria-label={t('Saatlik maliyet')} type="number" min="0" step="0.01" placeholder={t('Saatlik maliyet')} value={rate.cost_rate} onChange={(e) => setRate({ ...rate, cost_rate: e.target.value })} required />
+            <input aria-label={t('Para birimi')} value={rate.currency} maxLength={3} size={4} onChange={(e) => setRate({ ...rate, currency: e.target.value })} required />
+            <input aria-label={t('Başlangıç')} type="date" value={rate.valid_from} onChange={(e) => setRate({ ...rate, valid_from: e.target.value })} required />
+            <input aria-label={t('Bitiş')} type="date" value={rate.valid_to} onChange={(e) => setRate({ ...rate, valid_to: e.target.value })} />
+            <button className="primary">{t('Oran ekle')}</button>
           </form>
           <table className="grid">
             <thead>
               <tr>
-                <th>Kaynak / rol</th>
-                <th>Saatlik maliyet</th>
-                <th>Geçerlilik</th>
+                <th>{t('Kaynak / rol')}</th>
+                <th>{t('Saatlik maliyet')}</th>
+                <th>{t('Geçerlilik')}</th>
                 <th />
               </tr>
             </thead>
@@ -150,8 +151,8 @@ export default function Resources({ me }: { me: Me }) {
                     {rc.valid_from} – {rc.valid_to ?? '…'}
                   </td>
                   <td>
-                    <button className="link" onClick={() => void run(() => api('DELETE', `/rate-cards/${rc.id}`), 'Oran silindi.')}>
-                      Sil
+                    <button className="link" onClick={() => void run(() => api('DELETE', `/rate-cards/${rc.id}`), t('Oran silindi.'))}>
+                      {t('Sil')}
                     </button>
                   </td>
                 </tr>

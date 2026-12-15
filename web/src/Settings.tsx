@@ -4,6 +4,8 @@ import FXRates from './FXRates'
 import NotificationPrefs from './NotificationPrefs'
 import ApiTokens from './ApiTokens'
 import Users from './Users'
+import Language from './Language'
+import { t } from './i18n'
 
 // Account settings: own password (FR-101); notification channels (FR-902); exchange rates (FR-606); user administration for admins (FR-105).
 export default function Settings({ me }: { me: Me }) {
@@ -15,7 +17,7 @@ export default function Settings({ me }: { me: Me }) {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (form.next !== form.repeat) {
-      setMsg({ ok: false, text: 'Yeni parolalar aynı değil.' })
+      setMsg({ ok: false, text: t('Yeni parolalar aynı değil.') })
       return
     }
     setBusy(true)
@@ -23,11 +25,11 @@ export default function Settings({ me }: { me: Me }) {
     try {
       await api('POST', '/auth/password', { current_password: form.current, new_password: form.next })
       setForm({ current: '', next: '', repeat: '' })
-      setMsg({ ok: true, text: 'Parolanız değiştirildi. Diğer cihazlardaki oturumlar kapatıldı.' })
+      setMsg({ ok: true, text: t('Parolanız değiştirildi. Diğer cihazlardaki oturumlar kapatıldı.') })
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'invalid_current_password') setMsg({ ok: false, text: 'Mevcut parola hatalı.' })
-      else if (err instanceof ApiError && err.field === 'new_password') setMsg({ ok: false, text: 'Yeni parola 10 ile 256 karakter arasında olmalı.' })
-      else if (err instanceof ApiError && err.status === 429) setMsg({ ok: false, text: 'Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.' })
+      if (err instanceof ApiError && err.code === 'invalid_current_password') setMsg({ ok: false, text: t('Mevcut parola hatalı.') })
+      else if (err instanceof ApiError && err.field === 'new_password') setMsg({ ok: false, text: t('Yeni parola 10 ile 256 karakter arasında olmalı.') })
+      else if (err instanceof ApiError && err.status === 429) setMsg({ ok: false, text: t('Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.') })
       else setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
     } finally {
       setBusy(false)
@@ -37,17 +39,17 @@ export default function Settings({ me }: { me: Me }) {
   return (
     <section className="page">
       <form className="card settings-card" onSubmit={submit}>
-        <h2>Parola değiştir</h2>
+        <h2>{t('Parola değiştir')}</h2>
         <label>
-          Mevcut parola
+          {t('Mevcut parola')}
           <input type="password" value={form.current} onChange={set('current')} required autoComplete="current-password" />
         </label>
         <label>
-          Yeni parola
+          {t('Yeni parola')}
           <input type="password" value={form.next} onChange={set('next')} required minLength={10} autoComplete="new-password" />
         </label>
         <label>
-          Yeni parola (tekrar)
+          {t('Yeni parola (tekrar)')}
           <input type="password" value={form.repeat} onChange={set('repeat')} required minLength={10} autoComplete="new-password" />
         </label>
         {msg && (
@@ -56,9 +58,10 @@ export default function Settings({ me }: { me: Me }) {
           </p>
         )}
         <button className="primary" disabled={busy}>
-          Kaydet
+          {t('Kaydet')}
         </button>
       </form>
+      <Language signedIn />
       <NotificationPrefs />
       <FXRates me={me} />
       <ApiTokens me={me} />

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { api, type Board, type ItemType, type ProjectMember, type Sprint, type WorkItem } from './api'
+import { t, locale, colName } from './i18n'
 
 const ROW = 34 // px, fixed so the list can be virtualised
 const OVERSCAN = 12
@@ -43,7 +44,7 @@ export default function ItemList({
 
   useEffect(() => {
     api<Board>('GET', `/projects/${projectKey}/board`)
-      .then((b) => setStatuses(b.columns.map((c) => ({ status: c.status, name: c.name }))))
+      .then((b) => setStatuses(b.columns.map((c) => ({ status: c.status, name: colName(c.name) }))))
       .catch(() => setStatuses([]))
     api<{ items: ProjectMember[] }>('GET', `/projects/${projectKey}/members`)
       .then((r) => setMembers(r.items.filter((m) => m.status !== 'disabled')))
@@ -63,9 +64,9 @@ export default function ItemList({
 
   const statusName = useMemo(() => new Map(statuses.map((s) => [s.status, s.name])), [statuses])
   const rows = useMemo(() => {
-    const q = filter.trim().toLocaleLowerCase('tr')
+    const q = filter.trim().toLocaleLowerCase(locale)
     if (!q) return items
-    return items.filter((w) => `${w.key} ${w.title} ${w.assignee ?? ''} ${statusName.get(w.status) ?? w.status}`.toLocaleLowerCase('tr').includes(q))
+    return items.filter((w) => `${w.key} ${w.title} ${w.assignee ?? ''} ${statusName.get(w.status) ?? w.status}`.toLocaleLowerCase(locale).includes(q))
   }, [items, filter, statusName])
   // Drop selections that are no longer visible (deleted or filtered out).
   const visibleSel = useMemo(() => new Set(rows.filter((w) => selected.has(w.id)).map((w) => w.id)), [rows, selected])
@@ -151,49 +152,49 @@ export default function ItemList({
       setConfirmDelete(false)
     }
   }
-  const patch = (p: Record<string, unknown>) => void bulk({ patch: p }, (r) => `${r.updated} öğe güncellendi.`)
+  const patch = (p: Record<string, unknown>) => void bulk({ patch: p }, (r) => t('{updated} öğe güncellendi.', { updated: r.updated }))
 
   const allChecked = rows.length > 0 && visibleSel.size === rows.length
 
   return (
     <div className="il">
       <div className="il-tools">
-        <input type="search" size={28} aria-label="Listede ara" placeholder="Ara: anahtar, başlık, sorumlu, durum" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input type="search" size={28} aria-label={t('Listede ara')} placeholder={t('Ara: anahtar, başlık, sorumlu, durum')} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <span className="muted small">
-          {rows.length} öğe{visibleSel.size > 0 ? ` · ${visibleSel.size} seçili` : ''} · ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü
+          {rows.length}{' '}{t('öğe')}{visibleSel.size > 0 ? t(' · {size} seçili', { size: visibleSel.size }) : ''}{' '}{t('· ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü')}
         </span>
       </div>
       {canWrite && visibleSel.size > 0 && (
-        <div className="il-bulk" role="toolbar" aria-label="Toplu düzenleme">
-          <strong>{visibleSel.size} seçili</strong>
-          <select aria-label="Toplu durum" value="" disabled={busy} onChange={(e) => e.target.value && patch({ status: e.target.value })}>
-            <option value="">Durum…</option>
+        <div className="il-bulk" role="toolbar" aria-label={t('Toplu düzenleme')}>
+          <strong>{visibleSel.size}{' '}{t('seçili')}</strong>
+          <select aria-label={t('Toplu durum')} value="" disabled={busy} onChange={(e) => e.target.value && patch({ status: e.target.value })}>
+            <option value="">{t('Durum…')}</option>
             {statuses.map((s) => (
               <option key={s.status} value={s.status}>
                 {s.name}
               </option>
             ))}
           </select>
-          <select aria-label="Toplu sorumlu" value="" disabled={busy} onChange={(e) => e.target.value && patch({ assignee_id: e.target.value === '-' ? null : e.target.value })}>
-            <option value="">Sorumlu…</option>
-            <option value="-">Atanmadı</option>
+          <select aria-label={t('Toplu sorumlu')} value="" disabled={busy} onChange={(e) => e.target.value && patch({ assignee_id: e.target.value === '-' ? null : e.target.value })}>
+            <option value="">{t('Sorumlu…')}</option>
+            <option value="-">{t('Atanmadı')}</option>
             {members.map((m) => (
               <option key={m.user_id} value={m.user_id}>
                 {m.display_name}
               </option>
             ))}
           </select>
-          <select aria-label="Toplu öncelik" value="" disabled={busy} onChange={(e) => e.target.value && patch({ priority: Number(e.target.value) })}>
-            <option value="">Öncelik…</option>
+          <select aria-label={t('Toplu öncelik')} value="" disabled={busy} onChange={(e) => e.target.value && patch({ priority: Number(e.target.value) })}>
+            <option value="">{t('Öncelik…')}</option>
             {[1, 2, 3, 4, 5].map((p) => (
               <option key={p} value={p}>
                 {p}
               </option>
             ))}
           </select>
-          <select aria-label="Toplu sprint" value="" disabled={busy} onChange={(e) => e.target.value && patch({ sprint_id: e.target.value === '-' ? null : e.target.value })}>
-            <option value="">Sprint…</option>
-            <option value="-">Backlog (sprint yok)</option>
+          <select aria-label={t('Toplu sprint')} value="" disabled={busy} onChange={(e) => e.target.value && patch({ sprint_id: e.target.value === '-' ? null : e.target.value })}>
+            <option value="">{t('Sprint…')}</option>
+            <option value="-">{t('Backlog (sprint yok)')}</option>
             {sprints.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -201,20 +202,20 @@ export default function ItemList({
             ))}
           </select>
           <label className="il-date">
-            Son tarih
-            <input type="date" aria-label="Toplu son tarih" disabled={busy} onChange={(e) => e.target.value && patch({ deadline: e.target.value })} />
+            {t('Son tarih')}
+            <input type="date" aria-label={t('Toplu son tarih')} disabled={busy} onChange={(e) => e.target.value && patch({ deadline: e.target.value })} />
           </label>
           {confirmDelete ? (
-            <button className="danger" disabled={busy} onClick={() => void bulk({ delete: true }, (r) => `${r.deleted} öğe (alt öğeleriyle) silindi.`)}>
-              Evet, {visibleSel.size} öğeyi sil
+            <button className="danger" disabled={busy} onClick={() => void bulk({ delete: true }, (r) => t('{deleted} öğe (alt öğeleriyle) silindi.', { deleted: r.deleted }))}>
+              {t('Evet, {size} öğeyi sil', { size: visibleSel.size })}
             </button>
           ) : (
             <button disabled={busy} onClick={() => setConfirmDelete(true)}>
-              Sil
+              {t('Sil')}
             </button>
           )}
           <button className="link" onClick={() => setSelected(new Set())}>
-            Seçimi temizle
+            {t('Seçimi temizle')}
           </button>
         </div>
       )}
@@ -225,21 +226,21 @@ export default function ItemList({
       )}
       <div className="il-head" style={{ gridTemplateColumns: COLS }} role="row">
         <span>
-          <input type="checkbox" aria-label="Tümünü seç" checked={allChecked} onChange={() => setSelected(allChecked ? new Set() : new Set(rows.map((w) => w.id)))} />
+          <input type="checkbox" aria-label={t('Tümünü seç')} checked={allChecked} onChange={() => setSelected(allChecked ? new Set() : new Set(rows.map((w) => w.id)))} />
         </span>
-        <span>WBS</span>
-        <span>Anahtar</span>
-        <span>Tip</span>
-        <span>Başlık</span>
-        <span>Durum</span>
-        <span>Sorumlu</span>
-        <span>Ön.</span>
-        <span>Başlangıç</span>
-        <span>Bitiş</span>
-        <span>Tahmin</span>
-        <span>SP</span>
+        <span>{t('WBS')}</span>
+        <span>{t('Anahtar')}</span>
+        <span>{t('Tip')}</span>
+        <span>{t('Başlık')}</span>
+        <span>{t('Durum')}</span>
+        <span>{t('Sorumlu')}</span>
+        <span>{t('Ön.')}</span>
+        <span>{t('Başlangıç')}</span>
+        <span>{t('Bitiş')}</span>
+        <span>{t('Tahmin')}</span>
+        <span>{t('SP')}</span>
       </div>
-      <div className="il-body" ref={box} tabIndex={0} role="grid" aria-label="İş öğeleri" aria-multiselectable="true" onKeyDown={onKey} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+      <div className="il-body" ref={box} tabIndex={0} role="grid" aria-label={t('İş öğeleri')} aria-multiselectable="true" onKeyDown={onKey} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
           {rows.slice(first, last).map((w, k) => {
             const i = first + k
@@ -257,7 +258,7 @@ export default function ItemList({
                 onDoubleClick={() => onOpen(w.id)}
               >
                 <span onClick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" aria-label={`${w.key} seç`} checked={sel} onChange={() => toggle(i)} />
+                  <input type="checkbox" aria-label={t('{key} seç', { key: w.key })} checked={sel} onChange={() => toggle(i)} />
                 </span>
                 <span className="muted">{w.wbs}</span>
                 <span>{w.key}</span>

@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build && node -e \"require('fs').writeFileSync('dist/.gitkeep','')\"",
     "lint": "oxlint",
     "preview": "vite preview",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "i18n": "node scripts/i18n-check.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

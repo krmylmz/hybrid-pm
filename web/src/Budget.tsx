@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, money, type BudgetFigures, type BudgetLevel, type BudgetLine, type ProjectBudget, type WorkItem } from './api'
+import { t, locale, pct as fmtPct } from './i18n'
 
-const LEVEL: Record<BudgetLevel, string> = { none: 'bütçe yok', green: 'yolunda', amber: 'uyarı', red: 'aşım' }
-const CATEGORY = { labor: 'İşçilik', expense: 'İşçilik dışı' }
-const pct = (v: number | null) => (v === null ? '—' : `%${v.toLocaleString('tr-TR')}`)
+const LEVEL: Record<BudgetLevel, string> = { none: t('bütçe yok'), green: 'yolunda', amber: t('uyarı'), red: t('aşım') }
+const CATEGORY = { labor: t('İşçilik'), expense: t('İşçilik dışı') }
+const pct = (v: number | null) => (v === null ? '—' : fmtPct(v.toLocaleString(locale)))
 
 type LineForm = { work_item: string; category: 'labor' | 'expense'; label: string; amount: string; hours: string; currency: string; note: string }
 const emptyForm: LineForm = { work_item: '', category: 'labor', label: '', amount: '', hours: '', currency: '', note: '' }
@@ -76,74 +77,74 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
     })
   }
 
-  if (!b) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Yükleniyor…</p>
+  if (!b) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">{t('Yükleniyor…')}</p>
   const cur = b.currency
-  const t = b.total
+  const tot = b.total
 
   return (
     <>
       <div className="ev-tiles">
-        <Tile k="Toplam bütçe" v={money(t.budget, cur)} s={`işçilik ${money(t.labor_budget, cur)} · dışı ${money(t.expense_budget, cur)}`} />
-        <Tile k="Planlanan işçilik" v={money(t.planned_cost, cur)} s={`${pct(t.planned_pct)} · ${t.planned_hours} sa`} />
-        <Tile k="Gerçekleşen (onaylı)" v={money(t.actual_cost + t.actual_expense, cur)} s={`${pct(t.actual_pct)} · ${t.actual_hours} sa`} />
-        <Tile k="Kalan" v={money(t.remaining, cur)} s={`plan sapması ${money(t.plan_variance, cur)}`} />
+        <Tile k={t('Toplam bütçe')} v={money(tot.budget, cur)} s={t('işçilik {labor_budget} · dışı {expense_budget}', { labor_budget: money(tot.labor_budget, cur), expense_budget: money(tot.expense_budget, cur) })} />
+        <Tile k={t('Planlanan işçilik')} v={money(tot.planned_cost, cur)} s={t('{planned_pct} · {planned_hours} sa', { planned_pct: pct(tot.planned_pct), planned_hours: tot.planned_hours })} />
+        <Tile k={t('Gerçekleşen (onaylı)')} v={money(tot.actual_cost + tot.actual_expense, cur)} s={t('{actual_pct} · {actual_hours} sa', { actual_pct: pct(tot.actual_pct), actual_hours: tot.actual_hours })} />
+        <Tile k={t('Kalan')} v={money(tot.remaining, cur)} s={t('plan sapması {plan_variance}', { plan_variance: money(tot.plan_variance, cur) })} />
         <div className="ev-tile">
-          <div className="k">Durum</div>
+          <div className="k">{t('Durum')}</div>
           <div className="v">
-            <span className={`lvl ${t.level}`}>{LEVEL[t.level]}</span>
+            <span className={`lvl ${tot.level}`}>{LEVEL[tot.level]}</span>
           </div>
           <div className="s">
-            uyarı %{b.warn_pct} · aşım %{b.alert_pct}
+            {t('uyarı {warn} · aşım {alert}', { warn: pct(b.warn_pct), alert: pct(b.alert_pct) })}
           </div>
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {[...(b.warnings ?? []), ...(t.warnings ?? [])].map((w) => (
+      {[...(b.warnings ?? []), ...(tot.warnings ?? [])].map((w) => (
         <p key={w} className="muted">
           ⚠ {w}
         </p>
       ))}
 
-      <h3>Bütçe / plan / gerçekleşen</h3>
+      <h3>{t('Bütçe / plan / gerçekleşen')}</h3>
       <table className="grid">
         <thead>
           <tr>
-            <th>WBS</th>
-            <th>İş</th>
-            <th>Bütçe</th>
-            <th>Planlanan</th>
-            <th>Gerçekleşen</th>
-            <th>Kalan</th>
-            <th>Tüketim</th>
-            <th>Durum</th>
+            <th>{t('WBS')}</th>
+            <th>{t('İş')}</th>
+            <th>{t('Bütçe')}</th>
+            <th>{t('Planlanan')}</th>
+            <th>{t('Gerçekleşen')}</th>
+            <th>{t('Kalan')}</th>
+            <th>{t('Tüketim')}</th>
+            <th>{t('Durum')}</th>
           </tr>
         </thead>
         <tbody>
-          <Row wbs="" title="Proje toplamı" f={t} cur={cur} bold />
+          <Row wbs="" title={t('Proje toplamı')} f={tot} cur={cur} bold />
           {b.items.map((r) => (
             <Row key={r.id} wbs={r.wbs} title={`${r.key} ${r.title}`} f={r} cur={cur} />
           ))}
         </tbody>
       </table>
-      {b.items.length === 0 && <p className="muted">Faz bazında bütçe yok. Bir kalemi bir faza bağlarsanız burada ayrıca karşılaştırılır.</p>}
+      {b.items.length === 0 && <p className="muted">{t('Faz bazında bütçe yok. Bir kalemi bir faza bağlarsanız burada ayrıca karşılaştırılır.')}</p>}
 
-      <h3>Bütçe kalemleri</h3>
+      <h3>{t('Bütçe kalemleri')}</h3>
       <table className="grid">
         <thead>
           <tr>
-            <th>Kapsam</th>
-            <th>Tür</th>
-            <th>Kalem</th>
-            <th>Tutar</th>
-            <th>Saat</th>
-            <th>Not</th>
+            <th>{t('Kapsam')}</th>
+            <th>{t('Tür')}</th>
+            <th>{t('Kalem')}</th>
+            <th>{t('Tutar')}</th>
+            <th>{t('Saat')}</th>
+            <th>{t('Not')}</th>
             <th />
           </tr>
         </thead>
         <tbody>
           {b.lines.map((l) => (
             <tr key={l.id}>
-              <td>{l.work_item_id === null ? 'Proje' : l.work_item_key ? `${l.work_item_key} ${l.work_item_title}` : 'silinmiş iş'}</td>
+              <td>{l.work_item_id === null ? t('Proje') : l.work_item_key ? `${l.work_item_key} ${l.work_item_title}` : t('silinmiş iş')}</td>
               <td>{CATEGORY[l.category]}</td>
               <td>{l.label}</td>
               <td>{money(l.amount, l.currency)}</td>
@@ -153,10 +154,10 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
                 {canManage && (
                   <>
                     <button className="link" onClick={() => edit(l)}>
-                      Düzenle
+                      {t('Düzenle')}
                     </button>{' '}
                     <button className="link" onClick={() => void run(() => api('DELETE', `/budget-lines/${l.id}`))}>
-                      Sil
+                      {t('Sil')}
                     </button>
                   </>
                 )}
@@ -165,30 +166,30 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
           ))}
         </tbody>
       </table>
-      {b.lines.length === 0 && <p className="muted">Henüz bütçe kalemi yok.</p>}
+      {b.lines.length === 0 && <p className="muted">{t('Henüz bütçe kalemi yok.')}</p>}
 
       {canManage && (
         <div className="panel">
-          <h3>{editing ? 'Kalemi düzenle' : 'Kalem ekle'}</h3>
+          <h3>{editing ? t('Kalemi düzenle') : t('Kalem ekle')}</h3>
           <form className="inline-form" onSubmit={(e) => void save(e)}>
-            <select aria-label="Kapsam" value={form.work_item} onChange={(e) => setForm({ ...form, work_item: e.target.value })}>
-              <option value="">Proje geneli</option>
+            <select aria-label={t('Kapsam')} value={form.work_item} onChange={(e) => setForm({ ...form, work_item: e.target.value })}>
+              <option value="">{t('Proje geneli')}</option>
               {items.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.wbs} {w.title}
                 </option>
               ))}
             </select>
-            <select aria-label="Tür" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as LineForm['category'] })}>
-              <option value="labor">İşçilik</option>
-              <option value="expense">İşçilik dışı</option>
+            <select aria-label={t('Tür')} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as LineForm['category'] })}>
+              <option value="labor">{t('İşçilik')}</option>
+              <option value="expense">{t('İşçilik dışı')}</option>
             </select>
-            <input aria-label="Kalem adı" placeholder="Kalem (ör. Geliştirme, Lisans)" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required />
-            <input aria-label="Tutar" type="number" min="0" step="0.01" placeholder="Tutar" size={10} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
-            {form.category === 'labor' && <input aria-label="Saat" type="number" min="0" step="0.5" placeholder="Saat" size={6} value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} />}
-            <input aria-label="Para birimi" placeholder={cur} size={4} maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
-            <input aria-label="Not" placeholder="Not" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-            <button className="primary">{editing ? 'Kaydet' : 'Ekle'}</button>
+            <input aria-label={t('Kalem adı')} placeholder={t('Kalem (ör. Geliştirme, Lisans)')} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required />
+            <input aria-label={t('Tutar')} type="number" min="0" step="0.01" placeholder={t('Tutar')} size={10} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+            {form.category === 'labor' && <input aria-label={t('Saat')} type="number" min="0" step="0.5" placeholder={t('Saat')} size={6} value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} />}
+            <input aria-label={t('Para birimi')} placeholder={cur} size={4} maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
+            <input aria-label={t('Not')} placeholder={t('Not')} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            <button className="primary">{editing ? t('Kaydet') : t('Ekle')}</button>
             {editing && (
               <button
                 type="button"
@@ -197,7 +198,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
                   setForm(emptyForm)
                 }}
               >
-                Vazgeç
+                {t('Vazgeç')}
               </button>
             )}
           </form>
@@ -210,17 +211,17 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
             }}
           >
             <label className="muted">
-              Uyarı eşiği % <input type="number" min="1" max="1000" size={5} value={limits.warn} onChange={(e) => setLimits({ ...limits, warn: e.target.value })} />
+              {t('Uyarı eşiği %')}{' '}<input type="number" min="1" max="1000" size={5} value={limits.warn} onChange={(e) => setLimits({ ...limits, warn: e.target.value })} />
             </label>
             <label className="muted">
-              Aşım eşiği % <input type="number" min="1" max="1000" size={5} value={limits.alert} onChange={(e) => setLimits({ ...limits, alert: e.target.value })} />
+              {t('Aşım eşiği %')}{' '}<input type="number" min="1" max="1000" size={5} value={limits.alert} onChange={(e) => setLimits({ ...limits, alert: e.target.value })} />
             </label>
-            <button>Eşikleri kaydet</button>
+            <button>{t('Eşikleri kaydet')}</button>
           </form>
         </div>
       )}
       <p className="muted">
-        Planlanan: atamalar × oran (Maliyet sekmesi). Gerçekleşen: onaylı zaman girişleri, girişteki maliyetle. İşçilik dışı gerçekleşen gider girişi (FR-605) henüz yok. Tutarlar {cur}; başka para birimindeki kalemler {b.as_of} kuruyla çevrilir.
+        {t('Planlanan: atamalar × oran (Maliyet sekmesi). Gerçekleşen: onaylı zaman girişleri, girişteki maliyetle. İşçilik dışı gerçekleşen gider girişi (FR-605) henüz yok. Tutarlar {cur}; başka para birimindeki kalemler {as_of} kuruyla çevrilir.', { cur, as_of: b.as_of })}
       </p>
     </>
   )
@@ -245,24 +246,24 @@ function Row({ wbs, title, f, cur, bold }: { wbs: string; title: string; f: Budg
       <td>{title}</td>
       <td>
         {money(f.budget, cur)}
-        {f.labor_budget_hours > 0 && <span className="muted"> · {f.labor_budget_hours} sa</span>}
+        {f.labor_budget_hours > 0 && <span className="muted">{' '}{t('· {labor_budget_hours} sa', { labor_budget_hours: f.labor_budget_hours })}</span>}
       </td>
       <td>
         {money(f.planned_cost, cur)}
-        <span className="muted"> · {f.planned_hours} sa</span>
+        <span className="muted">{' '}{t('· {planned_hours} sa', { planned_hours: f.planned_hours })}</span>
       </td>
       <td>
         {money(f.actual_cost + f.actual_expense, cur)}
-        <span className="muted"> · {f.actual_hours} sa</span>
+        <span className="muted">{' '}{t('· {actual_hours} sa', { actual_hours: f.actual_hours })}</span>
       </td>
       <td>{money(f.remaining, cur)}</td>
       <td>
-        <div className={`bbar${f.planned_cost > base ? ' over' : ''}`} aria-label={`plan ${pct(f.planned_pct)}, gerçekleşen ${pct(f.actual_pct)}`}>
+        <div className={`bbar${f.planned_cost > base ? ' over' : ''}`} aria-label={t('plan {planned_pct}, gerçekleşen {actual_pct}', { planned_pct: pct(f.planned_pct), actual_pct: pct(f.actual_pct) })}>
           <i className="plan" style={{ width: w(f.planned_cost) }} />
           <i className="act" style={{ width: w(f.actual_cost) }} />
         </div>
         <span className="muted">
-          plan {pct(f.planned_pct)} · gerç. {pct(f.actual_pct)}
+          {t('plan {planned_pct} · gerç. {actual_pct}', { planned_pct: pct(f.planned_pct), actual_pct: pct(f.actual_pct) })}
         </span>
       </td>
       <td>
