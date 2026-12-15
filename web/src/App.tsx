@@ -7,6 +7,7 @@ import Portfolio from './Portfolio'
 import Resources from './Resources'
 import ResetPassword from './ResetPassword'
 import Settings from './Settings'
+import Timesheet from './Timesheet'
 
 type Version = { version: string; commit: string }
 
@@ -127,7 +128,9 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           <h1>{current.label}</h1>
           <kbd title="Komut paleti (yakında)">Ctrl K</kbd>
         </header>
-        {active === 'projects' && me.user.id ? (
+        {active === 'my-work' && me.user.id ? (
+          <Timesheet me={me} />
+        ) : active === 'projects' && me.user.id ? (
           <Projects me={me} />
         ) : active === 'portfolio' && me.user.id ? (
           <Portfolio me={me} />

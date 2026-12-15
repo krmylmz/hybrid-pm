@@ -295,3 +295,31 @@ export type FXRate = { base: string; quote: string; rate_date: string; rate: num
 
 // Portfolios and programs (FR-201): a program sits under a portfolio or program.
 export type Portfolio = { id: string; parent_id: string | null; kind: 'portfolio' | 'program'; name: string; owner_id: string | null; owner: string | null; projects: number }
+
+// Timesheet (FR-503, FR-505..507, ADR 0017).
+export type TimeStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
+export type TimeEntry = {
+  id: string
+  work_item_id: string
+  work_item_key: string
+  work_item_title: string
+  project_key: string
+  resource_id: string
+  resource: string
+  date: string
+  hours: number
+  note: string | null
+  activity_type: string
+  billable: boolean
+  status: TimeStatus
+  cost_rate: number | null
+  cost_amount: number | null
+  currency: string | null
+  submitted_at: string | null
+  approved_at: string | null
+  approved_by: string | null
+  rejected_note: string | null
+}
+export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[] }
+export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number }
+export const TIME_STATUS_LABELS: Record<TimeStatus, string> = { draft: 'Taslak', submitted: 'Onayda', approved: 'Onaylandı', rejected: 'Reddedildi' }

@@ -73,6 +73,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   PV spreads each item's `direct_cost` over its baselined working days, EV =
   direct_cost x `percent_complete` (else 100 % if status `done`), AC = approved
   `time_entry.cost_amount` (snapshot) via FX. EV has no history (one point).
+- `internal/project/timesheet.go` — timesheet (ADR 0017): own entries on the caller's
+  resource (auto-created), cost snapshot on entry, <= 24 h/day, weekly submit, approval by
+  project pm (admin/pmo all; only admin self-approves). Approved rows locked by trigger.
+  Web `Timesheet.tsx` = "İşlerim".
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.
@@ -104,7 +108,6 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
 - FX rates: `internal/project/fx.go`, `GET/PUT /fx-rates`, Settings screen (admin/pmo write).
-- No API/UI for time entries yet (inserted in the DB / tests); planned next.
 - Portfolios/programs: `internal/project/portfolio.go` (ADR 0016), admin/pmo define; Portföy screen.
 - Deferred by RAYS until after phase 1 and 2 testing: percent-complete history (EV curve).
-- Next: time entry (timesheet) screen with approval, virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.
+- Next: virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.
