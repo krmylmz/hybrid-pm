@@ -21,13 +21,24 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Layout
 - `cmd/server` — entry point, graceful shutdown.
 - `internal/config` — env config (`APP_ENV`, `HTTP_ADDR`, `DATABASE_URL`,
-  `MIGRATION_DATABASE_URL` (defaults to `DATABASE_URL`), `MIGRATE_ON_START`).
+  `MIGRATION_DATABASE_URL` (defaults to `DATABASE_URL`), `MIGRATE_ON_START`,
+  `SECURE_COOKIES` (default on in prod), `ALLOW_SIGNUP` (default off in prod)).
 - `internal/db` — pgx pool, `Migrate`, `Ready`, and `InTenant(ctx, pool, tenantID, fn)`:
   the ONLY way to touch tenant data (sets transaction-local `app.tenant_id`).
   Integration tests need `TEST_DATABASE_URL` (superuser URL; each test makes its own DB).
 - `/healthz` = process up; `/readyz` = database answers (503 otherwise).
 - `internal/httpapi` — router, middleware, JSON helpers. API under `/api/v1`.
-  Unknown `/api/*` returns JSON 404, never the SPA shell.
+  Unknown `/api/*` returns JSON 404, never the SPA shell. `api.go`: auth
+  middleware (cookie `hpm_session` or Bearer → `auth.Principal` in context),
+  role check (viewer/guest read-only), JSON-only writes (CSRF), error mapping.
+- `internal/auth` — Argon2id hashing, sessions (ADR 0007). Token =
+  `<tenant_id>.<secret>`; only sha256(secret) is stored.
+- `internal/project` — projects + work items. Handlers pass `project.Actor`
+  (tenant + user); every query runs in `db.InTenant`. FKs ignore RLS, so
+  references (parent, portfolio, owner, sprint) are checked in code.
+  Writes append to `audit_log`. PATCH = merge patch via `Opt[T]`.
+- `internal/apperr` — error kinds → HTTP status (422/404/409/403).
+- `internal/dbtest` — `FreshDB` + `AppRole` (non-owner role) for integration tests.
 - `internal/schedule` — CPM scheduling engine (pure, no I/O). Calendar in working
   days; FS/SS/FF/SF with lag; milestone = duration 0, dated at end of its day;
   FS into a milestone has no +1 day gap. Cycle detection via topo sort.
@@ -56,4 +67,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: auth (sessions + Argon2id), tenant middleware, projects + work items CRUD (FR-2xx, FR-3xx).
+- Next: login rate limiting, password reset, user invite/admin (FR-105),
+  project-level roles (FR-106), dependencies + scheduling API (FR-307, FR-4xx).

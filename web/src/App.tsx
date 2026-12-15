@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { api, ApiError, type Me } from './api'
+import Login from './Login'
+import Projects from './Projects'
 
 type Version = { version: string; commit: string }
 
@@ -15,7 +18,26 @@ const NAV = [
 type NavId = (typeof NAV)[number]['id']
 
 export default function App() {
-  const [active, setActive] = useState<NavId>('my-work')
+  // undefined = still checking the session; null = signed out.
+  const [me, setMe] = useState<Me | null | undefined>(undefined)
+
+  useEffect(() => {
+    api<Me>('GET', '/auth/me')
+      .then(setMe)
+      .catch((e: unknown) => {
+        // 503 = server without a database (dev): show the shell without sign-in.
+        if (e instanceof ApiError && e.status === 503) setMe({ user: { id: '', email: '', display_name: '', role: '' }, tenant: { id: '', slug: '', name: '', base_currency: '', reporting_currency: '' } })
+        else setMe(null)
+      })
+  }, [])
+
+  if (me === undefined) return null
+  if (me === null) return <Login onSignedIn={setMe} />
+  return <Shell me={me} onSignedOut={() => setMe(null)} />
+}
+
+function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
+  const [active, setActive] = useState<NavId>('projects')
   const [version, setVersion] = useState<Version | null>(null)
   const [apiDown, setApiDown] = useState(false)
 
@@ -48,6 +70,16 @@ export default function App() {
             </button>
           ))}
         </nav>
+        {me.user.id && (
+          <div className="user">
+            <span>
+              {me.user.display_name} · {me.tenant.name}
+            </span>
+            <button className="link" onClick={() => api('POST', '/auth/logout', {}).finally(onSignedOut)}>
+              Çıkış yap
+            </button>
+          </div>
+        )}
         <div className="build">
           {version ? `v${version.version} · ${version.commit.slice(0, 7)}` : apiDown ? 'API erişilemiyor' : '…'}
         </div>
@@ -57,9 +89,13 @@ export default function App() {
           <h1>{current.label}</h1>
           <kbd title="Komut paleti (yakında)">Ctrl K</kbd>
         </header>
-        <section className="placeholder">
-          <p>Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.</p>
-        </section>
+        {active === 'projects' && me.user.id ? (
+          <Projects />
+        ) : (
+          <section className="placeholder">
+            <p>Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.</p>
+          </section>
+        )}
       </main>
     </div>
   )

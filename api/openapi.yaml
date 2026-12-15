@@ -1,17 +1,27 @@
 openapi: 3.1.0
 info:
   title: Hybrid PM API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     REST API of Hybrid PM. Spec-first: endpoints are added here before they are
-    implemented. Implemented today: /healthz, /readyz (outside /api/v1) and
-    /api/v1/version. The other
-    paths are the first planned resources (FR-2xx projects, FR-3xx work items).
+    implemented. Outside /api/v1: /healthz and /readyz.
+
+    Authentication: POST /auth/login (or /auth/signup) sets the HttpOnly
+    session cookie `hpm_session`; the same token is accepted as
+    `Authorization: Bearer <token>`. Every other endpoint answers 401 without
+    it, and only ever sees the caller's tenant (RLS, ADR 0002).
+    Writes (POST/PUT/PATCH) must send `Content-Type: application/json`
+    (CSRF defence, 415 otherwise). Unknown JSON fields are rejected (400).
+    PATCH bodies are JSON merge patches: absent = unchanged, null = clear.
 servers:
   - url: /api/v1
+security:
+  - session: []
+  - bearer: []
 paths:
   /version:
     get:
+      security: []
       operationId: getVersion
       summary: Build version of the running server
       responses:
@@ -20,10 +30,72 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Version" }
+  /auth/signup:
+    post:
+      operationId: signup
+      summary: Create an organization (tenant) and its first admin; signs in (FR-101, FR-104)
+      description: Disabled unless ALLOW_SIGNUP=true (default on in dev, off in prod).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRequest" }
+      responses:
+        "201":
+          description: Created and signed in (sets hpm_session)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /auth/login:
+    post:
+      operationId: login
+      summary: Sign in with organization, e-mail and password (FR-101)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenant, email, password]
+              properties:
+                tenant: { type: string, description: Organization slug, examples: [acme] }
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Signed in (sets hpm_session)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Error" }
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: End the current session
+      responses:
+        "204": { description: Signed out (clears hpm_session) }
+  /auth/me:
+    get:
+      operationId: me
+      summary: Current user and organization
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Error" }
   /projects:
     get:
       operationId: listProjects
-      summary: "[planned] List projects (FR-201, FR-204)"
+      summary: List projects (FR-201)
+      parameters:
+        - { name: archived, in: query, schema: { type: boolean }, description: Include archived projects }
       responses:
         "200":
           description: OK
@@ -35,7 +107,7 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Project" } }
     post:
       operationId: createProject
-      summary: "[planned] Create a project (FR-202)"
+      summary: Create a project (FR-202)
       requestBody:
         required: true
         content:
@@ -47,13 +119,67 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Project" }
+        "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /projects/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: Case-insensitive }
+    get:
+      operationId: getProject
+      summary: One project
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateProject
+      summary: Change a project (FR-202, FR-204 manual health). Key and currencies are fixed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectPatch" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{key}/archive:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: archiveProject
+      summary: Archive a project; it becomes read-only (FR-206)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+  /projects/{key}/restore:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: restoreProject
+      summary: Restore an archived project (FR-206)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
   /projects/{key}/work-items:
     parameters:
       - { name: key, in: path, required: true, schema: { type: string } }
     get:
       operationId: listWorkItems
-      summary: "[planned] Work item tree of a project (FR-301, FR-302)"
+      summary: Work item tree of a project, depth first with WBS codes (FR-301..303)
       responses:
         "200":
           description: OK
@@ -63,7 +189,61 @@ paths:
                 type: object
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/WorkItem" } }
+    post:
+      operationId: createWorkItem
+      summary: Add a work item, optionally under a parent (FR-301, FR-304, FR-305)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkItemCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkItem" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /work-items/{ref}:
+    parameters:
+      - { name: ref, in: path, required: true, schema: { type: string }, description: "UUID or key, e.g. HPM-42" }
+    get:
+      operationId: getWorkItem
+      summary: One work item
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkItem" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateWorkItem
+      summary: Change, reorder (sort_order) or move (parent_id, with its subtree) a work item (FR-302)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkItemPatch" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkItem" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteWorkItem
+      summary: Soft-delete a work item and its subtree
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
 components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: hpm_session }
+    bearer: { type: http, scheme: bearer }
   responses:
     Error:
       description: Error
@@ -79,8 +259,9 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string, examples: [not_found] }
+            code: { type: string, examples: [not_found, invalid, unauthenticated, forbidden, key_taken, project_archived] }
             message: { type: string }
+            field: { type: string, description: Set on 422 validation errors }
     Version:
       type: object
       required: [version, commit]
@@ -90,18 +271,61 @@ components:
     Methodology:
       type: string
       enum: [waterfall, agile, hybrid]
+    SignupRequest:
+      type: object
+      required: [tenant_slug, tenant_name, email, password, display_name]
+      properties:
+        tenant_slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,62}$", examples: [acme] }
+        tenant_name: { type: string }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10, maxLength: 256 }
+        display_name: { type: string }
+    Me:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string }
+            display_name: { type: string }
+            role: { type: string, enum: [admin, pmo, pm, member, viewer, guest] }
+            locale: { type: string }
+            time_zone: { type: string }
+        tenant:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            slug: { type: string }
+            name: { type: string }
+            base_currency: { type: string }
+            reporting_currency: { type: string }
     ProjectCreate:
       type: object
-      required: [key, name, currency, reporting_currency]
+      required: [key, name]
       properties:
         key: { type: string, pattern: "^[A-Z][A-Z0-9]{1,9}$", examples: [HPM] }
         name: { type: string }
         methodology: { $ref: "#/components/schemas/Methodology" }
         start_date: { type: string, format: date }
         finish_date: { type: string, format: date }
-        currency: { type: string, minLength: 3, maxLength: 3, examples: [TRY] }
-        reporting_currency: { type: string, minLength: 3, maxLength: 3, examples: [USD] }
+        currency: { type: string, minLength: 3, maxLength: 3, examples: [TRY], description: Default = tenant base currency }
+        reporting_currency: { type: string, minLength: 3, maxLength: 3, examples: [USD], description: Default = tenant reporting currency }
         portfolio_id: { type: string, format: uuid }
+        owner_id: { type: string, format: uuid, description: Default = the creator }
+        customer_name: { type: string }
+    ProjectPatch:
+      type: object
+      properties:
+        name: { type: string }
+        methodology: { $ref: "#/components/schemas/Methodology" }
+        status: { type: string, enum: [planned, active, on_hold, closed] }
+        health: { type: [string, "null"], enum: [green, amber, red, null] }
+        start_date: { type: [string, "null"], format: date }
+        finish_date: { type: [string, "null"], format: date }
+        portfolio_id: { type: [string, "null"], format: uuid }
+        owner_id: { type: [string, "null"], format: uuid }
+        customer_name: { type: [string, "null"] }
     Project:
       allOf:
         - $ref: "#/components/schemas/ProjectCreate"
@@ -111,6 +335,8 @@ components:
             id: { type: string, format: uuid }
             status: { type: string, enum: [planned, active, on_hold, closed] }
             health: { type: [string, "null"], enum: [green, amber, red, null] }
+            created_at: { type: string, format: date-time }
+            archived_at: { type: [string, "null"], format: date-time }
     WorkItemType:
       type: string
       enum: [phase, epic, feature, story, task, subtask, bug, milestone]
@@ -120,11 +346,14 @@ components:
       properties:
         id: { type: string, format: uuid }
         key: { type: string, description: "<project key>-<seq>", examples: [HPM-42] }
+        project_key: { type: string }
         parent_id: { type: [string, "null"], format: uuid }
         wbs: { type: string, examples: ["1.2.3"] }
         type: { $ref: "#/components/schemas/WorkItemType" }
         title: { type: string }
-        status: { type: string }
+        description: { type: [string, "null"] }
+        status: { type: string, description: "Free lowercase identifier for now (custom workflows: FR-308)" }
+        priority: { type: integer, minimum: 1, maximum: 5 }
         start_date: { type: [string, "null"], format: date }
         finish_date: { type: [string, "null"], format: date }
         deadline: { type: [string, "null"], format: date }
@@ -132,3 +361,45 @@ components:
         remaining_hours: { type: [number, "null"] }
         story_points: { type: [number, "null"], description: "Independent of hours (ADR 0004)" }
         sprint_id: { type: [string, "null"], format: uuid }
+        duration_days: { type: [integer, "null"], minimum: 0 }
+        sort_order: { type: number, description: Order among siblings }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WorkItemCreate:
+      type: object
+      required: [type, title]
+      properties:
+        parent_id: { type: string, description: "UUID or key of the parent; milestones cannot be parents" }
+        type: { $ref: "#/components/schemas/WorkItemType" }
+        title: { type: string, maxLength: 500 }
+        description: { type: string }
+        status: { type: string, default: todo }
+        priority: { type: integer, minimum: 1, maximum: 5, default: 3 }
+        start_date: { type: string, format: date }
+        finish_date: { type: string, format: date }
+        deadline: { type: string, format: date }
+        duration_days: { type: integer, minimum: 0, description: "0 for milestones" }
+        estimate_hours: { type: number, minimum: 0 }
+        remaining_hours: { type: number, minimum: 0 }
+        story_points: { type: number, minimum: 0 }
+        sprint_id: { type: string, format: uuid }
+        sort_order: { type: number, description: "Default: after the last sibling" }
+    WorkItemPatch:
+      type: object
+      description: "Merge patch. parent_id moves the item with its subtree (null = to root)."
+      properties:
+        parent_id: { type: [string, "null"] }
+        type: { $ref: "#/components/schemas/WorkItemType" }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        status: { type: string }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+        start_date: { type: [string, "null"], format: date }
+        finish_date: { type: [string, "null"], format: date }
+        deadline: { type: [string, "null"], format: date }
+        duration_days: { type: [integer, "null"] }
+        estimate_hours: { type: [number, "null"] }
+        remaining_hours: { type: [number, "null"] }
+        story_points: { type: [number, "null"] }
+        sprint_id: { type: [string, "null"], format: uuid }
+        sort_order: { type: number }

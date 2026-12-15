@@ -11,6 +11,11 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/krmylmz/hybrid-pm/internal/auth"
+	"github.com/krmylmz/hybrid-pm/internal/project"
 )
 
 // BuildInfo is reported by GET /api/v1/version.
@@ -26,6 +31,15 @@ type Deps struct {
 	// Ready checks dependencies (the database) for GET /readyz.
 	// Nil means "no database configured" and /readyz reports 503.
 	Ready func(context.Context) error
+	// Pool is the application database pool. Nil = no database: the
+	// tenant API answers 503.
+	Pool *pgxpool.Pool
+	// SecureCookies sets the Secure flag on the session cookie (HTTPS only).
+	SecureCookies bool
+	// AllowSignup enables POST /api/v1/auth/signup (creates a new organization).
+	AllowSignup bool
+	// PasswordParams overrides the Argon2id cost (tests only); nil = auth.DefaultParams.
+	PasswordParams *auth.Params
 }
 
 // NewHandler returns the root handler with middleware applied.
@@ -54,6 +68,27 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, d.Build)
 	})
+	if d.Pool != nil {
+		authSvc := auth.NewService(d.Pool)
+		if d.PasswordParams != nil {
+			authSvc.Params = *d.PasswordParams
+		}
+		a := &api{
+			log:           d.Log,
+			auth:          authSvc,
+			projects:      &project.Service{Pool: d.Pool},
+			secureCookies: d.SecureCookies,
+			allowSignup:   d.AllowSignup,
+		}
+		a.routes(mux)
+	} else {
+		noDB := func(w http.ResponseWriter, r *http.Request) {
+			writeError(w, http.StatusServiceUnavailable, "no_database", "this server runs without a database")
+		}
+		for _, p := range []string{"/api/v1/auth/", "/api/v1/projects", "/api/v1/projects/", "/api/v1/work-items/"} {
+			mux.HandleFunc(p, noDB)
+		}
+	}
 	// Unknown API routes must return JSON 404, never the SPA shell.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
@@ -61,6 +96,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.Handle("/", spaHandler(d.Web))
 
 	var h http.Handler = mux
+	h = requireJSON(h)
 	h = logRequests(d.Log, h)
 	h = recoverPanics(d.Log, h)
 	h = requestID(h)
