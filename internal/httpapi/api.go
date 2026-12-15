@@ -222,6 +222,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	// Timesheet (FR-503, FR-505..507): own time per day, weekly submit,
 	// approval by the project manager (admin / pmo for every project).
 	h("GET /api/v1/timesheet", a.myTimesheet)
+	// My work (FR-502): the caller's items across projects, ?today=&done=true.
+	h("GET /api/v1/my-work", a.myWork)
 	h("POST /api/v1/timesheet/submit", a.submitTimesheet)
 	h("POST /api/v1/time-entries", a.createTimeEntry)
 	h("PATCH /api/v1/time-entries/{id}", a.updateTimeEntry)
@@ -1301,6 +1303,16 @@ func (a *api) deletePortfolio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) myWork(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	out, err := a.projects.MyWorkList(r.Context(), actor(r), q.Get("today"), q.Get("done") == "true")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *api) myTimesheet(w http.ResponseWriter, r *http.Request) {

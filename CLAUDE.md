@@ -76,7 +76,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/timesheet.go` — timesheet (ADR 0017): own entries on the caller's
   resource (auto-created), cost snapshot on entry, <= 24 h/day, weekly submit, approval by
   project pm (admin/pmo all; only admin self-approves). Approved rows locked by trigger.
-  Web `Timesheet.tsx` = "İşlerim".
+  Web `Timesheet.tsx` = "Zaman çizelgesi" tab of "İşlerim".
+- `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
+  items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
+  Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert

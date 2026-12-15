@@ -284,3 +284,14 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .wp-suggest { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
 .wp-history ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
 .bl-title.link, .bd-title.link { text-align: left; padding: 0; color: inherit; }
+
+/* İşlerim (FR-502) */
+.mw-summary { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; margin: 0.5rem 0 0.75rem; }
+.mw-count { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--surface-2, #f1f3f5); }
+.mw-overdue { color: #c92a2a; }
+.mw-today { color: #e8590c; }
+.mw-this_week { color: #1971c2; }
+.mw-group td { background: var(--surface-2, #f8f9fa); }
+.mw-entry { display: flex; gap: 0.3rem; align-items: center; }
+.mw-entry input { width: 4.5rem; }
+.mw-timer { display: inline-flex; gap: 0.5rem; align-items: center; }

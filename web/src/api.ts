@@ -474,3 +474,44 @@ export async function upload<T>(path: string, file: File): Promise<T> {
   if (!res.ok) throw new ApiError(res.status, data)
   return data as T
 }
+
+// My work (FR-502): the caller's items across projects.
+export type DueBucket = 'overdue' | 'today' | 'this_week' | 'later' | 'none'
+export type MyWorkItem = {
+  id: string
+  key: string
+  title: string
+  type: string
+  project_key: string
+  project_name: string
+  status: string
+  done: boolean
+  priority: number
+  start_date: string | null
+  finish_date: string | null
+  deadline: string | null
+  due: string | null
+  due_bucket: DueBucket
+  assigned_to_me: boolean
+  estimate_hours: number | null
+  my_planned_hours: number | null
+  my_spent_hours: number
+  my_spent_today: number
+  spent_hours: number
+  remaining_hours: number | null
+  remaining_estimated: boolean
+  story_points: number | null
+  percent_complete: number | null
+  sprint: string | null
+  can_write: boolean
+}
+export type MyWork = {
+  today: string
+  week_end: string
+  items: MyWorkItem[]
+  counts: Record<DueBucket, number>
+  planned_hours: number
+  spent_hours: number
+  remaining_hours: number
+  resource_id: string | null
+}
