@@ -553,3 +553,19 @@ export type CapacityRow = {
   projects: { project_key: string; project_name: string; hours: number[]; total: number }[]
 }
 export type CapacityReport = { from: string; to: string; weeks: string[]; rows: CapacityRow[] }
+
+// Project dashboard (FR-801).
+export type DashboardItem = { key: string; title: string; type: ItemType; status: string; done: boolean; finish_date: string | null; deadline: string | null; due: string | null; days_late: number; at_risk: boolean; assignee: string | null }
+export type ProjectDashboard = {
+  today: string
+  currency: string
+  project: Project & { health: 'green' | 'amber' | 'red' | null }
+  progress: { items: number; todo: number; in_progress: number; done: number; done_pct: number | null; estimate_hours: number; done_estimate_hours: number; done_hours_pct: number | null; logged_hours: number; approved_hours: number; remaining_hours: number; story_points: number; done_points: number }
+  milestones: DashboardItem[]
+  late: DashboardItem[]
+  late_count: number
+  at_risk_count: number
+  due_soon: DashboardItem[]
+  budget: { budget: number; planned_cost: number; actual_cost: number; remaining: number; actual_pct: number | null; planned_pct: number | null; level: string } | null
+  sprint: { id: string; name: string; start_date: string; end_date: string; committed_points: number; done_points: number; scope_points: number; days_left: number } | null
+}

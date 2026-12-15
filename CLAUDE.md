@@ -87,6 +87,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/capacity.go` — capacity + load heatmap (FR-701, FR-702, ADR 0025), `GET /capacity`:
   pure `capacityRow` (calendar x daily hours, exception-day hours, leave) vs assignment hours spread
   evenly over the item's saved working days; admin/pmo all resources, others own row. Web `Capacity.tsx`.
+- `internal/project/dashboard.go` — project dashboard (FR-801, ADR 0026), `GET /projects/{key}/dashboard`:
+  leaf progress by board category, effort, budget totals, milestones, late / at-risk / due-soon items,
+  active sprint; computed per request. Web `Dashboard.tsx` = "Özet" tab (first tab).
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert
