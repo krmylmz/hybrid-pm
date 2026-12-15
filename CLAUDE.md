@@ -113,6 +113,13 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   (@mentions stored in `comment.mentions` for notifications), attachments in DB (`attachment_blob`,
   <= 10 MB, raw octet-stream upload = the only non-JSON write), checklist / acceptance criteria,
   activity read from `audit_log`. Web `WorkItemPanel.tsx`.
+- `internal/project/notify.go` — notifications (FR-901..FR-903, ADR 0028): `notify(ctx, tx, actor, users, note)`
+  writes one `notification` row per recipient in the same tx (skips the actor, inactive users and
+  users who cannot see the project; applies `notification_pref`, else defaults; `email_state` pending
+  when e-mail is on). Hooks: `onAssigned`, `onItemChanged`, `onComment`, `onTimeRejected`; call them
+  from new writes that should notify. `watcher` = followers (assignee + commenters auto-added).
+  Personal routes (`/notifications`, `/notification-prefs`, watch) skip the read-only role check.
+  Web `Notifications.tsx` (bell), `NotificationPrefs.tsx` (Settings), watch toggle in the panel.
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.

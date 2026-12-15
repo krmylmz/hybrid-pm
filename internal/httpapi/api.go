@@ -127,6 +127,16 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/invite/accept", a.acceptInvite)
 
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, a.authenticate(a.authorize(fn))) }
+	// self: the caller's own settings, which read-only roles may change too.
+	self := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, a.authenticate(fn)) }
+	// Notifications (FR-901..FR-903): the caller's own center, channels and watching.
+	self("GET /api/v1/notifications", a.listNotifications)
+	self("POST /api/v1/notifications/read", a.readNotifications)
+	self("GET /api/v1/notification-prefs", a.notificationPrefs)
+	self("PUT /api/v1/notification-prefs", a.setNotificationPrefs)
+	self("GET /api/v1/work-items/{ref}/watchers", a.listWatchers)
+	self("PUT /api/v1/work-items/{ref}/watch", a.setWatching(true))
+	self("DELETE /api/v1/work-items/{ref}/watch", a.setWatching(false))
 	// User administration (FR-105). Listing is open to members (assignee
 	// pickers need it); changes are admin-only, checked in auth.Service.
 	h("GET /api/v1/users", a.listUsers)

@@ -9,6 +9,7 @@ import ResourceHub from './ResourceHub'
 import ResetPassword from './ResetPassword'
 import Settings from './Settings'
 import MyWork from './MyWork'
+import Notifications from './Notifications'
 
 type Version = { version: string; commit: string }
 
@@ -127,7 +128,10 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
       <main className="content">
         <header className="topbar">
           <h1>{current.label}</h1>
-          <kbd title="Komut paleti (yakında)">Ctrl K</kbd>
+          <div className="topbar-tools">
+            {me.user.id && <Notifications />}
+            <kbd title="Komut paleti (yakında)">Ctrl K</kbd>
+          </div>
         </header>
         {active === 'my-work' && me.user.id ? (
           <MyWork me={me} />

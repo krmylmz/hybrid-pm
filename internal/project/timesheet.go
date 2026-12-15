@@ -595,6 +595,11 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 			if err := audit(ctx, tx, a, "time_entry", e.ID, in.Action, e, after); err != nil {
 				return err
 			}
+			if in.Action == "reject" {
+				if err := onTimeRejected(ctx, tx, a, after, projectID, owner, trimmed(*in.Note)); err != nil {
+					return err
+				}
+			}
 			n++
 		}
 		return nil

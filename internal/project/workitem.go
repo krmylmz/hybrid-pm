@@ -401,6 +401,9 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 		if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
 			return err
 		}
+		if err := onAssigned(ctx, tx, a, w); err != nil {
+			return err
+		}
 		return audit(ctx, tx, a, "work_item", w.ID, "create", nil, w)
 	})
 	return w, err
@@ -564,6 +567,9 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 			return nil
 		}
 		if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
+			return err
+		}
+		if err := onItemChanged(ctx, tx, a, before, w); err != nil {
 			return err
 		}
 		return audit(ctx, tx, a, "work_item", w.ID, "update", before, w)

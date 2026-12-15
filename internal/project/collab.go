@@ -215,6 +215,9 @@ func (s *Service) AddComment(ctx context.Context, a Actor, ref string, in Commen
 		if c, err = scanComment(tx.QueryRow(ctx, `SELECT `+commentCols+commentFrom+` WHERE c.id = $1`, id)); err != nil {
 			return err
 		}
+		if err := onComment(ctx, tx, a, w, c); err != nil {
+			return err
+		}
 		return audit(ctx, tx, a, "comment", c.ID, "create", nil, c)
 	})
 	return c, err
