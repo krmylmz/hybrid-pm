@@ -166,3 +166,6 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .g-dep { fill: none; stroke: var(--text-muted); stroke-width: 1.2; cursor: pointer; }
 .g-dep.crit { stroke: #d9483b; }
 .g-dep.sel { stroke: var(--accent); stroke-width: 2.5; }
+.g-xdep { cursor: pointer; }
+.g-xdep .g-dep { stroke-dasharray: 3 2; }
+.g-xdep.sel .g-dep { stroke: var(--accent); stroke-width: 2.5; }

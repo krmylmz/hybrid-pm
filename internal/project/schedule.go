@@ -355,7 +355,35 @@ func computeSchedule(p Project, start schedule.Day, cal *schedule.Calendar, item
 		}
 	}
 
-	res, err := schedule.Run(schedule.Input{ProjectStart: start, Calendar: cal, Tasks: n.tasks, Deps: n.deps})
+	// Links from other projects (FR-208): the predecessor's saved date
+	// becomes a zero-length task that only pushes its successors here.
+	extWarn := map[string][]string{}
+	tasks, edges := n.tasks, n.deps
+	extSeen := map[string]bool{}
+	for _, d := range deps {
+		if _, here := n.byID[d.SuccessorID]; !d.External || !here {
+			continue // inside the project, or outgoing: the other project schedules it
+		}
+		if d.PredecessorFinish == nil {
+			extWarn[d.SuccessorID] = append(extWarn[d.SuccessorID],
+				"predecessor "+d.PredecessorKey+" in "+d.PredecessorProject+" has no date yet; save that project's schedule")
+			continue
+		}
+		at, err := schedule.ParseDay(*d.PredecessorFinish)
+		if err != nil {
+			return out, err
+		}
+		ext := "ext:" + d.PredecessorID
+		if !extSeen[ext] {
+			extSeen[ext] = true
+			tasks = append(tasks, schedule.Task{ID: ext, Duration: 0, NotBefore: &at})
+		}
+		for _, s := range n.leaves[d.SuccessorID] {
+			edges = append(edges, schedule.Dep{Pred: ext, Succ: s, Type: schedule.DepType(d.Type), Lag: d.LagDays})
+		}
+	}
+
+	res, err := schedule.Run(schedule.Input{ProjectStart: start, Calendar: cal, Tasks: tasks, Deps: edges})
 	if err != nil {
 		return out, n.cycleError(err)
 	}
@@ -421,6 +449,7 @@ func computeSchedule(p Project, start schedule.Day, cal *schedule.Calendar, item
 				}
 			}
 		}
+		it.Warnings = append(it.Warnings, extWarn[w.ID]...)
 		if w.Deadline != nil && it.FinishDate > *w.Deadline {
 			it.Warnings = append(it.Warnings, "finishes after its deadline "+*w.Deadline)
 		}
