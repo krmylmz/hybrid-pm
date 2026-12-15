@@ -165,7 +165,7 @@ func TestRejectsBadInput(t *testing.T) {
 // The requirements target is < 200 ms for 5,000 tasks / 10,000 dependencies.
 func BenchmarkRun5000(b *testing.B) {
 	in := Input{ProjectStart: mon}
-	for i := 0; i < 5000; i++ {
+	for i := range 5000 {
 		in.Tasks = append(in.Tasks, Task{ID: fmt.Sprint(i), Duration: 1 + i%7})
 		if i > 0 {
 			in.Deps = append(in.Deps, Dep{Pred: fmt.Sprint(i - 1), Succ: fmt.Sprint(i)})

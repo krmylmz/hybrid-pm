@@ -9,7 +9,7 @@ COPY web/ ./
 RUN npm run build
 
 # 2) Build a static Go binary with the web app embedded.
-FROM golang:1.24-alpine AS server
+FROM golang:1.26-alpine AS server
 WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
