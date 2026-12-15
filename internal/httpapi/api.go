@@ -192,6 +192,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/sprints/{id}/close", a.closeSprint)
 	h("GET /api/v1/projects/{key}/backlog", a.backlog)
 	h("POST /api/v1/projects/{key}/backlog/move", a.moveBacklog)
+	// Board (FR-409): everyone in the project reads; managers set columns.
+	h("GET /api/v1/projects/{key}/board", a.board)
+	h("PUT /api/v1/projects/{key}/board/columns", a.setBoardColumns)
 	// Earned value against a costed baseline (FR-607, FR-805).
 	h("GET /api/v1/projects/{key}/earned-value", a.earnedValue)
 	// Portfolios and programs (FR-201): everyone reads, admin and pmo define.
@@ -1128,6 +1131,30 @@ func (a *api) moveBacklog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, b)
+}
+
+func (a *api) board(w http.ResponseWriter, r *http.Request) {
+	b, err := a.projects.ProjectBoard(r.Context(), actor(r), r.PathValue("key"), r.URL.Query().Get("sprint"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+func (a *api) setBoardColumns(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Columns []project.BoardColumn `json:"columns"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	cols, err := a.projects.SetBoardColumns(r.Context(), actor(r), r.PathValue("key"), in.Columns)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"columns": cols})
 }
 
 func (a *api) earnedValue(w http.ResponseWriter, r *http.Request) {

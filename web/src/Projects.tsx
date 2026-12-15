@@ -17,12 +17,13 @@ import {
   type WorkItem,
 } from './api'
 import Backlog from './Backlog'
+import Board from './Board'
 import Budget from './Budget'
 import Costs from './Costs'
 import EarnedValue from './EarnedValue'
 import Gantt from './gantt/Gantt'
 
-const TAB_LABEL = { list: 'Liste', gantt: 'Gantt', backlog: 'Backlog', costs: 'Maliyet', budget: 'Bütçe', ev: 'Kazanılmış değer', team: 'Ekip' }
+const TAB_LABEL = { list: 'Liste', gantt: 'Gantt', backlog: 'Backlog', board: 'Board', costs: 'Maliyet', budget: 'Bütçe', ev: 'Kazanılmış değer', team: 'Ekip' }
 
 const TYPE_LABEL: Record<ItemType, string> = {
   phase: 'Faz',
@@ -125,7 +126,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
   const [form, setForm] = useState<{ type: ItemType; title: string; parent_id: string }>({ type: 'task', title: '', parent_id: '' })
   const [sched, setSched] = useState<ScheduleResult | null>(null)
   const [access, setAccess] = useState<ProjectAccess>('read')
-  const [tab, setTab] = useState<'list' | 'gantt' | 'backlog' | 'costs' | 'budget' | 'ev' | 'team'>('list')
+  const [tab, setTab] = useState<'list' | 'gantt' | 'backlog' | 'board' | 'costs' | 'budget' | 'ev' | 'team'>('list')
 
   useEffect(() => {
     api<Project>('GET', `/projects/${projectKey}`)
@@ -188,7 +189,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       </button>
       <h2>{projectKey}</h2>
       <div className="tabs" role="tablist">
-        {(['list', 'gantt', 'backlog', 'costs', 'budget', 'ev', 'team'] as const).map((t) => (
+        {(['list', 'gantt', 'backlog', 'board', 'costs', 'budget', 'ev', 'team'] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
             {TAB_LABEL[t]}
           </button>
@@ -197,6 +198,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       {tab === 'gantt' && <Gantt projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
       {tab === 'costs' && <Costs projectKey={projectKey} canWrite={canWrite} />}
       {tab === 'backlog' && <Backlog projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
+      {tab === 'board' && <Board projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
       {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} />}

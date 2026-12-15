@@ -247,3 +247,19 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .bl-points { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; background: var(--bg-muted); border-radius: 8px; padding: 0 6px; }
 .bl-empty { padding: 10px; text-align: center; border: 1px dashed var(--border); border-radius: 6px; }
 .over-cap { color: #d9483b; }
+/* Board (FR-409). */
+.bd-bar { align-items: center; margin-bottom: 8px; }
+.bd-grid { display: grid; gap: 6px; align-items: stretch; }
+.bd-head { font-weight: 600; font-size: 13px; padding: 6px 8px; border-bottom: 2px solid var(--border); }
+.bd-head.over { border-bottom-color: #d9483b; color: #d9483b; }
+.bd-lane { font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 8px 4px 2px; border-top: 1px solid var(--border); }
+.bd-cell { min-height: 60px; background: var(--bg-muted); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.bd-cell.wip { background: color-mix(in srgb, #d9483b 10%, var(--bg-muted)); }
+.bd-cell.over { outline: 2px dashed var(--accent); }
+.bd-card { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; cursor: grab; display: flex; flex-direction: column; gap: 4px; }
+.bd-card.dragging { opacity: 0.4; }
+.bd-card.done .bd-title { color: var(--text-muted); }
+.bd-title { font-size: 13px; }
+.bd-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.bd-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.bd-card .bl-epic { align-self: flex-start; }
