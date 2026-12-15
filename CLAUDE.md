@@ -58,6 +58,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/dependency.go` + `schedule.go` — dependency CRUD and the
   scheduling API (ADR 0008): leaves are scheduled, summaries roll up, links
   to a summary apply to all its leaves; GET previews, POST stores dates.
+  Cross-project links (ADR 0011): milestone → milestone only; the successor
+  project uses the predecessor's SAVED finish as a zero-length synthetic task;
+  cycle check across projects on write (`checkCrossAcyclic`).
   `BenchmarkComputeSchedule5k` covers the whole pure path (~30 ms).
 - `internal/migrate` + `migrations/NNNN_name.sql` — tiny embedded migration runner
   (one tx per file, advisory lock, `schema_migrations`).
@@ -86,5 +89,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: cross-project links, baselines.
+- Next: baselines (FR-405).
   Portfolio-level roles and custom permission matrix (FR-107) later.

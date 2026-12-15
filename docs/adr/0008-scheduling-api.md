@@ -37,8 +37,8 @@ gerekiyor (FR-307, FR-401..404).
   özet genişletmesi dahil); taşıma gibi başka yollardan oluşursa planlama
   aynı hatayı verir. Bağlantı yazmaları proje satırı kilitlenerek sıraya
   sokulur, eşzamanlı iki bağlantı birlikte döngü kuramaz.
-- Bağlantılar şimdilik aynı proje içinde. Projeler arası bağlantılar
-  (program seviyesi) sonra.
+- Bağlantılar proje içinde planlanır. Projeler arası milestone bağlantıları
+  için bkz. ADR 0011.
 
 ## Sonuçlar
 

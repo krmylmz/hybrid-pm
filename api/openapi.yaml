@@ -379,7 +379,7 @@ paths:
       - { name: key, in: path, required: true, schema: { type: string } }
     get:
       operationId: listDependencies
-      summary: Dependencies of the project's work items (FR-307)
+      summary: Dependencies of the project's work items, including links to and from other projects (FR-307, FR-208)
       responses:
         "200":
           description: OK
@@ -392,12 +392,15 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     post:
       operationId: createDependency
-      summary: Link two work items of the project (FR-307)
+      summary: Link a work item of the project to its predecessor (FR-307, FR-208)
       description: |
-        Both items must be live items of this project; an item cannot depend
-        on itself or on its own ancestor/descendant. A link that would close
-        a cycle is refused (409 dependency_cycle); links to or from a summary
-        count for all of its leaves.
+        The successor is a live item of this project. Inside the project an
+        item cannot depend on itself or on its own ancestor/descendant, and
+        links to or from a summary count for all of its leaves. The
+        predecessor may be in another project the caller can read; then both
+        items must be milestones (FR-208), and this project schedules against
+        the predecessor's saved finish date. A link that would close a cycle,
+        across projects included, is refused (409 dependency_cycle).
       requestBody:
         required: true
         content:
@@ -759,8 +762,12 @@ components:
         predecessor_key: { type: string }
         successor_id: { type: string, format: uuid }
         successor_key: { type: string }
+        predecessor_project: { type: string }
+        successor_project: { type: string }
         type: { $ref: "#/components/schemas/DepType" }
         lag_days: { type: integer, description: "Working days; negative = lead" }
+        external: { type: boolean, description: "Link between projects (FR-208): milestone to milestone; the successor project uses the predecessor's saved finish" }
+        predecessor_finish: { type: [string, "null"], format: date, description: External links only }
     ScheduledItem:
       type: object
       properties:

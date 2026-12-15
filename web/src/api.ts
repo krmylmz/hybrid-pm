@@ -122,8 +122,13 @@ export type Dependency = {
   predecessor_key: string
   successor_id: string
   successor_key: string
+  predecessor_project: string
+  successor_project: string
   type: 'FS' | 'SS' | 'FF' | 'SF'
   lag_days: number
+  // A link between projects (FR-208); the successor uses predecessor_finish.
+  external: boolean
+  predecessor_finish?: string | null
 }
 
 export const ROLES = ['admin', 'pmo', 'pm', 'member', 'viewer', 'guest'] as const

@@ -35,6 +35,7 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
   const [view, setView] = useState({ top: 0, left: 0, height: 600, width: 1000 })
   const [drag, setDrag] = useState<Drag | null>(null)
   const [selectedDep, setSelectedDep] = useState<string | null>(null)
+  const [xlink, setXlink] = useState({ successor: '', predecessor: '' })
   const scroller = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => {
@@ -115,15 +116,17 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
     if (el) el.scrollLeft = Math.max(0, x(today()) - 120)
   }
 
-  async function write(fn: () => Promise<unknown>, done: string) {
+  async function write(fn: () => Promise<unknown>, done: string): Promise<boolean> {
     setError(null)
     setInfo(null)
     try {
       await fn()
       setInfo(done)
       load()
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
+      return false
     }
   }
 
@@ -205,6 +208,22 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
     const b = rowOf.get(d.successor_id)
     return a !== undefined && b !== undefined && Math.min(a, b) <= last && Math.max(a, b) >= first
   })
+  // Links to or from other projects (FR-208) end in a stub with the other side's key.
+  type Stub = { d: Dependency; x1: number; x2: number; y: number; label: string; anchor: 'start' | 'end' }
+  const stubs = deps.flatMap((d): Stub[] => {
+    if (!d.external) return []
+    const inc = rowOf.get(d.successor_id)
+    const out = rowOf.get(d.predecessor_id)
+    const i = inc ?? out
+    if (i === undefined || i < first || i > last) return []
+    const r = rows[i]
+    const y = i * ROW + ROW / 2
+    const at = x(r.finish + 1)
+    return inc !== undefined
+      ? [{ d, x1: at - 44, x2: at - 9, y, label: `${d.predecessor_key}${d.predecessor_finish ? ' · ' + d.predecessor_finish : ''}`, anchor: 'end' }]
+      : [{ d, x1: at + 9, x2: at + 44, y, label: d.successor_key, anchor: 'start' }]
+  })
+  const milestones = (sched?.items ?? []).filter((i) => i.type === 'milestone')
 
   const bodyHeight = rows.length * ROW
   const t = today()
@@ -235,6 +254,31 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
           {sched ? ` · bitiş ${sched.finish_date}` : ''}
         </span>
       </div>
+      {canWrite && milestones.length > 0 && (
+        <form
+          className="inline-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void write(
+              () => api('POST', `/projects/${projectKey}/dependencies`, { predecessor: xlink.predecessor.trim().toUpperCase(), successor: xlink.successor }),
+              `${xlink.predecessor.toUpperCase()} → bağlantısı eklendi.`,
+            ).then((ok) => ok && setXlink({ ...xlink, predecessor: '' }))
+          }}
+        >
+          <span className="muted small">Başka projeden bağlantı:</span>
+          <input aria-label="Önceki milestone (başka proje)" placeholder="Önceki milestone, ör. INF-12" value={xlink.predecessor} onChange={(e) => setXlink({ ...xlink, predecessor: e.target.value })} required size={18} />
+          <span className="muted">→</span>
+          <select aria-label="Bu projedeki milestone" value={xlink.successor} onChange={(e) => setXlink({ ...xlink, successor: e.target.value })} required>
+            <option value="">Bu projedeki milestone</option>
+            {milestones.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.key} {m.title}
+              </option>
+            ))}
+          </select>
+          <button className="chip">Bağla</button>
+        </form>
+      )}
       {canWrite && <p className="muted small">Çubuğu sürükleyin: en erken başlangıç. Sağ kenarı: süre. Sağdaki noktadan başka çubuğa: bağlantı (FS). Tarihleri kalıcı yapmak için Planı kaydet.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {info && <p className="info">{info}</p>}
@@ -283,6 +327,15 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
                     {d.lag_days ? ` ${d.lag_days > 0 ? '+' : ''}${d.lag_days}g` : ''})
                   </title>
                 </path>
+              ))}
+              {stubs.map((st) => (
+                <g key={'x' + st.d.id} className={'g-xdep' + (st.d.id === selectedDep ? ' sel' : '')} onClick={() => setSelectedDep(st.d.id === selectedDep ? null : st.d.id)}>
+                  <path d={`M${st.x1} ${st.y} H${st.x2}`} markerEnd="url(#gantt-arrow)" className="g-dep" />
+                  <text x={st.anchor === 'end' ? st.x1 - 3 : st.x2 + 3} y={st.y + 4} textAnchor={st.anchor} className="g-label">
+                    {st.label}
+                  </text>
+                  <title>Projeler arası bağlantı: {st.d.predecessor_key} → {st.d.successor_key}</title>
+                </g>
               ))}
               {rows.slice(first, last + 1).map((r, k) => {
                 const i = first + k
