@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/krmylmz/hybrid-pm/internal/config"
 	"github.com/krmylmz/hybrid-pm/internal/db"
 	"github.com/krmylmz/hybrid-pm/internal/httpapi"
@@ -45,6 +47,7 @@ func run() error {
 	defer stop()
 
 	var ready func(context.Context) error
+	var pool *pgxpool.Pool
 	if cfg.DatabaseURL == "" {
 		log.Warn("DATABASE_URL not set: running without a database (dev only); /readyz reports 503")
 	} else {
@@ -55,7 +58,7 @@ func run() error {
 			}
 			log.Info("migrations", "applied", applied)
 		}
-		pool, err := db.Open(ctx, cfg.DatabaseURL)
+		pool, err = db.Open(ctx, cfg.DatabaseURL)
 		if err != nil {
 			return err
 		}
@@ -70,6 +73,10 @@ func run() error {
 			Build: httpapi.BuildInfo{Version: version, Commit: commit},
 			Web:   web.Dist(),
 			Ready: ready,
+			Pool:  pool,
+
+			SecureCookies: cfg.SecureCookies,
+			AllowSignup:   cfg.AllowSignup,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

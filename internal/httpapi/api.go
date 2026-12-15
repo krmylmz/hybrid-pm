@@ -1,0 +1,362 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strings"
+
+	"github.com/krmylmz/hybrid-pm/internal/apperr"
+	"github.com/krmylmz/hybrid-pm/internal/auth"
+	"github.com/krmylmz/hybrid-pm/internal/project"
+)
+
+// SessionCookie holds the opaque session token. HttpOnly, SameSite=Lax.
+const SessionCookie = "hpm_session"
+
+const principalKey ctxKey = 100
+
+// PrincipalFrom returns the authenticated caller set by the auth middleware.
+func PrincipalFrom(ctx context.Context) (auth.Principal, bool) {
+	p, ok := ctx.Value(principalKey).(auth.Principal)
+	return p, ok
+}
+
+func actor(r *http.Request) project.Actor {
+	p, _ := PrincipalFrom(r.Context())
+	return project.Actor{TenantID: p.TenantID, UserID: p.UserID}
+}
+
+type api struct {
+	log           *slog.Logger
+	auth          *auth.Service
+	projects      *project.Service
+	secureCookies bool
+	allowSignup   bool
+}
+
+// routes registers the tenant-scoped API. Every route except sign-up and
+// sign-in runs behind authenticate, which resolves the session to a tenant;
+// handlers then use only that tenant (ADR 0002).
+func (a *api) routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/auth/signup", a.signup)
+	mux.HandleFunc("POST /api/v1/auth/login", a.login)
+	mux.Handle("POST /api/v1/auth/logout", a.authenticate(http.HandlerFunc(a.logout)))
+	mux.Handle("GET /api/v1/auth/me", a.authenticate(http.HandlerFunc(a.me)))
+
+	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, a.authenticate(a.authorize(fn))) }
+	h("GET /api/v1/projects", a.listProjects)
+	h("POST /api/v1/projects", a.createProject)
+	h("GET /api/v1/projects/{key}", a.getProject)
+	h("PATCH /api/v1/projects/{key}", a.updateProject)
+	h("POST /api/v1/projects/{key}/archive", a.archiveProject(true))
+	h("POST /api/v1/projects/{key}/restore", a.archiveProject(false))
+	h("GET /api/v1/projects/{key}/work-items", a.listWorkItems)
+	h("POST /api/v1/projects/{key}/work-items", a.createWorkItem)
+	h("GET /api/v1/work-items/{ref}", a.getWorkItem)
+	h("PATCH /api/v1/work-items/{ref}", a.updateWorkItem)
+	h("DELETE /api/v1/work-items/{ref}", a.deleteWorkItem)
+}
+
+// authenticate resolves the session cookie (browser) or bearer token (API
+// clients) to a principal, or answers 401.
+func (a *api) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := ""
+		if c, err := r.Cookie(SessionCookie); err == nil {
+			token = c.Value
+		}
+		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+			token = strings.TrimPrefix(h, "Bearer ")
+		}
+		if token == "" {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in required")
+			return
+		}
+		p, err := a.auth.Authenticate(r.Context(), token)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+	})
+}
+
+// authorize applies the first-cut system role rule (FR-106): viewer and
+// guest may read but not change anything.
+func (a *api) authorize(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := PrincipalFrom(r.Context())
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !p.CanWrite() {
+			writeError(w, http.StatusForbidden, "forbidden", "your role is read-only")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireJSON rejects API writes whose body is not JSON. HTML forms cannot
+// send application/json cross-site, so together with SameSite=Lax cookies
+// this blocks CSRF without a token.
+func requireJSON(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch:
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+				if mt != "application/json" {
+					writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// decode reads a JSON body (max 1 MiB) and rejects unknown fields.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		msg := "invalid JSON body"
+		if !errors.Is(err, io.EOF) {
+			msg += ": " + err.Error()
+		}
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return false
+	}
+	return true
+}
+
+// fail maps domain errors to HTTP responses; anything unknown is a logged 500.
+func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if e, ok := apperr.As(err); ok {
+		status := map[apperr.Kind]int{
+			apperr.KindValidation: http.StatusUnprocessableEntity,
+			apperr.KindNotFound:   http.StatusNotFound,
+			apperr.KindConflict:   http.StatusConflict,
+			apperr.KindForbidden:  http.StatusForbidden,
+		}[e.Kind]
+		if status == 0 {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, errorBody{Error: errorDetail{Code: e.Code, Message: e.Msg, Field: e.Field}})
+		return
+	}
+	switch {
+	case errors.Is(err, auth.ErrBadCredentials):
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "organization, e-mail or password is wrong")
+	case errors.Is(err, auth.ErrUnauthenticated):
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in required")
+	case errors.Is(err, context.Canceled):
+		// client went away; nothing useful to send
+	default:
+		a.log.Error("request failed", "err", err, "path", r.URL.Path, "req_id", RequestID(r.Context()))
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+type errorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Field   string `json:"field,omitempty"`
+}
+
+type errorBody struct {
+	Error errorDetail `json:"error"`
+}
+
+// ---- auth ----
+
+func (a *api) setSession(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: token, Path: "/",
+		MaxAge:   int(a.auth.SessionTTL.Seconds()),
+		HttpOnly: true, Secure: a.secureCookies, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (a *api) clearSession(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: a.secureCookies, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (a *api) signup(w http.ResponseWriter, r *http.Request) {
+	if !a.allowSignup {
+		writeError(w, http.StatusForbidden, "signup_disabled", "sign-up is disabled on this server")
+		return
+	}
+	var in auth.SignupInput
+	if !decode(w, r, &in) {
+		return
+	}
+	token, p, err := a.auth.Signup(r.Context(), in, r.UserAgent())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.setSession(w, token)
+	a.writeMe(w, r, http.StatusCreated, p)
+}
+
+func (a *api) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Tenant   string `json:"tenant"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	token, p, err := a.auth.Login(r.Context(), in.Tenant, in.Email, in.Password, r.UserAgent())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.setSession(w, token)
+	a.writeMe(w, r, http.StatusOK, p)
+}
+
+func (a *api) logout(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	if err := a.auth.Logout(r.Context(), p); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.clearSession(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) me(w http.ResponseWriter, r *http.Request) {
+	p, _ := PrincipalFrom(r.Context())
+	a.writeMe(w, r, http.StatusOK, p)
+}
+
+func (a *api) writeMe(w http.ResponseWriter, r *http.Request, status int, p auth.Principal) {
+	u, t, err := a.auth.Me(r.Context(), p)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, status, map[string]any{"user": u, "tenant": t})
+}
+
+// ---- projects ----
+
+func (a *api) listProjects(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListProjects(r.Context(), actor(r), r.URL.Query().Get("archived") == "true")
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createProject(w http.ResponseWriter, r *http.Request) {
+	var in project.ProjectCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	p, err := a.projects.CreateProject(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/projects/"+p.Key)
+	writeJSON(w, http.StatusCreated, p)
+}
+
+func (a *api) getProject(w http.ResponseWriter, r *http.Request) {
+	p, err := a.projects.GetProject(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (a *api) updateProject(w http.ResponseWriter, r *http.Request) {
+	var in project.ProjectPatch
+	if !decode(w, r, &in) {
+		return
+	}
+	p, err := a.projects.UpdateProject(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (a *api) archiveProject(archived bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, err := a.projects.SetArchived(r.Context(), actor(r), r.PathValue("key"), archived)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	}
+}
+
+// ---- work items ----
+
+func (a *api) listWorkItems(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListWorkItems(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createWorkItem(w http.ResponseWriter, r *http.Request) {
+	var in project.WorkItemCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	item, err := a.projects.CreateWorkItem(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/work-items/"+item.Key)
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (a *api) getWorkItem(w http.ResponseWriter, r *http.Request) {
+	item, err := a.projects.GetWorkItem(r.Context(), actor(r), r.PathValue("ref"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (a *api) updateWorkItem(w http.ResponseWriter, r *http.Request) {
+	var in project.WorkItemPatch
+	if !decode(w, r, &in) {
+		return
+	}
+	item, err := a.projects.UpdateWorkItem(r.Context(), actor(r), r.PathValue("ref"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (a *api) deleteWorkItem(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteWorkItem(r.Context(), actor(r), r.PathValue("ref")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

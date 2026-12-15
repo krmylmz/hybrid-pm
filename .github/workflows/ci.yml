@@ -65,8 +65,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Go integration tests (fresh database per test)
-        run: go test -race -count=1 ./internal/db/
+      - name: Go integration tests incl. API end-to-end (fresh database per test)
+        run: go test -race -count=1 ./...
       - name: migrations + SQL assertions
         run: make test-sql
 

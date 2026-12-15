@@ -37,3 +37,26 @@ func TestRejectsBadValues(t *testing.T) {
 		t.Fatal("want error for SHUTDOWN_TIMEOUT_SECONDS")
 	}
 }
+
+func TestAuthDefaultsByEnv(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://app@db/x")
+	t.Setenv("SECURE_COOKIES", "")
+	t.Setenv("ALLOW_SIGNUP", "")
+	for _, c := range []struct {
+		env            string
+		secure, signup bool
+	}{{"dev", false, true}, {"prod", true, false}} {
+		t.Setenv("APP_ENV", c.env)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.SecureCookies != c.secure || cfg.AllowSignup != c.signup {
+			t.Errorf("%s: secure=%v signup=%v", c.env, cfg.SecureCookies, cfg.AllowSignup)
+		}
+	}
+	t.Setenv("ALLOW_SIGNUP", "true")
+	if cfg, _ := Load(); !cfg.AllowSignup {
+		t.Error("ALLOW_SIGNUP=true ignored in prod")
+	}
+}

@@ -36,16 +36,19 @@ docker compose up -d --build
 
 ## Durum
 
-Faz 1 iskeleti: HTTP sunucusu, gömülü arayüz, zamanlama motoru (CPM),
-çekirdek veritabanı şeması (RLS ile tenant izolasyonu), veritabanı bağlantısı
-(açılışta migration, `/readyz`), CI. Sıradaki adım: kimlik doğrulama ve ilk
-CRUD uçları.
+Faz 1: HTTP sunucusu, gömülü arayüz, zamanlama motoru (CPM), çekirdek
+veritabanı şeması (RLS ile tenant izolasyonu), veritabanı bağlantısı,
+e-posta + parola ile oturum (Argon2id, ADR 0007), proje ve iş öğesi CRUD
+(WBS ağacı, taşıma, sıralama, arşiv), CI.
 
 Uç noktalar: `/healthz` (süreç ayakta), `/readyz` (veritabanı erişilebilir),
-`/api/v1/version`.
+`/api/v1/...` (bkz. [api/openapi.yaml](api/openapi.yaml)).
 
-Veritabanı entegrasyon testleri için:
+İlk kullanım: arayüzde "Yeni organizasyon oluştur" ile bir organizasyon ve
+yönetici hesabı açın (dev'de açık; prod'da `ALLOW_SIGNUP=true` ile bir kez açın).
+
+Veritabanı entegrasyon testleri (API uçtan uca testleri dahil) için:
 
 ```bash
-TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres go test ./internal/db/
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres go test ./...
 ```

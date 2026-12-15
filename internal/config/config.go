@@ -18,6 +18,12 @@ type Config struct {
 	MigrationDatabaseURL string
 	MigrateOnStart       bool          // apply pending migrations at start-up
 	ShutdownTimeout      time.Duration // graceful shutdown window
+	// SecureCookies marks the session cookie Secure (HTTPS only).
+	// Default: true in prod, false in dev.
+	SecureCookies bool
+	// AllowSignup lets anyone create a new organization via the API.
+	// Default: true in dev, false in prod (enable once to bootstrap).
+	AllowSignup bool
 }
 
 func Load() (Config, error) {
@@ -29,6 +35,8 @@ func Load() (Config, error) {
 		MigrateOnStart:       getenv("MIGRATE_ON_START", "true") == "true",
 		ShutdownTimeout:      15 * time.Second,
 	}
+	c.SecureCookies = getenv("SECURE_COOKIES", strconv.FormatBool(c.Env == "prod")) == "true"
+	c.AllowSignup = getenv("ALLOW_SIGNUP", strconv.FormatBool(c.Env != "prod")) == "true"
 	if c.MigrationDatabaseURL == "" {
 		c.MigrationDatabaseURL = c.DatabaseURL
 	}

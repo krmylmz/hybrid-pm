@@ -1,0 +1,323 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/krmylmz/hybrid-pm/internal/apperr"
+	"github.com/krmylmz/hybrid-pm/internal/db"
+)
+
+var (
+	// ErrBadCredentials covers unknown tenant, unknown user, disabled user and
+	// wrong password alike, so the response does not reveal which one it was.
+	ErrBadCredentials = errors.New("auth: invalid credentials")
+	// ErrUnauthenticated means the session token is missing, malformed, unknown or expired.
+	ErrUnauthenticated = errors.New("auth: not authenticated")
+	// ErrTenantTaken means the organization slug is already in use.
+	ErrTenantTaken = apperr.Conflict("tenant_taken", "organization slug already taken")
+)
+
+// Roles that may change data. viewer and guest are read-only (FR-106, first cut).
+var writeRoles = map[string]bool{"admin": true, "pmo": true, "pm": true, "member": true}
+
+// Principal is the authenticated caller attached to a request.
+type Principal struct {
+	TenantID  string
+	UserID    string
+	Role      string
+	SessionID string
+}
+
+// CanWrite reports whether the caller's system role may change data.
+func (p Principal) CanWrite() bool { return writeRoles[p.Role] }
+
+type Tenant struct {
+	ID                string `json:"id"`
+	Slug              string `json:"slug"`
+	Name              string `json:"name"`
+	BaseCurrency      string `json:"base_currency"`
+	ReportingCurrency string `json:"reporting_currency"`
+}
+
+type User struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	Locale      string `json:"locale"`
+	TimeZone    string `json:"time_zone"`
+}
+
+// Service implements sign-up, sign-in, session lookup and sign-out.
+type Service struct {
+	Pool       *pgxpool.Pool
+	Params     Params        // Argon2id cost for new hashes
+	SessionTTL time.Duration // absolute session lifetime
+
+	dummyOnce sync.Once
+	dummy     string
+}
+
+// NewService returns a Service with production defaults.
+func NewService(pool *pgxpool.Pool) *Service {
+	return &Service{Pool: pool, Params: DefaultParams, SessionTTL: 7 * 24 * time.Hour}
+}
+
+// SignupInput creates a new organization (tenant) and its first admin user.
+type SignupInput struct {
+	TenantSlug  string `json:"tenant_slug"`
+	TenantName  string `json:"tenant_name"`
+	Email       string `json:"email"`
+	Password    string `json:"password"`
+	DisplayName string `json:"display_name"`
+}
+
+var (
+	slugRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,62}$`)
+	emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+)
+
+func normEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func (in *SignupInput) validate() error {
+	in.TenantSlug = strings.ToLower(strings.TrimSpace(in.TenantSlug))
+	in.TenantName = strings.TrimSpace(in.TenantName)
+	in.Email = normEmail(in.Email)
+	in.DisplayName = strings.TrimSpace(in.DisplayName)
+	switch {
+	case !slugRe.MatchString(in.TenantSlug):
+		return apperr.Invalid("tenant_slug", "2-63 chars: lowercase letters, digits, '-'")
+	case in.TenantName == "" || len(in.TenantName) > 200:
+		return apperr.Invalid("tenant_name", "required, at most 200 characters")
+	case len(in.Email) > 254 || !emailRe.MatchString(in.Email):
+		return apperr.Invalid("email", "not a valid e-mail address")
+	case in.DisplayName == "" || len(in.DisplayName) > 200:
+		return apperr.Invalid("display_name", "required, at most 200 characters")
+	}
+	if err := CheckPasswordPolicy(in.Password); err != nil {
+		return apperr.Invalid("password", "%s", err.Error())
+	}
+	return nil
+}
+
+// Signup creates the tenant, its admin user and a first session in one transaction.
+func (s *Service) Signup(ctx context.Context, in SignupInput, userAgent string) (string, Principal, error) {
+	if err := in.validate(); err != nil {
+		return "", Principal{}, err
+	}
+	hash, err := HashPassword(in.Password, s.Params)
+	if err != nil {
+		return "", Principal{}, err
+	}
+	tenantID, err := newUUID()
+	if err != nil {
+		return "", Principal{}, err
+	}
+	var token string
+	p := Principal{TenantID: tenantID, Role: "admin"}
+	err = db.InTenant(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
+		// tenant itself is not tenant-scoped (no RLS); everything after it is.
+		if _, err := tx.Exec(ctx, `INSERT INTO tenant (id, slug, name) VALUES ($1, $2, $3)`,
+			tenantID, in.TenantSlug, in.TenantName); err != nil {
+			if isUniqueViolation(err) {
+				return ErrTenantTaken
+			}
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO app_user (tenant_id, email, display_name, role, password_hash, last_login_at)
+			VALUES ($1, $2, $3, 'admin', $4, now()) RETURNING id`,
+			tenantID, in.Email, in.DisplayName, hash).Scan(&p.UserID); err != nil {
+			return err
+		}
+		token, p.SessionID, err = s.newSession(ctx, tx, tenantID, p.UserID, userAgent)
+		return err
+	})
+	if err != nil {
+		return "", Principal{}, err
+	}
+	return token, p, nil
+}
+
+// Login checks credentials and opens a session. tenantSlug picks the
+// organization because e-mail addresses are unique per tenant only.
+func (s *Service) Login(ctx context.Context, tenantSlug, email, password, userAgent string) (string, Principal, error) {
+	email = normEmail(email)
+	if len(password) > MaxPasswordLen {
+		return "", Principal{}, ErrBadCredentials
+	}
+	var tenantID string
+	err := s.Pool.QueryRow(ctx, `SELECT id FROM tenant WHERE slug = $1`,
+		strings.ToLower(strings.TrimSpace(tenantSlug))).Scan(&tenantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.burnHash(password)
+		return "", Principal{}, ErrBadCredentials
+	}
+	if err != nil {
+		return "", Principal{}, err
+	}
+
+	var token string
+	p := Principal{TenantID: tenantID}
+	err = db.InTenant(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
+		var hash *string
+		err := tx.QueryRow(ctx, `
+			SELECT id, role, password_hash FROM app_user
+			WHERE lower(email) = $1 AND status = 'active'`, email).Scan(&p.UserID, &p.Role, &hash)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && hash == nil) {
+			s.burnHash(password)
+			return ErrBadCredentials
+		}
+		if err != nil {
+			return err
+		}
+		rehash, err := VerifyPassword(password, *hash, s.Params)
+		if err != nil {
+			return ErrBadCredentials
+		}
+		if rehash {
+			if h, err := HashPassword(password, s.Params); err == nil {
+				if _, err := tx.Exec(ctx, `UPDATE app_user SET password_hash = $1 WHERE id = $2`, h, p.UserID); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE app_user SET last_login_at = now() WHERE id = $1`, p.UserID); err != nil {
+			return err
+		}
+		token, p.SessionID, err = s.newSession(ctx, tx, tenantID, p.UserID, userAgent)
+		return err
+	})
+	if err != nil {
+		return "", Principal{}, err
+	}
+	return token, p, nil
+}
+
+// Authenticate resolves a session token to its principal.
+func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
+	tenantID, secret, ok := parseToken(token)
+	if !ok {
+		return Principal{}, ErrUnauthenticated
+	}
+	sum := sha256.Sum256(secret)
+	p := Principal{TenantID: tenantID}
+	err := db.InTenant(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
+		var lastSeen time.Time
+		err := tx.QueryRow(ctx, `
+			SELECT s.id, s.user_id, u.role, s.last_seen_at
+			FROM user_session s JOIN app_user u ON u.id = s.user_id
+			WHERE s.token_hash = $1 AND s.expires_at > now() AND u.status = 'active'`,
+			sum[:]).Scan(&p.SessionID, &p.UserID, &p.Role, &lastSeen)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnauthenticated
+		}
+		if err != nil {
+			return err
+		}
+		// Record activity, but write at most every few minutes per session.
+		if time.Since(lastSeen) > 5*time.Minute {
+			_, err = tx.Exec(ctx, `UPDATE user_session SET last_seen_at = now() WHERE id = $1`, p.SessionID)
+		}
+		return err
+	})
+	if err != nil {
+		return Principal{}, err
+	}
+	return p, nil
+}
+
+// Logout deletes the caller's session.
+func (s *Service) Logout(ctx context.Context, p Principal) error {
+	return db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM user_session WHERE id = $1`, p.SessionID)
+		return err
+	})
+}
+
+// Me returns the caller's user and tenant.
+func (s *Service) Me(ctx context.Context, p Principal) (User, Tenant, error) {
+	var u User
+	var t Tenant
+	err := db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			SELECT u.id, u.email, u.display_name, u.role, u.locale, u.time_zone,
+			       t.id, t.slug, t.name, t.base_currency, t.reporting_currency
+			FROM app_user u JOIN tenant t ON t.id = u.tenant_id
+			WHERE u.id = $1`, p.UserID).Scan(
+			&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Locale, &u.TimeZone,
+			&t.ID, &t.Slug, &t.Name, &t.BaseCurrency, &t.ReportingCurrency)
+	})
+	return u, t, err
+}
+
+func (s *Service) newSession(ctx context.Context, tx pgx.Tx, tenantID, userID, userAgent string) (token, id string, err error) {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return "", "", err
+	}
+	sum := sha256.Sum256(secret)
+	if len(userAgent) > 512 {
+		userAgent = userAgent[:512]
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO user_session (tenant_id, user_id, token_hash, expires_at, user_agent)
+		VALUES ($1, $2, $3, now() + $4::interval, nullif($5, '')) RETURNING id`,
+		tenantID, userID, sum[:], fmt.Sprintf("%d seconds", int64(s.SessionTTL.Seconds())), userAgent).Scan(&id)
+	if err != nil {
+		return "", "", err
+	}
+	return tenantID + "." + base64.RawURLEncoding.EncodeToString(secret), id, nil
+}
+
+// burnHash spends about as long as a real verification, so a response for an
+// unknown tenant or user takes as long as one for a wrong password.
+func (s *Service) burnHash(pw string) {
+	s.dummyOnce.Do(func() { s.dummy, _ = HashPassword("not-a-real-password", s.Params) })
+	_, _ = VerifyPassword(pw, s.dummy, s.Params)
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// IsUUID reports whether s is a canonical lowercase UUID.
+func IsUUID(s string) bool { return uuidRe.MatchString(s) }
+
+func parseToken(tok string) (tenantID string, secret []byte, ok bool) {
+	tenantID, enc, found := strings.Cut(tok, ".")
+	if !found || !IsUUID(tenantID) {
+		return "", nil, false
+	}
+	secret, err := base64.RawURLEncoding.DecodeString(enc)
+	if err != nil || len(secret) != 32 {
+		return "", nil, false
+	}
+	return tenantID, secret, true
+}
+
+func newUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:]), nil
+}
+
+func isUniqueViolation(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
+}
