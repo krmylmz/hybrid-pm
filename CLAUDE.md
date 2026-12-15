@@ -18,7 +18,12 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 
 ## Layout
 - `cmd/server` — entry point, graceful shutdown.
-- `internal/config` — env config (`APP_ENV`, `HTTP_ADDR`, `DATABASE_URL`).
+- `internal/config` — env config (`APP_ENV`, `HTTP_ADDR`, `DATABASE_URL`,
+  `MIGRATION_DATABASE_URL` (defaults to `DATABASE_URL`), `MIGRATE_ON_START`).
+- `internal/db` — pgx pool, `Migrate`, `Ready`, and `InTenant(ctx, pool, tenantID, fn)`:
+  the ONLY way to touch tenant data (sets transaction-local `app.tenant_id`).
+  Integration tests need `TEST_DATABASE_URL` (superuser URL; each test makes its own DB).
+- `/healthz` = process up; `/readyz` = database answers (503 otherwise).
 - `internal/httpapi` — router, middleware, JSON helpers. API under `/api/v1`.
   Unknown `/api/*` returns JSON 404, never the SPA shell.
 - `internal/schedule` — CPM scheduling engine (pure, no I/O). Calendar in working
@@ -47,8 +52,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - Before finishing a change: `gofmt -l .` is empty, `make test` passes, and SQL changes pass `make test-sql`.
 
 ## Known gaps / next steps
-- DB access is not wired yet: add `github.com/jackc/pgx/v5` (pool + `pgx/v5/stdlib`
-  for `migrate.Up`), run migrations on start-up, add a DB-backed health check.
-  The first scaffold environment could not reach proxy.golang.org / sum.golang.org,
-  so pgx was not added there. CI regenerates go.sum against the checksum database.
-- Then: auth (sessions + Argon2id), tenant middleware, projects + work items CRUD (FR-2xx, FR-3xx).
+- Go version: go.mod targets Go 1.24 and pgx v5.8.0 (newer pgx needs Go >= 1.25).
+  Go 1.24 is past its support window; move to the current Go release and the latest
+  pgx in a dedicated PR (the scaffold environment could not download newer toolchains).
+- Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
+  migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
+- Next: auth (sessions + Argon2id), tenant middleware, projects + work items CRUD (FR-2xx, FR-3xx).
