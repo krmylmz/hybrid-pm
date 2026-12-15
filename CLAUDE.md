@@ -46,6 +46,13 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   every service method checks access via `projectFor`/`requireFor`. FKs ignore RLS, so
   references (parent, portfolio, owner, sprint) are checked in code.
   Writes append to `audit_log`. PATCH = merge patch via `Opt[T]`.
+- Project info ("Künye" tab, `ProjectInfo.tsx`, ADR 0034): project-wide settings. Currency and reporting currency
+  can change: nothing is rewritten, amounts convert via FX; baseline costs with the rate of the day taken
+  (`baselineFX`), else no cost variance + warning, EV 422.
+- Users ↔ resources: `PATCH /resources/{id} {user_id}` links/unlinks (one resource per user); members carry
+  `resource_id/name/role`, resources `user_name/email`.
+- Web numbers: `num()` (grouped, up to 2 decimals), `fixed()` / `money()` (exactly 2), `parseNum()`; money and
+  hour inputs use `NumberInput` (live thousands mask, locale decimal mark).
 - `internal/auth/apitoken.go` — API tokens + service accounts (FR-1002, ADR 0030): `hpmt_<tenant>.<secret>`
   bearer, sha256 stored, acts as its user narrowed by scope (`read` = GET only, enforced in `authenticate`;
   `Principal.TokenID/Scope`). Tokens cannot manage tokens or passwords. `app_user.kind = 'service'`:
@@ -83,7 +90,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/timesheet.go` — timesheet (ADR 0017): own entries on the caller's
   resource (auto-created), cost snapshot on entry, <= 24 h/day, weekly submit, approval by
   project pm (admin/pmo all; only admin self-approves). Approved rows locked by trigger.
-  Web `Timesheet.tsx` = "Zaman çizelgesi" tab of "İşlerim".
+  Web `Timesheet.tsx` = "Zaman çizelgesi" tab of "İşlerim". ADR 0035: `GET /timesheet/items?q=` = searchable
+  item picker (`ItemPicker.tsx`); `approvers` per project (pms, else admin/PMO) on the sheet and submit answer;
+  notifications `time_submitted` / `time_approved`; approvals on their own "Onaylar" tab, pending badge on İşlerim.
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.

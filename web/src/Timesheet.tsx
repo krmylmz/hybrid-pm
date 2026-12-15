@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type Me, type ProjectApprovers, type TimeEntry, type Timesheet as Sheet, type TimesheetRow } from './api'
 import ItemPicker from './ItemPicker'
-import { t, locale } from './i18n'
+import { t, locale, dmy } from './i18n'
 
 // Weekly timesheet (FR-503, FR-505..507, ADR 0017). People log hours per
 // work item and day, update the remaining work, and send the week for
@@ -386,7 +386,7 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
                       <td>
                         <input type="checkbox" aria-label={t('{work_item_key} {date} seç', { work_item_key: e.work_item_key, date: e.date })} checked={picked.has(e.id)} onChange={(ev) => toggle([e.id], ev.target.checked)} />
                       </td>
-                      <td>{e.date}</td>
+                      <td>{dmy(e.date)}</td>
                       <td>
                         <span className="muted">{e.work_item_key}</span> {e.work_item_title}
                       </td>

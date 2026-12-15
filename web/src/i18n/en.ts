@@ -814,6 +814,7 @@ const en: Record<string, string> = {
   'Onayınızı bekleyen kayıt yok. Yöneticisi olduğunuz projelerde gönderilen zaman burada görünür.': 'Nothing waits for your approval. Time submitted in projects you manage shows here.',
   'Onayınızı bekleyen zaman': 'Time waiting for your approval',
   'Zaman girişi onaylandı': 'Time entry approved',
+  '{n} kayıt · {hours} saat': '{n} entries · {hours} h',
 }
 
 export default en

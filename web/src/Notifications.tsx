@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, NOTIFICATION_LABEL, type AppNotification, type NotificationPage, type Project } from './api'
 import WorkItemPanel from './WorkItemPanel'
 import { goTo } from './nav'
-import { t, locale } from './i18n'
+import { t, locale, num } from './i18n'
 
 const POLL_MS = 60_000
 
@@ -12,6 +12,14 @@ function ago(s: string): string {
   if (min < 60) return t('{min} dk önce', { min })
   if (min < 24 * 60) return t('{v} sa önce', { v: Math.round(min / 60) })
   return new Date(s).toLocaleDateString(locale, { day: 'numeric', month: 'short' })
+}
+
+// bodyText words the server's language-neutral time summaries ("2 × 13.5 h")
+// in the reader's language and number format.
+function bodyText(n: AppNotification): string {
+  const m = /^(\d+) × ([\d.]+) h$/.exec(n.body ?? '')
+  if (!m || !n.kind.startsWith('time_')) return n.body ?? ''
+  return t('{n} kayıt · {hours} saat', { n: m[1], hours: num(Number(m[2])) })
 }
 
 // Notification center (FR-901): a bell with the unread count in the top
@@ -100,7 +108,7 @@ export default function Notifications() {
                       <span className="muted notif-ago">{ago(n.created_at)}</span>
                     </span>
                     <span className="notif-title">{n.title}</span>
-                    {n.body && <span className="notif-body">{n.body}</span>}
+                    {n.body && <span className="notif-body">{bodyText(n)}</span>}
                   </button>
                 </li>
               ))}

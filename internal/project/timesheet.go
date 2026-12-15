@@ -492,6 +492,7 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitR
 				return err
 			}
 		}
+		sort.Slice(out.Approvers, func(i, j int) bool { return out.Approvers[i].ProjectKey < out.Approvers[j].ProjectKey })
 		return nil
 	})
 	out.Submitted = n
