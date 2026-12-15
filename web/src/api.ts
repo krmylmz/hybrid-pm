@@ -154,6 +154,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export type UserAdmin = User & {
   status: 'invited' | 'active' | 'disabled'
+  kind?: 'human' | 'service'
   created_at: string
   last_login_at: string | null
 }
@@ -613,4 +614,19 @@ export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   deadline_soon: 'Son tarih yaklaşıyor',
   milestone_soon: 'Kilometre taşı yaklaşıyor',
   budget_threshold: 'Bütçe eşiği aşıldı',
+}
+
+// API tokens and service accounts (FR-1002).
+export type ApiToken = {
+  id: string
+  name: string
+  scope: 'read' | 'write'
+  prefix: string
+  user_id: string
+  user: string
+  user_kind: 'human' | 'service'
+  created_at: string
+  expires_at: string
+  last_used_at: string | null
+  revoked_at: string | null
 }

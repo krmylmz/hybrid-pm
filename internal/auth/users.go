@@ -34,15 +34,16 @@ func (p Principal) IsAdmin() bool { return p.Role == "admin" }
 type UserAdmin struct {
 	User
 	Status      string     `json:"status"`
+	Kind        string     `json:"kind"` // human or service (API-only account, ADR 0030)
 	CreatedAt   time.Time  `json:"created_at"`
 	LastLoginAt *time.Time `json:"last_login_at"`
 }
 
-const userAdminCols = `id, email, display_name, role, locale, time_zone, status, created_at, last_login_at`
+const userAdminCols = `id, email, display_name, role, locale, time_zone, status, kind, created_at, last_login_at`
 
 func scanUserAdmin(row pgx.Row) (UserAdmin, error) {
 	var u UserAdmin
-	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Locale, &u.TimeZone, &u.Status, &u.CreatedAt, &u.LastLoginAt)
+	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Locale, &u.TimeZone, &u.Status, &u.Kind, &u.CreatedAt, &u.LastLoginAt)
 	return u, err
 }
 
@@ -289,6 +290,9 @@ func (s *Service) UpdateUser(ctx context.Context, p Principal, userID string, in
 		}
 		if in.Role != nil {
 			after.Role = *in.Role
+			if before.Kind == "service" && after.Role == "admin" {
+				return apperr.Invalid("role", "a service account cannot be an admin")
+			}
 		}
 		if in.Status != nil {
 			switch {
@@ -302,7 +306,7 @@ func (s *Service) UpdateUser(ctx context.Context, p Principal, userID string, in
 					return err
 				}
 				after.Status = "active"
-				if !hasPassword {
+				if !hasPassword && before.Kind != "service" {
 					after.Status = "invited"
 				}
 			default:

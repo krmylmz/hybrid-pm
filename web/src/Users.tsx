@@ -91,7 +91,7 @@ export default function Users({ meId }: { meId: string }) {
           {users.map((u) => (
             <tr key={u.id}>
               <td>{u.display_name}</td>
-              <td>{u.email}</td>
+              <td>{u.kind === 'service' ? <span className="muted">Servis hesabı (API)</span> : u.email}</td>
               <td>
                 <select value={u.role} disabled={u.status === 'disabled'} onChange={(e) => void patch(u, { role: e.target.value as Role })}>
                   {ROLES.map((r) => (

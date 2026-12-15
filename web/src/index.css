@@ -373,3 +373,7 @@ button.danger { background: #d92d20; color: #fff; border-color: #d92d20; }
 .il-row.cursor { box-shadow: inset 3px 0 0 #2563eb; }
 .il-row.crit { font-weight: 600; }
 .il-title .link { text-align: left; }
+
+/* API tokens (FR-1002) */
+.token-secret { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin: 8px 0; border: 1px solid #12b76a; background: rgb(18 183 106 / 0.08); border-radius: 6px; }
+.token-secret code { word-break: break-all; font-size: 12px; }

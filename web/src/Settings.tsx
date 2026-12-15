@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from './api'
 import FXRates from './FXRates'
 import NotificationPrefs from './NotificationPrefs'
+import ApiTokens from './ApiTokens'
 import Users from './Users'
 
 // Account settings: own password (FR-101); notification channels (FR-902); exchange rates (FR-606); user administration for admins (FR-105).
@@ -60,6 +61,7 @@ export default function Settings({ me }: { me: Me }) {
       </form>
       <NotificationPrefs />
       <FXRates me={me} />
+      <ApiTokens me={me} />
       {me.user.role === 'admin' && <Users meId={me.user.id} />}
     </section>
   )

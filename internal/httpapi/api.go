@@ -129,6 +129,11 @@ func (a *api) routes(mux *http.ServeMux) {
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, a.authenticate(a.authorize(fn))) }
 	// self: the caller's own settings, which read-only roles may change too.
 	self := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, a.authenticate(fn)) }
+	// API tokens and service accounts (FR-1002): managed from a session.
+	self("GET /api/v1/api-tokens", a.listTokens)
+	self("POST /api/v1/api-tokens", a.createToken)
+	self("DELETE /api/v1/api-tokens/{id}", a.revokeToken)
+	h("POST /api/v1/service-accounts", a.createServiceAccount)
 	// Notifications (FR-901..FR-903): the caller's own center, channels and watching.
 	self("GET /api/v1/notifications", a.listNotifications)
 	self("POST /api/v1/notifications/read", a.readNotifications)
@@ -286,6 +291,11 @@ func (a *api) authenticate(next http.Handler) http.Handler {
 		p, err := a.auth.Authenticate(r.Context(), token)
 		if err != nil {
 			a.fail(w, r, err)
+			return
+		}
+		// A read-scoped API token never writes, not even personal settings.
+		if p.Scope == "read" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeError(w, http.StatusForbidden, "token_read_only", "this API token is read-only")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
