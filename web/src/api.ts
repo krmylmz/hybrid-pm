@@ -90,10 +90,12 @@ export type WorkItem = {
 export type ScheduledItem = {
   id: string
   key: string
+  // Multi-project Gantt (FR-410): the item's project; project rows have type 'project'.
+  project_key?: string
   parent_id: string | null
   wbs: string
   title: string
-  type: ItemType
+  type: ItemType | 'project'
   summary: boolean
   duration_days: number
   duration_estimated?: boolean
