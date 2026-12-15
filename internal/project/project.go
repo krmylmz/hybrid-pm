@@ -376,6 +376,9 @@ func mapDBError(err error) error {
 	if errors.As(err, &pg) {
 		switch pg.Code {
 		case "23514": // check_violation
+			if pg.ConstraintName == "work_item_check2" {
+				return apperr.Invalid("constraint_date", "required with every constraint_type except asap, and not allowed with asap")
+			}
 			return apperr.Invalid(pg.ConstraintName, "violates a rule: %s", pg.ConstraintName)
 		case "23503": // foreign_key_violation
 			return apperr.Invalid(pg.ConstraintName, "refers to a row that does not exist")

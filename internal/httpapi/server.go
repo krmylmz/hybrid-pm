@@ -108,7 +108,8 @@ func NewHandler(d Deps) http.Handler {
 		noDB := func(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "no_database", "this server runs without a database")
 		}
-		for _, p := range []string{"/api/v1/auth/", "/api/v1/projects", "/api/v1/projects/", "/api/v1/work-items/"} {
+		for _, p := range []string{"/api/v1/auth/", "/api/v1/projects", "/api/v1/projects/", "/api/v1/work-items/",
+			"/api/v1/dependencies/", "/api/v1/users", "/api/v1/users/"} {
 			mux.HandleFunc(p, noDB)
 		}
 	}

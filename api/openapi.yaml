@@ -324,6 +324,109 @@ paths:
               schema: { $ref: "#/components/schemas/WorkItem" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /projects/{key}/dependencies:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listDependencies
+      summary: Dependencies of the project's work items (FR-307)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Dependency" } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createDependency
+      summary: Link two work items of the project (FR-307)
+      description: |
+        Both items must be live items of this project; an item cannot depend
+        on itself or on its own ancestor/descendant. A link that would close
+        a cycle is refused (409 dependency_cycle); links to or from a summary
+        count for all of its leaves.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [predecessor, successor]
+              properties:
+                predecessor: { type: string, description: UUID or key }
+                successor: { type: string, description: UUID or key }
+                type: { $ref: "#/components/schemas/DepType" }
+                lag_days: { type: integer, default: 0, minimum: -2600, maximum: 2600 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dependency" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /dependencies/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: updateDependency
+      summary: Change a dependency's type or lag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { $ref: "#/components/schemas/DepType" }
+                lag_days: { type: integer }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dependency" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteDependency
+      summary: Remove a dependency
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+  /projects/{key}/schedule:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: previewSchedule
+      summary: Compute the schedule without saving (CPM; FR-401..404)
+      description: |
+        Forward and backward pass from the project start date over the
+        project calendar (Mon-Fri without one). Leaves are scheduled; summary
+        items span their children. Needs the project start_date (422 otherwise).
+      responses:
+        "200":
+          description: Computed schedule
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduleResult" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: runSchedule
+      summary: Compute the schedule and store start/finish dates on every work item
+      responses:
+        "200":
+          description: Computed and saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduleResult" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /work-items/{ref}:
     parameters:
       - { name: ref, in: path, required: true, schema: { type: string }, description: "UUID or key, e.g. HPM-42" }
@@ -573,6 +676,49 @@ components:
     WorkItemType:
       type: string
       enum: [phase, epic, feature, story, task, subtask, bug, milestone]
+    ConstraintType:
+      type: string
+      enum: [asap, start_no_earlier_than, finish_no_later_than, must_start_on]
+      default: asap
+    DepType: { type: string, enum: [FS, SS, FF, SF], default: FS }
+    Dependency:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        predecessor_id: { type: string, format: uuid }
+        predecessor_key: { type: string }
+        successor_id: { type: string, format: uuid }
+        successor_key: { type: string }
+        type: { $ref: "#/components/schemas/DepType" }
+        lag_days: { type: integer, description: "Working days; negative = lead" }
+    ScheduledItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        wbs: { type: string }
+        title: { type: string }
+        type: { $ref: "#/components/schemas/WorkItemType" }
+        summary: { type: boolean, description: "Has children: dates roll up from them" }
+        duration_days: { type: integer }
+        duration_estimated: { type: boolean, description: "No duration_days on the item; 1 day assumed" }
+        start_date: { type: string, format: date, description: Early start }
+        finish_date: { type: string, format: date, description: Early finish }
+        late_start: { type: string, format: date }
+        late_finish: { type: string, format: date }
+        total_float: { type: integer, description: Working days }
+        critical: { type: boolean }
+        warnings: { type: array, items: { type: string }, description: "must_start_on not met, finish_no_later_than or deadline missed" }
+    ScheduleResult:
+      type: object
+      properties:
+        project_key: { type: string }
+        start_date: { type: string, format: date }
+        finish_date: { type: string, format: date, description: Computed project finish }
+        saved: { type: boolean }
+        changed: { type: integer, description: Items whose stored dates changed }
+        warnings: { type: array, items: { type: string } }
+        items: { type: array, items: { $ref: "#/components/schemas/ScheduledItem" } }
     WorkItem:
       type: object
       required: [id, key, type, title, status]
@@ -595,6 +741,8 @@ components:
         story_points: { type: [number, "null"], description: "Independent of hours (ADR 0004)" }
         sprint_id: { type: [string, "null"], format: uuid }
         duration_days: { type: [integer, "null"], minimum: 0 }
+        constraint_type: { $ref: "#/components/schemas/ConstraintType" }
+        constraint_date: { type: [string, "null"], format: date, description: "Set with every constraint_type except asap" }
         sort_order: { type: number, description: Order among siblings }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -612,6 +760,8 @@ components:
         finish_date: { type: string, format: date }
         deadline: { type: string, format: date }
         duration_days: { type: integer, minimum: 0, description: "0 for milestones" }
+        constraint_type: { $ref: "#/components/schemas/ConstraintType" }
+        constraint_date: { type: string, format: date }
         estimate_hours: { type: number, minimum: 0 }
         remaining_hours: { type: number, minimum: 0 }
         story_points: { type: number, minimum: 0 }
@@ -631,6 +781,8 @@ components:
         finish_date: { type: [string, "null"], format: date }
         deadline: { type: [string, "null"], format: date }
         duration_days: { type: [integer, "null"] }
+        constraint_type: { $ref: "#/components/schemas/ConstraintType" }
+        constraint_date: { type: [string, "null"], format: date, description: "Setting constraint_type to asap clears it" }
         estimate_hours: { type: [number, "null"] }
         remaining_hours: { type: [number, "null"] }
         story_points: { type: [number, "null"] }

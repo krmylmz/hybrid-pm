@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ITEM_TYPES, type ItemType, type Project, type WorkItem } from './api'
+import { api, ApiError, ITEM_TYPES, type ItemType, type Project, type ScheduleResult, type WorkItem } from './api'
 
 const TYPE_LABEL: Record<ItemType, string> = {
   phase: 'Faz',
@@ -98,6 +98,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
   const [items, setItems] = useState<WorkItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<{ type: ItemType; title: string; parent_id: string }>({ type: 'task', title: '', parent_id: '' })
+  const [sched, setSched] = useState<ScheduleResult | null>(null)
 
   const load = useCallback(() => {
     api<{ items: WorkItem[] }>('GET', `/projects/${projectKey}/work-items`)
@@ -121,6 +122,20 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       setError(err instanceof Error ? err.message : String(err))
     }
   }
+
+  // Runs the CPM scheduler and stores the dates (FR-401..404).
+  async function runSchedule() {
+    setError(null)
+    try {
+      setSched(await api<ScheduleResult>('POST', `/projects/${projectKey}/schedule`, {}))
+      load()
+    } catch (err) {
+      if (err instanceof ApiError && err.field === 'start_date') setError('Zamanlamak için önce projenin başlangıç tarihini girin.')
+      else setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  const critical = new Set((sched?.items ?? []).filter((i) => i.critical).map((i) => i.id))
+  const warnings = new Map((sched?.items ?? []).filter((i) => i.warnings?.length).map((i) => [i.id, i.warnings!.join('; ')]))
 
   async function remove(w: WorkItem) {
     try {
@@ -157,8 +172,17 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
             ))}
         </select>
         <button className="primary">Ekle</button>
+        <button type="button" onClick={() => void runSchedule()}>
+          Zamanla
+        </button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
+      {sched && (
+        <p className="muted">
+          Planlanan bitiş: {sched.finish_date} · {sched.changed} öğenin tarihi değişti · kritik yoldaki öğeler kalın
+          {sched.warnings?.length ? ` · ${sched.warnings.join('; ')}` : ''}
+        </p>
+      )}
       {items === null ? (
         <p className="muted">Yükleniyor…</p>
       ) : items.length === 0 ? (
@@ -172,6 +196,9 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
               <th>Tip</th>
               <th>Başlık</th>
               <th>Durum</th>
+              <th>Süre (gün)</th>
+              <th>Başlangıç</th>
+              <th>Bitiş</th>
               <th>Tahmin (sa)</th>
               <th>SP</th>
               <th />
@@ -179,12 +206,18 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
           </thead>
           <tbody>
             {items.map((w) => (
-              <tr key={w.id}>
+              <tr key={w.id} style={critical.has(w.id) ? { fontWeight: 600 } : undefined} title={warnings.get(w.id)}>
                 <td>{w.wbs}</td>
                 <td>{w.key}</td>
                 <td>{TYPE_LABEL[w.type]}</td>
                 <td style={{ paddingLeft: 8 + (w.wbs.split('.').length - 1) * 16 }}>{w.title}</td>
                 <td>{w.status}</td>
+                <td>{w.duration_days ?? ''}</td>
+                <td>{w.start_date ?? ''}</td>
+                <td>
+                  {w.finish_date ?? ''}
+                  {warnings.has(w.id) ? ' ⚠' : ''}
+                </td>
                 <td>{w.estimate_hours ?? ''}</td>
                 <td>{w.story_points ?? ''}</td>
                 <td>

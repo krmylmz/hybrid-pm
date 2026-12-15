@@ -18,20 +18,25 @@ import (
 // WorkItem is one node of the project's work breakdown: a phase, epic,
 // feature, story, task, subtask, bug or milestone (FR-301).
 type WorkItem struct {
-	ID             string    `json:"id"`
-	Key            string    `json:"key"` // <project key>-<seq>, e.g. HPM-42
-	ProjectKey     string    `json:"project_key"`
-	ParentID       *string   `json:"parent_id"`
-	WBS            string    `json:"wbs"` // 1.2.3, from position among siblings (FR-303)
-	Type           string    `json:"type"`
-	Title          string    `json:"title"`
-	Description    *string   `json:"description"`
-	Status         string    `json:"status"`
-	Priority       int       `json:"priority"`
-	StartDate      *string   `json:"start_date"`
-	FinishDate     *string   `json:"finish_date"`
-	Deadline       *string   `json:"deadline"`
-	DurationDays   *int      `json:"duration_days"`
+	ID           string  `json:"id"`
+	Key          string  `json:"key"` // <project key>-<seq>, e.g. HPM-42
+	ProjectKey   string  `json:"project_key"`
+	ParentID     *string `json:"parent_id"`
+	WBS          string  `json:"wbs"` // 1.2.3, from position among siblings (FR-303)
+	Type         string  `json:"type"`
+	Title        string  `json:"title"`
+	Description  *string `json:"description"`
+	Status       string  `json:"status"`
+	Priority     int     `json:"priority"`
+	StartDate    *string `json:"start_date"`
+	FinishDate   *string `json:"finish_date"`
+	Deadline     *string `json:"deadline"`
+	DurationDays *int    `json:"duration_days"`
+	// ConstraintType: asap (default), start_no_earlier_than,
+	// finish_no_later_than or must_start_on; ConstraintDate is set with any
+	// type except asap (FR-404).
+	ConstraintType string    `json:"constraint_type"`
+	ConstraintDate *string   `json:"constraint_date"`
 	EstimateHours  *float64  `json:"estimate_hours"`
 	RemainingHours *float64  `json:"remaining_hours"`
 	StoryPoints    *float64  `json:"story_points"` // independent of hours (ADR 0004)
@@ -55,6 +60,8 @@ type WorkItemCreate struct {
 	FinishDate     *string  `json:"finish_date"`
 	Deadline       *string  `json:"deadline"`
 	DurationDays   *int     `json:"duration_days"`
+	ConstraintType string   `json:"constraint_type"`
+	ConstraintDate *string  `json:"constraint_date"`
 	EstimateHours  *float64 `json:"estimate_hours"`
 	RemainingHours *float64 `json:"remaining_hours"`
 	StoryPoints    *float64 `json:"story_points"`
@@ -75,6 +82,8 @@ type WorkItemPatch struct {
 	FinishDate     Opt[string]  `json:"finish_date"`
 	Deadline       Opt[string]  `json:"deadline"`
 	DurationDays   Opt[int]     `json:"duration_days"`
+	ConstraintType Opt[string]  `json:"constraint_type"`
+	ConstraintDate Opt[string]  `json:"constraint_date"`
 	EstimateHours  Opt[float64] `json:"estimate_hours"`
 	RemainingHours Opt[float64] `json:"remaining_hours"`
 	StoryPoints    Opt[float64] `json:"story_points"`
@@ -85,19 +94,22 @@ type WorkItemPatch struct {
 var (
 	itemTypes = map[string]bool{"phase": true, "epic": true, "feature": true, "story": true,
 		"task": true, "subtask": true, "bug": true, "milestone": true}
+	constraintTypes = map[string]bool{"asap": true, "start_no_earlier_than": true,
+		"finish_no_later_than": true, "must_start_on": true}
 	statusRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	itemRefRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,9})-([1-9][0-9]{0,17})$`)
 )
 
 const itemCols = `w.id, p.key, w.parent_id, w.item_type, w.title, w.description, w.status, w.priority,
 	to_char(w.start_date, 'YYYY-MM-DD'), to_char(w.finish_date, 'YYYY-MM-DD'), to_char(w.deadline, 'YYYY-MM-DD'),
-	w.duration_days, w.estimate_hours::float8, w.remaining_hours::float8, w.story_points::float8,
+	w.duration_days, w.constraint_type, to_char(w.constraint_date, 'YYYY-MM-DD'), w.estimate_hours::float8, w.remaining_hours::float8, w.story_points::float8,
 	w.sprint_id, w.sort_order, w.created_at, w.updated_at, w.seq, w.path::text`
 
 func scanItem(row pgx.Row) (WorkItem, error) {
 	var w WorkItem
 	err := row.Scan(&w.ID, &w.ProjectKey, &w.ParentID, &w.Type, &w.Title, &w.Description, &w.Status, &w.Priority,
-		&w.StartDate, &w.FinishDate, &w.Deadline, &w.DurationDays, &w.EstimateHours, &w.RemainingHours,
+		&w.StartDate, &w.FinishDate, &w.Deadline, &w.DurationDays,
+		&w.ConstraintType, &w.ConstraintDate, &w.EstimateHours, &w.RemainingHours,
 		&w.StoryPoints, &w.SprintID, &w.SortOrder, &w.CreatedAt, &w.UpdatedAt, &w.seq, &w.path)
 	w.Key = w.ProjectKey + "-" + strconv.FormatInt(w.seq, 10)
 	return w, err
@@ -232,6 +244,21 @@ func getItem(ctx context.Context, tx pgx.Tx, ref string, forUpdate bool) (WorkIt
 	return w, err
 }
 
+// checkConstraint validates a scheduling constraint: asap has no date,
+// every other type needs one.
+func checkConstraint(typ string, date *string) error {
+	if !constraintTypes[typ] {
+		return apperr.Invalid("constraint_type", "one of asap, start_no_earlier_than, finish_no_later_than, must_start_on")
+	}
+	if err := checkDate("constraint_date", date); err != nil {
+		return err
+	}
+	if (typ == "asap") != (date == nil) {
+		return apperr.Invalid("constraint_date", "required with every constraint_type except asap, and not allowed with asap")
+	}
+	return nil
+}
+
 func validateTitle(t string) (string, error) {
 	t = trimmed(t)
 	if t == "" || len(t) > 500 {
@@ -270,6 +297,12 @@ func (in *WorkItemCreate) validate() error {
 	}
 	if in.Type == "milestone" && in.DurationDays != nil && *in.DurationDays != 0 {
 		return apperr.Invalid("duration_days", "a milestone has duration 0")
+	}
+	if in.ConstraintType == "" {
+		in.ConstraintType = "asap"
+	}
+	if err := checkConstraint(in.ConstraintType, in.ConstraintDate); err != nil {
+		return err
 	}
 	for f, v := range map[string]*float64{"estimate_hours": in.EstimateHours, "remaining_hours": in.RemainingHours, "story_points": in.StoryPoints} {
 		if err := checkNonNeg(f, v); err != nil {
@@ -334,13 +367,14 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 		err = tx.QueryRow(ctx, `
 			INSERT INTO work_item (tenant_id, project_id, parent_id, item_type, seq, path, sort_order,
 				title, description, status, priority, start_date, finish_date, deadline, duration_days,
-				estimate_hours, remaining_hours, story_points, sprint_id, created_by)
+				estimate_hours, remaining_hours, story_points, sprint_id, created_by, constraint_type, constraint_date)
 			VALUES (app.current_tenant(), $1, $2, $3, $4, $5::ltree, $6, $7, $8, $9, $10,
-				$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19)
+				$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19, $20, $21::date)
 			RETURNING id`,
 			p.ID, in.ParentID, in.Type, seq, path, *in.SortOrder, in.Title, in.Description, in.Status, priority,
 			in.StartDate, in.FinishDate, in.Deadline, in.DurationDays,
-			in.EstimateHours, in.RemainingHours, in.StoryPoints, in.SprintID, nilIfEmpty(a.UserID)).Scan(&id)
+			in.EstimateHours, in.RemainingHours, in.StoryPoints, in.SprintID, nilIfEmpty(a.UserID),
+			in.ConstraintType, in.ConstraintDate).Scan(&id)
 		if err != nil {
 			return mapDBError(err)
 		}
@@ -402,6 +436,23 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 			return WorkItem{}, apperr.Invalid("duration_days", "must not be negative")
 		}
 		u.set("duration_days", "", in.DurationDays.arg())
+	}
+	if in.ConstraintType.Set || in.ConstraintDate.Set {
+		if in.ConstraintType.Set && (!in.ConstraintType.Valid || !constraintTypes[in.ConstraintType.V]) {
+			return WorkItem{}, apperr.Invalid("constraint_type", "one of asap, start_no_earlier_than, finish_no_later_than, must_start_on")
+		}
+		if err := checkOptDate("constraint_date", in.ConstraintDate); err != nil {
+			return WorkItem{}, err
+		}
+		if in.ConstraintType.Set {
+			u.set("constraint_type", "", in.ConstraintType.V)
+			if in.ConstraintType.V == "asap" && !in.ConstraintDate.Set {
+				u.set("constraint_date", "::date", nil) // asap carries no date
+			}
+		}
+		if in.ConstraintDate.Set {
+			u.set("constraint_date", "::date", in.ConstraintDate.arg())
+		}
 	}
 	for _, n := range []struct {
 		col string

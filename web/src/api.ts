@@ -58,6 +58,17 @@ export type WorkItem = {
   status: string
   estimate_hours: number | null
   story_points: number | null
+  duration_days: number | null
+  start_date: string | null
+  finish_date: string | null
+}
+
+export type ScheduleResult = {
+  finish_date: string
+  saved: boolean
+  changed: number
+  warnings?: string[]
+  items: { id: string; key: string; critical: boolean; total_float: number; warnings?: string[] }[]
 }
 
 export const ROLES = ['admin', 'pmo', 'pm', 'member', 'viewer', 'guest'] as const
