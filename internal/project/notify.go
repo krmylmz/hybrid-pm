@@ -96,7 +96,16 @@ func clip(s string, n int) string {
 // notify writes n for each user who is active, is not the actor and can
 // still see the project, applying their preferences (no row = in app on,
 // e-mail by the kind's default). A user with both channels off gets nothing.
+type quietKey struct{}
+
+// quiet marks a context whose writes send no notifications (bulk imports,
+// which would otherwise send one per created item).
+func quiet(ctx context.Context) context.Context { return context.WithValue(ctx, quietKey{}, true) }
+
 func notify(ctx context.Context, tx pgx.Tx, a Actor, users []string, n note) error {
+	if ctx.Value(quietKey{}) != nil {
+		return nil
+	}
 	users = slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(users))), func(u string) bool {
 		return u == "" || u == a.UserID
 	})

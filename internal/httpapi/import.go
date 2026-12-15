@@ -29,6 +29,26 @@ func (a *api) importMSProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, res)
 }
 
+func (a *api) importJira(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CSV    string `json:"csv"`
+		DryRun bool   `json:"dry_run"`
+	}
+	if !decodeMax(w, r, &in, importMaxBytes) {
+		return
+	}
+	res, err := a.projects.ImportJira(r.Context(), actor(r), r.PathValue("key"), []byte(in.CSV), in.DryRun)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	status := http.StatusCreated
+	if in.DryRun {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, res)
+}
+
 func (a *api) exportMSProject(w http.ResponseWriter, r *http.Request) {
 	name, data, err := a.projects.ExportMSProject(r.Context(), actor(r), r.PathValue("key"))
 	if err != nil {

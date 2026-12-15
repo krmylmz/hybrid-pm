@@ -258,6 +258,7 @@ func (a *api) routes(mux *http.ServeMux) {
 	// MS Project XML (FR-1004): import {xml, dry_run} (managers), export as a file.
 	h("POST /api/v1/projects/{key}/import/msproject", a.importMSProject)
 	h("GET /api/v1/projects/{key}/export/msproject", a.exportMSProject)
+	h("POST /api/v1/projects/{key}/import/jira", a.importJira)
 	// Bulk edit (FR-310): {ids, patch} or {ids, delete: true}, all or nothing.
 	h("POST /api/v1/projects/{key}/work-items/bulk", a.bulkEditWorkItems)
 	// Capacity and resource load (FR-701, FR-702): ?from=&weeks= (<= 26).

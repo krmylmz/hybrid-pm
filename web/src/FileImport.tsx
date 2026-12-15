@@ -3,9 +3,16 @@ import { api } from './api'
 
 type Result = { dry_run: boolean; items: number; dependencies: number; warnings: string[] }
 
-// MS Project XML import (FR-1004): the file is checked first (dry run) and
-// only written after the user confirms what will be created.
-export default function MSProjectImport({ projectKey, onDone }: { projectKey: string; onDone: () => void }) {
+const KINDS = {
+  msproject: { label: 'MS Project', pick: 'İçe aktar (XML)', accept: '.xml,application/xml,text/xml', field: 'xml', exportLink: true },
+  jira: { label: 'Jira', pick: 'İçe aktar (CSV)', accept: '.csv,text/csv', field: 'csv', exportLink: false },
+}
+
+// File imports: MS Project XML (FR-1004) and Jira CSV (FR-1005). The file is
+// checked first (dry run) and only written after the user confirms what will
+// be created.
+export default function FileImport({ kind, projectKey, onDone }: { kind: keyof typeof KINDS; projectKey: string; onDone: () => void }) {
+  const k = KINDS[kind]
   const [xml, setXml] = useState<string | null>(null)
   const [fileName, setFileName] = useState('')
   const [check, setCheck] = useState<Result | null>(null)
@@ -34,7 +41,7 @@ export default function MSProjectImport({ projectKey, onDone }: { projectKey: st
     setBusy(true)
     setError(null)
     try {
-      const r = await api<Result>('POST', `/projects/${projectKey}/import/msproject`, { xml: text, dry_run: dryRun })
+      const r = await api<Result>('POST', `/projects/${projectKey}/import/${kind}`, { [k.field]: text, dry_run: dryRun })
       if (dryRun) setCheck(r)
       else {
         setDone(`${r.items} iş ve ${r.dependencies} bağımlılık içe aktarıldı.`)
@@ -52,12 +59,17 @@ export default function MSProjectImport({ projectKey, onDone }: { projectKey: st
 
   return (
     <span className="msp">
-      MS Project:{' '}
+      {k.label}:{' '}
       <label className="link msp-pick">
-        İçe aktar (XML)
-        <input type="file" accept=".xml,application/xml,text/xml" onChange={(e) => void pick(e)} hidden />
-      </label>{' '}
-      · <a href={`/api/v1/projects/${projectKey}/export/msproject`}>Dışa aktar</a>
+        {k.pick}
+        <input type="file" accept={k.accept} onChange={(e) => void pick(e)} hidden />
+      </label>
+      {k.exportLink && (
+        <>
+          {' '}
+          · <a href={`/api/v1/projects/${projectKey}/export/${kind}`}>Dışa aktar</a>
+        </>
+      )}
       {busy && <span className="muted"> · kontrol ediliyor…</span>}
       {error && (
         <span className="error" role="alert">
