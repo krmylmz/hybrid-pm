@@ -330,3 +330,4 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .dash-bar i { display: block; height: 100%; background: var(--accent); }
 .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .dash-grid h3 { font-size: 15px; margin: 8px 0; }
+a.chip { text-decoration: none; color: inherit; }
