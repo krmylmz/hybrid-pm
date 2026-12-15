@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, type Me } from './api'
 import Login from './Login'
+import AcceptInvite from './AcceptInvite'
 import Projects from './Projects'
 import ResetPassword from './ResetPassword'
 import Settings from './Settings'
@@ -29,6 +30,7 @@ export default function App() {
   // undefined = still checking the session; null = signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined)
   const [resetToken, setResetToken] = useState(() => linkToken('/reset-password'))
+  const [inviteToken, setInviteToken] = useState(() => linkToken('/accept-invite'))
   const [notice, setNotice] = useState<string | undefined>(undefined)
 
   useEffect(() => {
@@ -41,6 +43,17 @@ export default function App() {
       })
   }, [])
 
+  if (inviteToken)
+    return (
+      <AcceptInvite
+        token={inviteToken}
+        onDone={(signedIn) => {
+          window.history.replaceState(null, '', '/')
+          setInviteToken(null)
+          setMe(signedIn)
+        }}
+      />
+    )
   if (resetToken)
     return (
       <ResetPassword
@@ -115,7 +128,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         {active === 'projects' && me.user.id ? (
           <Projects />
         ) : active === 'settings' && me.user.id ? (
-          <Settings />
+          <Settings me={me} />
         ) : (
           <section className="placeholder">
             <p>Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.</p>

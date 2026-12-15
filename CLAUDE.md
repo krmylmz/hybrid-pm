@@ -42,6 +42,7 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   Writes append to `audit_log`. PATCH = merge patch via `Opt[T]`.
 - `internal/auth/reset.go` — `user_token` (single-use e-mailed links:
   password reset, invite), password reset/change; tokens go in the URL fragment.
+  `users.go` — invite/accept, user admin (admin-only; last active admin kept).
 - `internal/mail` — SMTP sender (STARTTLS required), dev `Log` sender, `Render`.
 - `internal/ratelimit` — in-memory fixed-window counters (per instance) for
   sign-in / sign-up limits; `httpapi.RateLimits` holds the numbers.
@@ -75,5 +76,4 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: user invite/admin (FR-105),
-  project-level roles (FR-106), dependencies + scheduling API (FR-307, FR-4xx).
+- Next: project-level roles (FR-106), dependencies + scheduling API (FR-307, FR-4xx).

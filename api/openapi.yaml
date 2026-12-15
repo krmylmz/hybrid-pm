@@ -146,6 +146,52 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/TooManyAttempts" }
+  /auth/invite/inspect:
+    post:
+      operationId: inspectInvite
+      summary: Show the invitation behind a token without using it (FR-105)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: Invitation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InviteInfo" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/TooManyAttempts" }
+  /auth/invite/accept:
+    post:
+      operationId: acceptInvite
+      summary: Accept an invitation, set a password and sign in (FR-105)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 10, maxLength: 256 }
+                display_name: { type: string, description: Optional; keeps the invited name when empty }
+      responses:
+        "200":
+          description: Accepted and signed in (sets hpm_session)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/TooManyAttempts" }
   /auth/logout:
     post:
       operationId: logout
@@ -313,6 +359,90 @@ paths:
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/Error" }
+  /users:
+    get:
+      operationId: listUsers
+      summary: Users of the organization (FR-105); every role except guest
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/UserAdmin" } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: inviteUser
+      summary: Invite a user by e-mail (admin only, FR-105)
+      description: Creates the user with status invited and e-mails a link `<PUBLIC_URL>/accept-invite#token=...`, valid 7 days, single use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, display_name]
+              properties:
+                email: { type: string, format: email }
+                display_name: { type: string }
+                role: { $ref: "#/components/schemas/Role" }
+      responses:
+        "201":
+          description: Invited
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserAdmin" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /users/{id}:
+    patch:
+      operationId: updateUser
+      summary: Change a user's name, role or status (admin only, FR-105)
+      description: |
+        status: active | disabled. Disabling ends the user's sessions and
+        cancels a pending invitation; re-enabling a user who never accepted
+        puts them back to invited. The last active admin cannot be demoted
+        or disabled (409 last_admin).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                role: { $ref: "#/components/schemas/Role" }
+                status: { type: string, enum: [active, disabled] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserAdmin" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /users/{id}/resend-invite:
+    post:
+      operationId: resendInvite
+      summary: Send a new invitation link; older links stop working (admin only, FR-105)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserAdmin" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: hpm_session }
@@ -344,6 +474,27 @@ components:
             code: { type: string, examples: [not_found, invalid, unauthenticated, forbidden, key_taken, project_archived] }
             message: { type: string }
             field: { type: string, description: Set on 422 validation errors }
+    Role: { type: string, enum: [admin, pmo, pm, member, viewer, guest], default: member }
+    UserAdmin:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        locale: { type: string }
+        time_zone: { type: string }
+        status: { type: string, enum: [invited, active, disabled] }
+        created_at: { type: string, format: date-time }
+        last_login_at: { type: [string, "null"], format: date-time }
+    InviteInfo:
+      type: object
+      properties:
+        email: { type: string }
+        display_name: { type: string }
+        tenant_name: { type: string }
+        tenant_slug: { type: string }
+        invited_by: { type: string }
     Version:
       type: object
       required: [version, commit]

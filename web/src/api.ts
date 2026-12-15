@@ -59,3 +59,22 @@ export type WorkItem = {
   estimate_hours: number | null
   story_points: number | null
 }
+
+export const ROLES = ['admin', 'pmo', 'pm', 'member', 'viewer', 'guest'] as const
+export type Role = (typeof ROLES)[number]
+export const ROLE_LABELS: Record<Role, string> = {
+  admin: 'Yönetici',
+  pmo: 'PMO',
+  pm: 'Proje yöneticisi',
+  member: 'Üye',
+  viewer: 'İzleyici',
+  guest: 'Misafir',
+}
+
+export type UserAdmin = User & {
+  status: 'invited' | 'active' | 'disabled'
+  created_at: string
+  last_login_at: string | null
+}
+
+export type InviteInfo = { email: string; display_name: string; tenant_name: string; tenant_slug: string; invited_by?: string }

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { api, ApiError } from './api'
+import { api, ApiError, type Me } from './api'
+import Users from './Users'
 
-// Account settings. For now: change own password (FR-101).
-export default function Settings() {
+// Account settings: own password (FR-101); user administration for admins (FR-105).
+export default function Settings({ me }: { me: Me }) {
   const [form, setForm] = useState({ current: '', next: '', repeat: '' })
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,6 +56,7 @@ export default function Settings() {
           Kaydet
         </button>
       </form>
+      {me.user.role === 'admin' && <Users meId={me.user.id} />}
     </section>
   )
 }
