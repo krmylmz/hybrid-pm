@@ -103,6 +103,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- No API/UI for FX rates or time entries yet (inserted in the DB / tests).
+- FX rates: `internal/project/fx.go`, `GET/PUT /fx-rates`, Settings screen (admin/pmo write).
+- No API/UI for time entries yet (inserted in the DB / tests); planned next.
 - No portfolio/program API or UI yet (`/gantt?portfolio=` reads existing rows).
-- Next: virtualised list view, percent-complete history for an EV curve, FX and time entry APIs. Portfolio-level roles and custom permission matrix (FR-107) later.
+- Deferred by RAYS until after phase 1 and 2 testing: percent-complete history (EV curve).
+- Next: time entry (timesheet) screen with approval, virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.

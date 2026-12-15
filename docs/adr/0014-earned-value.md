@@ -33,8 +33,9 @@ FR-607: PV, EV, AC, CPI, SPI, EAC, ETC. FR-805: kazanılmış değer grafikleri
 ## Varsayımlar (onay bekleyen)
 
 - Tamamlanma yüzdesinin geçmişi tutulmuyor; bu yüzden EV eğrisi yok, yalnızca
-  bugünkü değer var. Geçmiş için ileride haftalık durum anlık görüntüsü
-  (status snapshot) eklenebilir.
+  bugünkü değer var. **Karar (2026-12-15, RAYS):** geçmiş (haftalık durum
+  anlık görüntüsü) sonraki fazlara ertelendi; faz 1 ve faz 2 testlerinden
+  sonra yeniden değerlendirilecek.
 - Özet öğelerin kendi atamaları varsa kendi yüzdeleriyle kazanılır
   (alt öğelerden türetilmez).
 - AC yalnızca onaylı zaman girişlerinden; doğrudan giderler (FR-605) yok.

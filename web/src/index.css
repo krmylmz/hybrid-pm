@@ -196,3 +196,4 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .ev-chart .lbl { font-size: 11px; fill: var(--text); }
 .ev-tip { position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); white-space: nowrap; }
 .ev-tip b { font-weight: 600; }
+.wide-card { width: auto; max-width: 760px; margin-top: 16px; }

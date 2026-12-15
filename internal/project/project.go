@@ -389,7 +389,7 @@ func audit(ctx context.Context, tx pgx.Tx, a Actor, entity, id, action string, b
 	_, err = tx.Exec(ctx, `
 		INSERT INTO audit_log (tenant_id, actor_id, entity, entity_id, action, before, after)
 		VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`,
-		nilIfEmpty(a.UserID), entity, id, action, b, af)
+		nilIfEmpty(a.UserID), entity, nilIfEmpty(id), action, b, af)
 	return err
 }
 

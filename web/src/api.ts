@@ -288,3 +288,6 @@ export type EarnedValue = {
   series: EVPoint[]
   warnings?: string[]
 }
+
+// Manual exchange rates (FR-606, ADR 0005): 1 base = rate quote on rate_date.
+export type FXRate = { base: string; quote: string; rate_date: string; rate: number; source: string; entered_by: string | null; updated_at: string }
