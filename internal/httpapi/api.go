@@ -192,6 +192,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/sprints/{id}/close", a.closeSprint)
 	h("GET /api/v1/projects/{key}/backlog", a.backlog)
 	h("POST /api/v1/projects/{key}/backlog/move", a.moveBacklog)
+	// Sprint reports (FR-803): burn-down / burn-up and velocity.
+	h("GET /api/v1/sprints/{id}/report", a.sprintReport)
+	h("GET /api/v1/projects/{key}/velocity", a.velocity)
 	// Board (FR-409): everyone in the project reads; managers set columns.
 	h("GET /api/v1/projects/{key}/board", a.board)
 	h("PUT /api/v1/projects/{key}/board/columns", a.setBoardColumns)
@@ -1131,6 +1134,24 @@ func (a *api) moveBacklog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, b)
+}
+
+func (a *api) sprintReport(w http.ResponseWriter, r *http.Request) {
+	rep, err := a.projects.SprintReport(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (a *api) velocity(w http.ResponseWriter, r *http.Request) {
+	v, err := a.projects.ProjectVelocity(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 func (a *api) board(w http.ResponseWriter, r *http.Request) {

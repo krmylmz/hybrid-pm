@@ -398,6 +398,9 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 		if err := withWBS(ctx, tx, &w); err != nil {
 			return err
 		}
+		if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
+			return err
+		}
 		return audit(ctx, tx, a, "work_item", w.ID, "create", nil, w)
 	})
 	return w, err
@@ -560,6 +563,9 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 		if len(u.sets) == 0 {
 			return nil
 		}
+		if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
+			return err
+		}
 		return audit(ctx, tx, a, "work_item", w.ID, "update", before, w)
 	})
 	return w, err
@@ -629,6 +635,9 @@ func (s *Service) DeleteWorkItem(ctx context.Context, a Actor, ref string) error
 		}
 		if _, err := tx.Exec(ctx, `UPDATE work_item SET deleted_at = now(), updated_at = now()
 			WHERE project_id = $1 AND path <@ $2::ltree AND deleted_at IS NULL`, projectID, w.path); err != nil {
+			return err
+		}
+		if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
 			return err
 		}
 		return audit(ctx, tx, a, "work_item", w.ID, "delete", w, nil)

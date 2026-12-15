@@ -89,6 +89,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/board.go` — board (FR-409, ADR 0020): `board_column` per project (status,
   category todo/in_progress/done, WIP limit; defaults in code), Scrum (active sprint) or Kanban
   view; moving a card = status PATCH; WIP limits warn only.
+- `internal/project/sprintreport.go` — burn-down / burn-up / velocity (FR-803, ADR 0021):
+  `snapshotActiveSprint` rewrites today's `sprint_day` row (UTC) after every write that can
+  change the active sprint (call it from new such writes); ideal line over working days.
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.

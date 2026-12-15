@@ -263,3 +263,5 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .bd-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .bd-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 .bd-card .bl-epic { align-self: flex-start; }
+.tabs.compact { margin: 0; border: none; }
+.tabs.compact button { padding: 4px 10px; }

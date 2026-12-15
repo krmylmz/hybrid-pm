@@ -473,6 +473,9 @@ func (s *Service) StartSprint(ctx context.Context, a Actor, id string) (Sprint, 
 			committed_points = $2, committed_hours = $3 WHERE id = $1`, before.ID, before.Points, before.Hours); err != nil {
 			return mapDBError(err)
 		}
+		if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
+			return err
+		}
 		if out, _, err = getSprint(ctx, tx, before.ID, false); err != nil {
 			return err
 		}
@@ -503,6 +506,10 @@ func (s *Service) CloseSprint(ctx context.Context, a Actor, id string, in Sprint
 				return apperr.Invalid("move_to", "must be a planned sprint of this project")
 			}
 			target = to.ID
+		}
+		// The last point of the burn-down: the sprint as it ends.
+		if err := snapshotActiveSprint(ctx, tx, projectID); err != nil {
+			return err
 		}
 		done, err := doneStatuses(ctx, tx, projectID)
 		if err != nil {
@@ -706,7 +713,7 @@ func (s *Service) MoveBacklogItems(ctx context.Context, a Actor, projectKey stri
 				return err
 			}
 		}
-		return nil
+		return snapshotActiveSprint(ctx, tx, p.ID)
 	})
 	if err != nil {
 		return Backlog{}, err
