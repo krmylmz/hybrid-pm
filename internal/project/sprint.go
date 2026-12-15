@@ -21,8 +21,8 @@ import (
 //     closed. Starting freezes the committed points and hours; closing
 //     freezes the completed ones and moves unfinished items to a planned
 //     sprint or back to the backlog.
-//   - An item is finished when its status is a done status (for now "done";
-//     board columns will make this per project).
+//   - An item is finished when its status is in a done board column
+//     (default: "done").
 //   - The project's managers create, start, close and delete sprints;
 //     members with write access plan items into sprints and order the backlog.
 
@@ -98,11 +98,12 @@ type BacklogItem struct {
 	AssigneeID     *string  `json:"assignee_id"`
 	Assignee       *string  `json:"assignee"`
 	// Epic is the nearest epic or feature above the item, for grouping.
-	EpicID    *string `json:"epic_id"`
-	EpicKey   *string `json:"epic_key"`
-	EpicTitle *string `json:"epic_title"`
-	SprintID  *string `json:"sprint_id"`
-	Done      bool    `json:"done"`
+	EpicID    *string   `json:"epic_id"`
+	EpicKey   *string   `json:"epic_key"`
+	EpicTitle *string   `json:"epic_title"`
+	SprintID  *string   `json:"sprint_id"`
+	Done      bool      `json:"done"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // SprintItems is a sprint with its items in backlog order.
@@ -128,9 +129,20 @@ type BacklogMove struct {
 	Before   *string  `json:"before"`
 }
 
-// doneStatuses returns the statuses that count as finished in a project.
+// doneStatuses returns the statuses that count as finished in a project:
+// those of its done board columns (FR-409), else "done".
 func doneStatuses(ctx context.Context, tx pgx.Tx, projectID string) (map[string]bool, error) {
-	return map[string]bool{"done": true}, nil
+	cols, err := boardColumns(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, c := range cols {
+		if c.Category == "done" {
+			out[c.Status] = true
+		}
+	}
+	return out, nil
 }
 
 func setKeys(m map[string]bool) []string {
@@ -521,7 +533,7 @@ func (s *Service) CloseSprint(ctx context.Context, a Actor, id string, in Sprint
 
 const backlogCols = `w.id, p.key || '-' || w.seq, w.item_type, w.title, w.status, w.priority,
 	w.story_points::float8, w.estimate_hours::float8, w.remaining_hours::float8, w.assignee_id, u.display_name,
-	e.id, CASE WHEN e.id IS NULL THEN NULL ELSE p.key || '-' || e.seq END, e.title, w.sprint_id`
+	e.id, CASE WHEN e.id IS NULL THEN NULL ELSE p.key || '-' || e.seq END, e.title, w.sprint_id, w.updated_at`
 
 // backlogFrom joins each item to its nearest epic or feature ancestor.
 const backlogFrom = ` FROM work_item w JOIN project p ON p.id = w.project_id
@@ -545,7 +557,7 @@ func loadBacklog(ctx context.Context, tx pgx.Tx, projectID string, done map[stri
 	for rows.Next() {
 		var b BacklogItem
 		if err := rows.Scan(&b.ID, &b.Key, &b.Type, &b.Title, &b.Status, &b.Priority, &b.StoryPoints, &b.EstimateHours,
-			&b.RemainingHours, &b.AssigneeID, &b.Assignee, &b.EpicID, &b.EpicKey, &b.EpicTitle, &b.SprintID); err != nil {
+			&b.RemainingHours, &b.AssigneeID, &b.Assignee, &b.EpicID, &b.EpicKey, &b.EpicTitle, &b.SprintID, &b.UpdatedAt); err != nil {
 			return nil, err
 		}
 		b.Done = done[b.Status]

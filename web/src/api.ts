@@ -423,3 +423,8 @@ export type Backlog = {
   sprints: (Sprint & { entries: BacklogItem[] })[]
   backlog: BacklogItem[]
 }
+
+// Board (FR-409).
+export type BoardColumn = { status: string; name: string; category: 'todo' | 'in_progress' | 'done'; wip_limit: number | null; count: number; over_wip: boolean }
+export type BoardCard = BacklogItem & { column: string }
+export type Board = { project_key: string; mode: 'scrum' | 'kanban'; sprint: Sprint | null; custom: boolean; columns: BoardColumn[]; cards: BoardCard[] }
