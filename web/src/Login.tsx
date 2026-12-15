@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from './api'
 
 // Sign-in (FR-101) and first-organization sign-up (FR-104).
-export default function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login')
+export default function Login({ onSignedIn, notice }: { onSignedIn: (me: Me) => void; notice?: string }) {
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login')
+  const [info, setInfo] = useState<string | null>(notice ?? null)
   const [form, setForm] = useState({ tenant: '', tenant_name: '', email: '', password: '', display_name: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -14,7 +15,14 @@ export default function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) 
     e.preventDefault()
     setBusy(true)
     setError(null)
+    setInfo(null)
     try {
+      if (mode === 'forgot') {
+        await api('POST', '/auth/password-reset', { tenant: form.tenant, email: form.email })
+        setInfo('Bu bilgilere ait bir hesap varsa parola sıfırlama bağlantısı e-postayla gönderildi.')
+        setMode('login')
+        return
+      }
       const me =
         mode === 'login'
           ? await api<Me>('POST', '/auth/login', { tenant: form.tenant, email: form.email, password: form.password })
@@ -60,23 +68,31 @@ export default function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) 
           E-posta
           <input type="email" value={form.email} onChange={set('email')} required autoComplete="email" />
         </label>
-        <label>
-          Parola
-          <input
-            type="password"
-            value={form.password}
-            onChange={set('password')}
-            required
-            minLength={mode === 'signup' ? 10 : undefined}
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-          />
-        </label>
+        {mode !== 'forgot' && (
+          <label>
+            Parola
+            <input
+              type="password"
+              value={form.password}
+              onChange={set('password')}
+              required
+              minLength={mode === 'signup' ? 10 : undefined}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+            />
+          </label>
+        )}
+        {info && <p className="info" role="status">{info}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>
-          {mode === 'login' ? 'Giriş yap' : 'Organizasyon oluştur'}
+          {mode === 'login' ? 'Giriş yap' : mode === 'signup' ? 'Organizasyon oluştur' : 'Sıfırlama bağlantısı gönder'}
         </button>
+        {mode === 'login' && (
+          <button type="button" className="link" onClick={() => setMode('forgot')}>
+            Parolamı unuttum
+          </button>
+        )}
         <button type="button" className="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
-          {mode === 'login' ? 'Yeni organizasyon oluştur' : 'Hesabım var, giriş yap'}
+          {mode === 'login' ? 'Yeni organizasyon oluştur' : 'Giriş ekranına dön'}
         </button>
       </form>
     </div>

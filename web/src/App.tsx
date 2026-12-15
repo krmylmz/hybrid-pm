@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { api, ApiError, type Me } from './api'
 import Login from './Login'
 import Projects from './Projects'
+import ResetPassword from './ResetPassword'
+import Settings from './Settings'
 
 type Version = { version: string; commit: string }
 
@@ -17,9 +19,17 @@ const NAV = [
 
 type NavId = (typeof NAV)[number]['id']
 
+// Token from an e-mailed link: /reset-password#token=...
+function linkToken(path: string): string | null {
+  if (window.location.pathname !== path) return null
+  return new URLSearchParams(window.location.hash.slice(1)).get('token')
+}
+
 export default function App() {
   // undefined = still checking the session; null = signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined)
+  const [resetToken, setResetToken] = useState(() => linkToken('/reset-password'))
+  const [notice, setNotice] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     api<Me>('GET', '/auth/me')
@@ -31,8 +41,21 @@ export default function App() {
       })
   }, [])
 
+  if (resetToken)
+    return (
+      <ResetPassword
+        token={resetToken}
+        onDone={(text) => {
+          // Drop the token from the address bar and history.
+          window.history.replaceState(null, '', '/')
+          setResetToken(null)
+          setNotice(text || undefined)
+          setMe(null)
+        }}
+      />
+    )
   if (me === undefined) return null
-  if (me === null) return <Login onSignedIn={setMe} />
+  if (me === null) return <Login key={notice} onSignedIn={setMe} notice={notice} />
   return <Shell me={me} onSignedOut={() => setMe(null)} />
 }
 
@@ -91,6 +114,8 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         </header>
         {active === 'projects' && me.user.id ? (
           <Projects />
+        ) : active === 'settings' && me.user.id ? (
+          <Settings />
         ) : (
           <section className="placeholder">
             <p>Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.</p>

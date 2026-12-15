@@ -60,3 +60,38 @@ func TestAuthDefaultsByEnv(t *testing.T) {
 		t.Error("ALLOW_SIGNUP=true ignored in prod")
 	}
 }
+
+func TestMailSettings(t *testing.T) {
+	t.Setenv("APP_ENV", "dev")
+	t.Setenv("HTTP_ADDR", "")
+	t.Setenv("SMTP_URL", "")
+	t.Setenv("PUBLIC_URL", "")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.PublicURL != "http://localhost:8080" {
+		t.Fatalf("dev PUBLIC_URL default: %q", c.PublicURL)
+	}
+
+	t.Setenv("APP_ENV", "prod")
+	t.Setenv("DATABASE_URL", "postgres://app@db/x")
+	t.Setenv("SMTP_URL", "smtp://mail.example.com")
+	t.Setenv("MAIL_FROM", "pm@example.com")
+	if _, err := Load(); err == nil {
+		t.Fatal("prod with SMTP_URL but no PUBLIC_URL must fail")
+	}
+	t.Setenv("PUBLIC_URL", "pm.example.com")
+	if _, err := Load(); err == nil {
+		t.Fatal("relative PUBLIC_URL must fail")
+	}
+	t.Setenv("PUBLIC_URL", "https://pm.example.com")
+	t.Setenv("MAIL_FROM", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("SMTP_URL without MAIL_FROM must fail")
+	}
+	t.Setenv("MAIL_FROM", "pm@example.com")
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
+	}
+}

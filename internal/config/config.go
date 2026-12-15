@@ -4,8 +4,10 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,6 +32,16 @@ type Config struct {
 	// Set it ONLY behind a proxy that overwrites/appends the header,
 	// otherwise clients can forge their IP.
 	ClientIPHeader string
+	// SMTPURL configures outgoing e-mail (password reset, invitations):
+	// smtp://user:pass@host:587 (STARTTLS), smtps://...:465 or
+	// smtp+plain://localhost:1025 (dev relay). Empty: dev logs e-mails,
+	// prod does not send them.
+	SMTPURL string
+	// MailFrom is the sender address. Required with SMTP_URL.
+	MailFrom string
+	// PublicURL is the external base URL for links in e-mails.
+	// Default http://localhost:8080 in dev; required in prod with SMTP_URL.
+	PublicURL string
 }
 
 func Load() (Config, error) {
@@ -41,6 +53,9 @@ func Load() (Config, error) {
 		MigrateOnStart:       getenv("MIGRATE_ON_START", "true") == "true",
 		ShutdownTimeout:      15 * time.Second,
 		ClientIPHeader:       os.Getenv("CLIENT_IP_HEADER"),
+		SMTPURL:              os.Getenv("SMTP_URL"),
+		MailFrom:             os.Getenv("MAIL_FROM"),
+		PublicURL:            os.Getenv("PUBLIC_URL"),
 	}
 	c.SecureCookies = getenv("SECURE_COOKIES", strconv.FormatBool(c.Env == "prod")) == "true"
 	c.AllowSignup = getenv("ALLOW_SIGNUP", strconv.FormatBool(c.Env != "prod")) == "true"
@@ -56,6 +71,25 @@ func Load() (Config, error) {
 	}
 	if c.Env != "dev" && c.Env != "prod" {
 		return c, fmt.Errorf("APP_ENV must be dev or prod, got %q", c.Env)
+	}
+	if c.PublicURL == "" && c.Env == "dev" {
+		if strings.HasPrefix(c.HTTPAddr, ":") {
+			c.PublicURL = "http://localhost" + c.HTTPAddr
+		} else {
+			c.PublicURL = "http://" + c.HTTPAddr
+		}
+	}
+	if c.SMTPURL != "" && c.MailFrom == "" {
+		return c, fmt.Errorf("MAIL_FROM is required when SMTP_URL is set")
+	}
+	if c.SMTPURL != "" && c.PublicURL == "" {
+		return c, fmt.Errorf("PUBLIC_URL is required when SMTP_URL is set (links in e-mails)")
+	}
+	if c.PublicURL != "" {
+		u, err := url.Parse(c.PublicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return c, fmt.Errorf("PUBLIC_URL must be an absolute http(s) URL, got %q", c.PublicURL)
+		}
 	}
 	if c.Env == "prod" && c.DatabaseURL == "" {
 		return c, fmt.Errorf("DATABASE_URL is required when APP_ENV=prod")

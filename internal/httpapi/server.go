@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/krmylmz/hybrid-pm/internal/auth"
+	"github.com/krmylmz/hybrid-pm/internal/mail"
 	"github.com/krmylmz/hybrid-pm/internal/project"
 )
 
@@ -41,6 +42,11 @@ type Deps struct {
 	// ClientIPHeader names the header a trusted reverse proxy sets to the
 	// caller's IP (X-Forwarded-For, X-Real-IP). Empty = use the TCP peer.
 	ClientIPHeader string
+	// Mail sends password reset and invitation e-mails. Nil = log them (dev).
+	Mail mail.Sender
+	// PublicURL is the external base URL used in e-mailed links, e.g.
+	// https://pm.example.com. Never derived from the request Host header.
+	PublicURL string
 	// RateLimits overrides DefaultRateLimits (tests only).
 	RateLimits *RateLimits
 	// PasswordParams overrides the Argon2id cost (tests only); nil = auth.DefaultParams.
@@ -86,6 +92,11 @@ func NewHandler(d Deps) http.Handler {
 			allowSignup:   d.AllowSignup,
 
 			clientIPHeader: d.ClientIPHeader,
+			mail:           d.Mail,
+			publicURL:      d.PublicURL,
+		}
+		if a.mail == nil {
+			a.mail = mail.Log{Log: d.Log}
 		}
 		limits := DefaultRateLimits
 		if d.RateLimits != nil {
