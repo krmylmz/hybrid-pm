@@ -69,6 +69,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   start (own rate, else role rate), FX to project currency via `fx_rate`; missing
   rate/FX = no cost + warning + `complete: false`, never silently 0. Summaries roll up.
   Baselines freeze `planned_cost` (subtree) and `direct_cost` (own assignments).
+- `internal/project/evm.go` — earned value (ADR 0014) against a costed baseline:
+  PV spreads each item's `direct_cost` over its baselined working days, EV =
+  direct_cost x `percent_complete` (else 100 % if status `done`), AC = approved
+  `time_entry.cost_amount` (snapshot) via FX. EV has no history (one point).
 - `internal/migrate` + `migrations/NNNN_name.sql` — tiny embedded migration runner
   (one tx per file, advisory lock, `schema_migrations`).
 - `test/sql/*.sql` — SQL assertion tests (RLS, constraints), run by `make test-sql`.
@@ -97,4 +101,4 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
 - No API/UI for FX rates or time entries yet (inserted in the DB / tests).
-- Next: earned value (FR-607), multi-project Gantt (FR-410), virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.
+- Next: multi-project Gantt (FR-410), virtualised list view, percent-complete history for an EV curve. Portfolio-level roles and custom permission matrix (FR-107) later.

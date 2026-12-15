@@ -171,6 +171,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("PUT /api/v1/work-items/{ref}/assignments/{resource_id}", a.setAssignment)
 	h("DELETE /api/v1/work-items/{ref}/assignments/{resource_id}", a.removeAssignment)
 	h("GET /api/v1/projects/{key}/costs", a.projectCosts)
+	// Earned value against a costed baseline (FR-607, FR-805).
+	h("GET /api/v1/projects/{key}/earned-value", a.earnedValue)
 	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
 	h("POST /api/v1/projects/{key}/schedule", a.schedule(true))
 }
@@ -946,4 +948,14 @@ func (a *api) projectCosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
+}
+
+func (a *api) earnedValue(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	ev, err := a.projects.EarnedValue(r.Context(), actor(r), r.PathValue("key"), q.Get("baseline"), q.Get("date"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ev)
 }

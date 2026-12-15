@@ -81,6 +81,7 @@ export type WorkItem = {
   status: string
   estimate_hours: number | null
   story_points: number | null
+  percent_complete: number | null
   duration_days: number | null
   start_date: string | null
   finish_date: string | null
@@ -242,4 +243,46 @@ export function money(v: number | null | undefined, currency?: string): string {
   if (v === null || v === undefined) return ''
   const s = v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return currency ? `${s} ${currency}` : s
+}
+
+// Earned value (FR-607) and its S-curve (FR-805).
+export type EVItem = {
+  id: string
+  key: string
+  wbs: string
+  title: string
+  in_baseline: boolean
+  baseline_start: string | null
+  baseline_finish: string | null
+  percent_complete: number
+  bac: number
+  pv: number
+  ev: number
+  ac: number
+}
+
+export type EVPoint = { date: string; pv: number; ac: number | null; ev: number | null }
+
+export type EarnedValue = {
+  project_key: string
+  currency: string
+  baseline: Baseline
+  status_date: string
+  bac: number
+  pv: number
+  ev: number
+  ac: number
+  sv: number
+  cv: number
+  spi: number | null
+  cpi: number | null
+  eac: number | null
+  etc: number | null
+  vac: number | null
+  tcpi: number | null
+  percent_planned: number
+  percent_complete: number
+  items: EVItem[]
+  series: EVPoint[]
+  warnings?: string[]
 }

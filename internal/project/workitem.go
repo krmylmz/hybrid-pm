@@ -35,15 +35,18 @@ type WorkItem struct {
 	// ConstraintType: asap (default), start_no_earlier_than,
 	// finish_no_later_than or must_start_on; ConstraintDate is set with any
 	// type except asap (FR-404).
-	ConstraintType string    `json:"constraint_type"`
-	ConstraintDate *string   `json:"constraint_date"`
-	EstimateHours  *float64  `json:"estimate_hours"`
-	RemainingHours *float64  `json:"remaining_hours"`
-	StoryPoints    *float64  `json:"story_points"` // independent of hours (ADR 0004)
-	SprintID       *string   `json:"sprint_id"`
-	SortOrder      float64   `json:"sort_order"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ConstraintType string   `json:"constraint_type"`
+	ConstraintDate *string  `json:"constraint_date"`
+	EstimateHours  *float64 `json:"estimate_hours"`
+	RemainingHours *float64 `json:"remaining_hours"`
+	StoryPoints    *float64 `json:"story_points"` // independent of hours (ADR 0004)
+	// PercentComplete (0..100) drives earned value (FR-607); nil = not
+	// reported (counts as 100 when the status is done, else 0).
+	PercentComplete *int      `json:"percent_complete"`
+	SprintID        *string   `json:"sprint_id"`
+	SortOrder       float64   `json:"sort_order"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 
 	seq       int64
 	path      string
@@ -51,45 +54,47 @@ type WorkItem struct {
 }
 
 type WorkItemCreate struct {
-	ParentID       *string  `json:"parent_id"`
-	Type           string   `json:"type"`
-	Title          string   `json:"title"`
-	Description    *string  `json:"description"`
-	Status         string   `json:"status"`
-	Priority       *int     `json:"priority"`
-	StartDate      *string  `json:"start_date"`
-	FinishDate     *string  `json:"finish_date"`
-	Deadline       *string  `json:"deadline"`
-	DurationDays   *int     `json:"duration_days"`
-	ConstraintType string   `json:"constraint_type"`
-	ConstraintDate *string  `json:"constraint_date"`
-	EstimateHours  *float64 `json:"estimate_hours"`
-	RemainingHours *float64 `json:"remaining_hours"`
-	StoryPoints    *float64 `json:"story_points"`
-	SprintID       *string  `json:"sprint_id"`
-	SortOrder      *float64 `json:"sort_order"` // default: after the last sibling
+	ParentID        *string  `json:"parent_id"`
+	Type            string   `json:"type"`
+	Title           string   `json:"title"`
+	Description     *string  `json:"description"`
+	Status          string   `json:"status"`
+	Priority        *int     `json:"priority"`
+	StartDate       *string  `json:"start_date"`
+	FinishDate      *string  `json:"finish_date"`
+	Deadline        *string  `json:"deadline"`
+	DurationDays    *int     `json:"duration_days"`
+	ConstraintType  string   `json:"constraint_type"`
+	ConstraintDate  *string  `json:"constraint_date"`
+	EstimateHours   *float64 `json:"estimate_hours"`
+	RemainingHours  *float64 `json:"remaining_hours"`
+	StoryPoints     *float64 `json:"story_points"`
+	PercentComplete *int     `json:"percent_complete"`
+	SprintID        *string  `json:"sprint_id"`
+	SortOrder       *float64 `json:"sort_order"` // default: after the last sibling
 }
 
 // WorkItemPatch changes a work item. Setting parent_id moves the item with its
 // subtree (FR-302); sort_order reorders it among its siblings.
 type WorkItemPatch struct {
-	ParentID       Opt[string]  `json:"parent_id"`
-	Type           Opt[string]  `json:"type"`
-	Title          Opt[string]  `json:"title"`
-	Description    Opt[string]  `json:"description"`
-	Status         Opt[string]  `json:"status"`
-	Priority       Opt[int]     `json:"priority"`
-	StartDate      Opt[string]  `json:"start_date"`
-	FinishDate     Opt[string]  `json:"finish_date"`
-	Deadline       Opt[string]  `json:"deadline"`
-	DurationDays   Opt[int]     `json:"duration_days"`
-	ConstraintType Opt[string]  `json:"constraint_type"`
-	ConstraintDate Opt[string]  `json:"constraint_date"`
-	EstimateHours  Opt[float64] `json:"estimate_hours"`
-	RemainingHours Opt[float64] `json:"remaining_hours"`
-	StoryPoints    Opt[float64] `json:"story_points"`
-	SprintID       Opt[string]  `json:"sprint_id"`
-	SortOrder      Opt[float64] `json:"sort_order"`
+	ParentID        Opt[string]  `json:"parent_id"`
+	Type            Opt[string]  `json:"type"`
+	Title           Opt[string]  `json:"title"`
+	Description     Opt[string]  `json:"description"`
+	Status          Opt[string]  `json:"status"`
+	Priority        Opt[int]     `json:"priority"`
+	StartDate       Opt[string]  `json:"start_date"`
+	FinishDate      Opt[string]  `json:"finish_date"`
+	Deadline        Opt[string]  `json:"deadline"`
+	DurationDays    Opt[int]     `json:"duration_days"`
+	ConstraintType  Opt[string]  `json:"constraint_type"`
+	ConstraintDate  Opt[string]  `json:"constraint_date"`
+	EstimateHours   Opt[float64] `json:"estimate_hours"`
+	RemainingHours  Opt[float64] `json:"remaining_hours"`
+	StoryPoints     Opt[float64] `json:"story_points"`
+	PercentComplete Opt[int]     `json:"percent_complete"`
+	SprintID        Opt[string]  `json:"sprint_id"`
+	SortOrder       Opt[float64] `json:"sort_order"`
 }
 
 var (
@@ -104,14 +109,14 @@ var (
 const itemCols = `w.id, p.key, w.parent_id, w.item_type, w.title, w.description, w.status, w.priority,
 	to_char(w.start_date, 'YYYY-MM-DD'), to_char(w.finish_date, 'YYYY-MM-DD'), to_char(w.deadline, 'YYYY-MM-DD'),
 	w.duration_days, w.constraint_type, to_char(w.constraint_date, 'YYYY-MM-DD'), w.estimate_hours::float8, w.remaining_hours::float8, w.story_points::float8,
-	w.sprint_id, w.sort_order, w.created_at, w.updated_at, w.seq, w.path::text, w.project_id`
+	w.percent_complete, w.sprint_id, w.sort_order, w.created_at, w.updated_at, w.seq, w.path::text, w.project_id`
 
 func scanItem(row pgx.Row) (WorkItem, error) {
 	var w WorkItem
 	err := row.Scan(&w.ID, &w.ProjectKey, &w.ParentID, &w.Type, &w.Title, &w.Description, &w.Status, &w.Priority,
 		&w.StartDate, &w.FinishDate, &w.Deadline, &w.DurationDays,
 		&w.ConstraintType, &w.ConstraintDate, &w.EstimateHours, &w.RemainingHours,
-		&w.StoryPoints, &w.SprintID, &w.SortOrder, &w.CreatedAt, &w.UpdatedAt, &w.seq, &w.path, &w.projectID)
+		&w.StoryPoints, &w.PercentComplete, &w.SprintID, &w.SortOrder, &w.CreatedAt, &w.UpdatedAt, &w.seq, &w.path, &w.projectID)
 	w.Key = w.ProjectKey + "-" + strconv.FormatInt(w.seq, 10)
 	return w, err
 }
@@ -309,7 +314,7 @@ func (in *WorkItemCreate) validate() error {
 			return err
 		}
 	}
-	return nil
+	return checkPercent(in.PercentComplete)
 }
 
 // CreateWorkItem adds an item to a project, optionally under a parent.
@@ -367,14 +372,15 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 		err = tx.QueryRow(ctx, `
 			INSERT INTO work_item (tenant_id, project_id, parent_id, item_type, seq, path, sort_order,
 				title, description, status, priority, start_date, finish_date, deadline, duration_days,
-				estimate_hours, remaining_hours, story_points, sprint_id, created_by, constraint_type, constraint_date)
+				estimate_hours, remaining_hours, story_points, sprint_id, created_by, constraint_type, constraint_date,
+				percent_complete)
 			VALUES (app.current_tenant(), $1, $2, $3, $4, $5::ltree, $6, $7, $8, $9, $10,
-				$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19, $20, $21::date)
+				$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19, $20, $21::date, $22)
 			RETURNING id`,
 			p.ID, in.ParentID, in.Type, seq, path, *in.SortOrder, in.Title, in.Description, in.Status, priority,
 			in.StartDate, in.FinishDate, in.Deadline, in.DurationDays,
 			in.EstimateHours, in.RemainingHours, in.StoryPoints, in.SprintID, nilIfEmpty(a.UserID),
-			in.ConstraintType, in.ConstraintDate).Scan(&id)
+			in.ConstraintType, in.ConstraintDate, in.PercentComplete).Scan(&id)
 		if err != nil {
 			return mapDBError(err)
 		}
@@ -464,6 +470,12 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 		if n.o.Set {
 			u.set(n.col, "", n.o.arg())
 		}
+	}
+	if in.PercentComplete.Set {
+		if err := checkPercent(ptrOf(in.PercentComplete)); err != nil {
+			return WorkItem{}, err
+		}
+		u.set("percent_complete", "", in.PercentComplete.arg())
 	}
 	if in.SortOrder.Set {
 		if !in.SortOrder.Valid {
@@ -631,4 +643,11 @@ func checkSprint(ctx context.Context, tx pgx.Tx, projectID string, id *string) e
 		return apperr.Invalid("sprint_id", "no such sprint in this project")
 	}
 	return err
+}
+
+func checkPercent(v *int) error {
+	if v != nil && (*v < 0 || *v > 100) {
+		return apperr.Invalid("percent_complete", "must be between 0 and 100")
+	}
+	return nil
 }
