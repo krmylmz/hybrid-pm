@@ -3,6 +3,7 @@ import { api, ApiError, type Me } from './api'
 import Login from './Login'
 import AcceptInvite from './AcceptInvite'
 import Projects from './Projects'
+import Resources from './Resources'
 import ResetPassword from './ResetPassword'
 import Settings from './Settings'
 
@@ -127,6 +128,8 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         </header>
         {active === 'projects' && me.user.id ? (
           <Projects me={me} />
+        ) : active === 'resources' && me.user.id ? (
+          <Resources me={me} />
         ) : active === 'settings' && me.user.id ? (
           <Settings me={me} />
         ) : (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { api, ApiError, type Baseline, type BaselineComparison, type BaselineRow, type Dependency, type ScheduleResult, type ScheduledItem } from '../api'
+import { api, ApiError, money, type Baseline, type BaselineComparison, type BaselineRow, type Dependency, type ScheduleResult, type ScheduledItem } from '../api'
 import { dayOf, formatDay, parseDay, parts, today, WorkCalendar, type Day } from './time'
 
 // Gantt view (FR-401, FR-403, FR-406) on the scheduling API (ADR 0008).
@@ -329,6 +329,7 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
           )}
           {sched ? ` · bitiş ${sched.finish_date}` : ''}
           {cmp ? ` (${variance(cmp.finish_variance_days)} baseline'a göre)` : ''}
+          {cmp && cmp.cost_variance !== null ? ` · maliyet ${cmp.cost_variance > 0 ? '+' : ''}${money(cmp.cost_variance, cmp.baseline.currency ?? undefined)}` : ''}
         </span>
       </div>
       {canWrite && milestones.length > 0 && (

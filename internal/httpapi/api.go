@@ -158,6 +158,19 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("PATCH /api/v1/baselines/{id}", a.updateBaseline)
 	h("DELETE /api/v1/baselines/{id}", a.deleteBaseline)
 	h("GET /api/v1/baselines/{id}/compare", a.compareBaseline)
+	// Resources and rate cards (FR-601): listing resources is open to
+	// members; changes and rates are for admin and pmo.
+	h("GET /api/v1/resources", a.listResources)
+	h("POST /api/v1/resources", a.createResource)
+	h("PATCH /api/v1/resources/{id}", a.updateResource)
+	h("GET /api/v1/rate-cards", a.listRateCards)
+	h("POST /api/v1/rate-cards", a.createRateCard)
+	h("DELETE /api/v1/rate-cards/{id}", a.deleteRateCard)
+	// Assignments and planned cost (FR-603).
+	h("GET /api/v1/work-items/{ref}/assignments", a.listAssignments)
+	h("PUT /api/v1/work-items/{ref}/assignments/{resource_id}", a.setAssignment)
+	h("DELETE /api/v1/work-items/{ref}/assignments/{resource_id}", a.removeAssignment)
+	h("GET /api/v1/projects/{key}/costs", a.projectCosts)
 	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
 	h("POST /api/v1/projects/{key}/schedule", a.schedule(true))
 }
@@ -819,6 +832,115 @@ func (a *api) deleteBaseline(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) compareBaseline(w http.ResponseWriter, r *http.Request) {
 	c, err := a.projects.CompareBaseline(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+// ---- resources, rate cards, assignments and planned cost (FR-601, FR-603) ----
+
+func (a *api) listResources(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListResources(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createResource(w http.ResponseWriter, r *http.Request) {
+	var in project.ResourceCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	res, err := a.projects.CreateResource(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/resources/"+res.ID)
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func (a *api) updateResource(w http.ResponseWriter, r *http.Request) {
+	var in project.ResourcePatch
+	if !decode(w, r, &in) {
+		return
+	}
+	res, err := a.projects.UpdateResource(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (a *api) listRateCards(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListRateCards(r.Context(), actor(r), r.URL.Query().Get("resource_id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createRateCard(w http.ResponseWriter, r *http.Request) {
+	var in project.RateCardCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	rc, err := a.projects.CreateRateCard(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, rc)
+}
+
+func (a *api) deleteRateCard(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteRateCard(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) listAssignments(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListAssignments(r.Context(), actor(r), r.PathValue("ref"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) setAssignment(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		PlannedHours *float64 `json:"planned_hours"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	as, err := a.projects.SetAssignment(r.Context(), actor(r), r.PathValue("ref"), r.PathValue("resource_id"), in.PlannedHours)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, as)
+}
+
+func (a *api) removeAssignment(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.RemoveAssignment(r.Context(), actor(r), r.PathValue("ref"), r.PathValue("resource_id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) projectCosts(w http.ResponseWriter, r *http.Request) {
+	c, err := a.projects.ProjectCosts(r.Context(), actor(r), r.PathValue("key"))
 	if err != nil {
 		a.fail(w, r, err)
 		return
