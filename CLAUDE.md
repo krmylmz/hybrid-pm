@@ -123,6 +123,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   `jobs.go`: `RunJobs` loop started by `cmd/server` (every minute): `SendEmails` (pending rows, SKIP LOCKED,
   5 tries, 72 h max age, locale tr/en), hourly `RunReminders` = deadline_soon (2 days), milestone_soon
   (7 days) with `dedupe_key`, and budget alerts via `project.budget_notified_level` (FR-902, FR-904).
+- `internal/project/bulk.go` — bulk edit (FR-310, ADR 0029), `POST /projects/{key}/work-items/bulk`:
+  `{ids, patch}` or `{ids, delete}`, <= 500, one tx; reuses `patchSets` + `updateItemTx` / `deleteItemTx`
+  (the same path as single edits, so hooks and audit run). Web `ItemList.tsx` = virtualised "Liste" tab.
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.
@@ -156,4 +159,4 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - FX rates: `internal/project/fx.go`, `GET/PUT /fx-rates`, Settings screen (admin/pmo write).
 - Portfolios/programs: `internal/project/portfolio.go` (ADR 0016), admin/pmo define; Portföy screen.
 - Deferred by RAYS until after phase 1 and 2 testing: percent-complete history (EV curve).
-- Next: virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.
+- Portfolio-level roles and custom permission matrix (FR-107) later.
