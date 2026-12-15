@@ -3,12 +3,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 )
 
 // BuildInfo is reported by GET /api/v1/version.
@@ -21,6 +23,9 @@ type Deps struct {
 	Log   *slog.Logger
 	Build BuildInfo
 	Web   fs.FS // built SPA (index.html + assets); may be empty in dev
+	// Ready checks dependencies (the database) for GET /readyz.
+	// Nil means "no database configured" and /readyz reports 503.
+	Ready func(context.Context) error
 }
 
 // NewHandler returns the root handler with middleware applied.
@@ -29,6 +34,22 @@ func NewHandler(d Deps) http.Handler {
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	// /healthz = the process is up (liveness); /readyz = it can serve traffic,
+	// i.e. the database answers (readiness, used by load balancers and deploys).
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if d.Ready == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "no_database"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := d.Ready(ctx); err != nil {
+			d.Log.Warn("readiness check failed", "err", err, "req_id", RequestID(r.Context()))
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "database_unavailable"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 	mux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, d.Build)

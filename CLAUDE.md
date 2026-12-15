@@ -11,6 +11,8 @@ requirements doc with function IDs FR-xxx). Decisions: `docs/adr/`.
 Reference function IDs (e.g. `FR-503`) in commits and PRs.
 
 ## Stack (see ADR 0001)
+- Go 1.26 (go.mod pins the toolchain; Dockerfile uses golang:1.26-alpine; keep both in step).
+  Stay on a supported Go release: upgrade when a new major is out (Feb/Aug).
 - Go modular monolith, stdlib `net/http` routing, `log/slog`. One binary.
 - PostgreSQL 16 only: no Redis, Kafka, Elasticsearch or GraphQL until a measured need.
 - React + TypeScript + Vite in `web/`, built into `web/dist` and embedded in the binary.
@@ -18,7 +20,12 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 
 ## Layout
 - `cmd/server` — entry point, graceful shutdown.
-- `internal/config` — env config (`APP_ENV`, `HTTP_ADDR`, `DATABASE_URL`).
+- `internal/config` — env config (`APP_ENV`, `HTTP_ADDR`, `DATABASE_URL`,
+  `MIGRATION_DATABASE_URL` (defaults to `DATABASE_URL`), `MIGRATE_ON_START`).
+- `internal/db` — pgx pool, `Migrate`, `Ready`, and `InTenant(ctx, pool, tenantID, fn)`:
+  the ONLY way to touch tenant data (sets transaction-local `app.tenant_id`).
+  Integration tests need `TEST_DATABASE_URL` (superuser URL; each test makes its own DB).
+- `/healthz` = process up; `/readyz` = database answers (503 otherwise).
 - `internal/httpapi` — router, middleware, JSON helpers. API under `/api/v1`.
   Unknown `/api/*` returns JSON 404, never the SPA shell.
 - `internal/schedule` — CPM scheduling engine (pure, no I/O). Calendar in working
@@ -47,8 +54,6 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - Before finishing a change: `gofmt -l .` is empty, `make test` passes, and SQL changes pass `make test-sql`.
 
 ## Known gaps / next steps
-- DB access is not wired yet: add `github.com/jackc/pgx/v5` (pool + `pgx/v5/stdlib`
-  for `migrate.Up`), run migrations on start-up, add a DB-backed health check.
-  The first scaffold environment could not reach proxy.golang.org / sum.golang.org,
-  so pgx was not added there. CI regenerates go.sum against the checksum database.
-- Then: auth (sessions + Argon2id), tenant middleware, projects + work items CRUD (FR-2xx, FR-3xx).
+- Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
+  migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
+- Next: auth (sessions + Argon2id), tenant middleware, projects + work items CRUD (FR-2xx, FR-3xx).

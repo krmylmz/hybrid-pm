@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -37,6 +39,25 @@ func TestHealthz(t *testing.T) {
 	}
 	if rec.Header().Get("X-Request-ID") == "" {
 		t.Fatal("missing X-Request-ID")
+	}
+}
+
+func TestReadyz(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cases := []struct {
+		name  string
+		ready func(context.Context) error
+		want  int
+	}{
+		{"no database", nil, http.StatusServiceUnavailable},
+		{"database down", func(context.Context) error { return errors.New("down") }, http.StatusServiceUnavailable},
+		{"database up", func(context.Context) error { return nil }, http.StatusOK},
+	}
+	for _, c := range cases {
+		h := NewHandler(Deps{Log: logger, Ready: c.ready})
+		if rec := get(t, h, "/readyz"); rec.Code != c.want {
+			t.Errorf("%s: status = %d, want %d", c.name, rec.Code, c.want)
+		}
 	}
 }
 
