@@ -182,6 +182,15 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/portfolios", a.createPortfolio)
 	h("PATCH /api/v1/portfolios/{id}", a.updatePortfolio)
 	h("DELETE /api/v1/portfolios/{id}", a.deletePortfolio)
+	// Timesheet (FR-503, FR-505..507): own time per day, weekly submit,
+	// approval by the project manager (admin / pmo for every project).
+	h("GET /api/v1/timesheet", a.myTimesheet)
+	h("POST /api/v1/timesheet/submit", a.submitTimesheet)
+	h("POST /api/v1/time-entries", a.createTimeEntry)
+	h("PATCH /api/v1/time-entries/{id}", a.updateTimeEntry)
+	h("DELETE /api/v1/time-entries/{id}", a.deleteTimeEntry)
+	h("GET /api/v1/time-approvals", a.pendingApprovals)
+	h("POST /api/v1/time-approvals", a.decideTimeEntries)
 	// Multi-project Gantt (FR-410): ?projects=A,B or ?portfolio=<id>.
 	h("GET /api/v1/gantt", a.multiGantt)
 	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
@@ -1067,4 +1076,84 @@ func (a *api) deletePortfolio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) myTimesheet(w http.ResponseWriter, r *http.Request) {
+	t, err := a.projects.MyTimesheet(r.Context(), actor(r), r.URL.Query().Get("week"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (a *api) submitTimesheet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Week string `json:"week"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	n, err := a.projects.SubmitWeek(r.Context(), actor(r), in.Week)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"submitted": n})
+}
+
+func (a *api) createTimeEntry(w http.ResponseWriter, r *http.Request) {
+	var in project.TimeEntryCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	e, err := a.projects.CreateTimeEntry(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, e)
+}
+
+func (a *api) updateTimeEntry(w http.ResponseWriter, r *http.Request) {
+	var in project.TimeEntryPatch
+	if !decode(w, r, &in) {
+		return
+	}
+	e, err := a.projects.UpdateTimeEntry(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
+}
+
+func (a *api) deleteTimeEntry(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteTimeEntry(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) pendingApprovals(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.PendingApprovals(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) decideTimeEntries(w http.ResponseWriter, r *http.Request) {
+	var in project.ApprovalAction
+	if !decode(w, r, &in) {
+		return
+	}
+	n, err := a.projects.DecideEntries(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"decided": n})
 }
