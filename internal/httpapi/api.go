@@ -255,6 +255,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	// Effort report (FR-804) and downloads (FR-807): ?format=csv|xlsx.
 	h("GET /api/v1/reports/effort", a.effortReport)
 	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
+	// MS Project XML (FR-1004): import {xml, dry_run} (managers), export as a file.
+	h("POST /api/v1/projects/{key}/import/msproject", a.importMSProject)
+	h("GET /api/v1/projects/{key}/export/msproject", a.exportMSProject)
 	// Bulk edit (FR-310): {ids, patch} or {ids, delete: true}, all or nothing.
 	h("POST /api/v1/projects/{key}/work-items/bulk", a.bulkEditWorkItems)
 	// Capacity and resource load (FR-701, FR-702): ?from=&weeks= (<= 26).
@@ -340,7 +343,12 @@ func requireJSON(next http.Handler) http.Handler {
 
 // decode reads a JSON body (max 1 MiB) and rejects unknown fields.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	return decodeMax(w, r, v, 1<<20)
+}
+
+// decodeMax is decode with another body limit (imports carry whole files).
+func decodeMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		msg := "invalid JSON body"

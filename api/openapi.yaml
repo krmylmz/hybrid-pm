@@ -3244,6 +3244,81 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /projects/{key}/import/msproject:
+    post:
+      tags:
+      - Import and export
+      operationId: importMSProject
+      summary: Import an MS Project XML (MSPDI) file into the project; dry_run checks only (FR-1004, managers)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - xml
+              properties:
+                xml:
+                  type: string
+                  description: The MSPDI document, at most 20 MB
+                dry_run:
+                  type: boolean
+                  description: check and report, write nothing
+      responses:
+        '201':
+          description: Imported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '200':
+          description: Dry run result (nothing written)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/export/msproject:
+    get:
+      tags:
+      - Import and export
+      operationId: exportMSProject
+      summary: Download the project as MS Project XML (MSPDI) (FR-1004)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: MSPDI file
+          content:
+            application/xml:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: hpm_session }
@@ -5585,3 +5660,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Watcher'
+    ImportResult:
+      type: object
+      properties:
+        dry_run:
+          type: boolean
+        items:
+          type: integer
+        dependencies:
+          type: integer
+        warnings:
+          type: array
+          items:
+            type: string
