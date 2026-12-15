@@ -11,6 +11,8 @@ requirements doc with function IDs FR-xxx). Decisions: `docs/adr/`.
 Reference function IDs (e.g. `FR-503`) in commits and PRs.
 
 ## Stack (see ADR 0001)
+- Go 1.26 (go.mod pins the toolchain; Dockerfile uses golang:1.26-alpine; keep both in step).
+  Stay on a supported Go release: upgrade when a new major is out (Feb/Aug).
 - Go modular monolith, stdlib `net/http` routing, `log/slog`. One binary.
 - PostgreSQL 16 only: no Redis, Kafka, Elasticsearch or GraphQL until a measured need.
 - React + TypeScript + Vite in `web/`, built into `web/dist` and embedded in the binary.
@@ -52,9 +54,6 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - Before finishing a change: `gofmt -l .` is empty, `make test` passes, and SQL changes pass `make test-sql`.
 
 ## Known gaps / next steps
-- Go version: go.mod targets Go 1.24 and pgx v5.8.0 (newer pgx needs Go >= 1.25).
-  Go 1.24 is past its support window; move to the current Go release and the latest
-  pgx in a dedicated PR (the scaffold environment could not download newer toolchains).
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
 - Next: auth (sessions + Argon2id), tenant middleware, projects + work items CRUD (FR-2xx, FR-3xx).
