@@ -120,6 +120,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   from new writes that should notify. `watcher` = followers (assignee + commenters auto-added).
   Personal routes (`/notifications`, `/notification-prefs`, watch) skip the read-only role check.
   Web `Notifications.tsx` (bell), `NotificationPrefs.tsx` (Settings), watch toggle in the panel.
+  `jobs.go`: `RunJobs` loop started by `cmd/server` (every minute): `SendEmails` (pending rows, SKIP LOCKED,
+  5 tries, 72 h max age, locale tr/en), hourly `RunReminders` = deadline_soon (2 days), milestone_soon
+  (7 days) with `dedupe_key`, and budget alerts via `project.budget_notified_level` (FR-902, FR-904).
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.

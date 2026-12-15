@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/krmylmz/hybrid-pm/internal/auth"
 	"github.com/krmylmz/hybrid-pm/internal/db"
 	"github.com/krmylmz/hybrid-pm/internal/dbtest"
@@ -23,6 +25,7 @@ type env struct {
 	t     *testing.T
 	srv   *httptest.Server
 	owner string // superuser URL of the test database
+	pool  *pgxpool.Pool
 }
 
 func newEnv(t *testing.T, opts ...func(*Deps)) *env {
@@ -49,7 +52,7 @@ func newEnv(t *testing.T, opts ...func(*Deps)) *env {
 	h := NewHandler(d)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, owner: ownerURL}
+	return &env{t: t, srv: srv, owner: ownerURL, pool: pool}
 }
 
 // client is a browser-like user with its own cookie jar.
