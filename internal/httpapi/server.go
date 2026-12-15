@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	apispec "github.com/krmylmz/hybrid-pm/api"
 	"github.com/krmylmz/hybrid-pm/internal/auth"
 	"github.com/krmylmz/hybrid-pm/internal/mail"
 	"github.com/krmylmz/hybrid-pm/internal/project"
@@ -78,6 +79,12 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, d.Build)
+	})
+	// The API description (FR-1001); public, like the version.
+	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(apispec.OpenAPI)
 	})
 	if d.Pool != nil {
 		authSvc := auth.NewService(d.Pool)

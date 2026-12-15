@@ -34,6 +34,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   Unknown `/api/*` returns JSON 404, never the SPA shell. `api.go`: auth
   middleware (cookie `hpm_session` or Bearer → `auth.Principal` in context),
   role check (viewer/guest read-only), JSON-only writes (CSRF), error mapping.
+- `api/openapi.yaml` — the API description (FR-1001), embedded (`api.OpenAPI`) and served at
+  `GET /api/v1/openapi.yaml`. `TestOpenAPICoversRoutes` fails when a route is not documented (or a
+  documented one is gone): add new routes there in the same change.
 - `internal/auth` — Argon2id hashing, sessions (ADR 0007). Token =
   `<tenant_id>.<secret>`; only sha256(secret) is stored.
 - `internal/project` — projects + work items. Handlers pass `project.Actor`
