@@ -428,3 +428,21 @@ export type Backlog = {
 export type BoardColumn = { status: string; name: string; category: 'todo' | 'in_progress' | 'done'; wip_limit: number | null; count: number; over_wip: boolean }
 export type BoardCard = BacklogItem & { column: string }
 export type Board = { project_key: string; mode: 'scrum' | 'kanban'; sprint: Sprint | null; custom: boolean; columns: BoardColumn[]; cards: BoardCard[] }
+
+// Sprint reports (FR-803).
+export type SprintDay = {
+  date: string
+  working: boolean
+  ideal_points: number
+  ideal_hours: number
+  scope_points: number | null
+  done_points: number | null
+  remaining_points: number | null
+  remaining_hours: number | null
+}
+export type SprintReport = { sprint: Sprint; days: SprintDay[]; added_points: number; items: BacklogItem[]; warnings?: string[] }
+export type Velocity = {
+  project_key: string
+  sprints: { sprint_id: string; name: string; end_date: string; committed_points: number; completed_points: number; committed_hours: number; completed_hours: number }[]
+  average: number | null
+}
