@@ -152,3 +152,23 @@ func (a *api) deleteLeave(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// Capacity and resource load heatmap (FR-701, FR-702, ADR 0025).
+func (a *api) capacity(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	weeks := 0
+	if v := q.Get("weeks"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			a.fail(w, r, apperr.Invalid("weeks", "must be a number"))
+			return
+		}
+		weeks = n
+	}
+	out, err := a.projects.Capacity(r.Context(), actor(r), q.Get("from"), weeks)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}

@@ -235,6 +235,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/leaves", a.listLeaves)
 	h("POST /api/v1/leaves", a.createLeave)
 	h("DELETE /api/v1/leaves/{id}", a.deleteLeave)
+	// Capacity and resource load (FR-701, FR-702): ?from=&weeks= (<= 26).
+	h("GET /api/v1/capacity", a.capacity)
 	// My work (FR-502): the caller's items across projects, ?today=&done=true.
 	h("GET /api/v1/my-work", a.myWork)
 	h("POST /api/v1/timesheet/submit", a.submitTimesheet)
