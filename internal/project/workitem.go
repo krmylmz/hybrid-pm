@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -270,9 +271,19 @@ func checkConstraint(typ string, date *string) error {
 	return nil
 }
 
+// bulkKey marks a context that creates many items in one transaction
+// (imports). createItemTx then skips the per-item WBS (a whole-tree load,
+// which made imports quadratic) and the sprint snapshot; the caller takes
+// one snapshot at the end.
+type bulkKey struct{}
+
+func bulk(ctx context.Context) context.Context { return context.WithValue(ctx, bulkKey{}, true) }
+
 func validateTitle(t string) (string, error) {
 	t = trimmed(t)
-	if t == "" || len(t) > 500 {
+	// Characters, not bytes: the database checks length(title) <= 500 and
+	// imports cut titles at 500 runes, so Turkish text must not count double.
+	if t == "" || utf8.RuneCountInString(t) > 500 {
 		return "", apperr.Invalid("title", "required, at most 500 characters")
 	}
 	return t, nil
@@ -406,11 +417,13 @@ func createItemTx(ctx context.Context, tx pgx.Tx, a Actor, p Project, in WorkIte
 	if w, err = getItem(ctx, tx, id, false); err != nil {
 		return w, err
 	}
-	if err := withWBS(ctx, tx, &w); err != nil {
-		return w, err
-	}
-	if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
-		return w, err
+	if ctx.Value(bulkKey{}) == nil {
+		if err := withWBS(ctx, tx, &w); err != nil {
+			return w, err
+		}
+		if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
+			return w, err
+		}
 	}
 	if err := onAssigned(ctx, tx, a, w); err != nil {
 		return w, err

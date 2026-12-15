@@ -52,7 +52,7 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 	res.Warnings = append(res.Warnings, f.Warnings...)
 	order, parentOf, warns := jiraOrder(f.Issues)
 	res.Warnings = append(res.Warnings, warns...)
-	ctx = quiet(ctx)
+	ctx = bulk(quiet(ctx))
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		p, err := projectFor(ctx, tx, a, projectKey, AccessManage)
 		if err != nil {
@@ -141,6 +141,9 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 			}
 		}
 		if err := checkAcyclic(ctx, tx, p.ID); err != nil {
+			return err
+		}
+		if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
 			return err
 		}
 		if dryRun {
