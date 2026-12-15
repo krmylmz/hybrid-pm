@@ -219,3 +219,13 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .ts-dot.ts-submitted { background: #257de0; }
 .ts-dot.ts-approved { background: #00b894; }
 .ts-dot.ts-rejected { background: #d9483b; }
+/* Budget (FR-604): threshold levels and consumption bars. */
+.lvl { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--border); }
+.lvl.green { background: color-mix(in srgb, #2a7 18%, transparent); }
+.lvl.amber { background: color-mix(in srgb, #e0a100 25%, transparent); }
+.lvl.red { background: color-mix(in srgb, #d9483b 25%, transparent); }
+.bbar { position: relative; height: 8px; min-width: 120px; background: var(--bg-muted); border-radius: 4px; overflow: hidden; }
+.bbar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.bbar .plan { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.bbar .act { background: var(--accent); top: 2px; bottom: 2px; }
+.bbar.over .plan { background: color-mix(in srgb, #d9483b 55%, transparent); }
