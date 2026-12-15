@@ -534,3 +534,22 @@ export type CalendarDetail = Calendar & { year: number; exceptions: CalendarDay[
 export type LeaveKind = 'annual' | 'sick' | 'training' | 'other'
 export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = { annual: 'Yıllık izin', sick: 'Hastalık', training: 'Eğitim', other: 'Diğer' }
 export type Leave = { id: string; resource_id: string; resource: string; start_date: string; end_date: string; hours: number | null; kind: LeaveKind; note: string | null }
+
+// Capacity and resource load heatmap (FR-701, FR-702).
+export type CapacityWeek = { capacity_hours: number; leave_hours: number; load_hours: number; load_pct: number | null }
+export type CapacityRow = {
+  resource_id: string
+  name: string
+  role_name: string | null
+  department: string | null
+  generic: boolean
+  daily_capacity_hours: number
+  weeks: CapacityWeek[]
+  capacity_hours: number
+  load_hours: number
+  load_pct: number | null
+  overloaded_weeks: number
+  unscheduled_hours: number
+  projects: { project_key: string; project_name: string; hours: number[]; total: number }[]
+}
+export type CapacityReport = { from: string; to: string; weeks: string[]; rows: CapacityRow[] }

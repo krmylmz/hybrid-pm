@@ -84,6 +84,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   define calendars (weekdays, hours/day, parent, exception days, built-in fixed TR/KR holidays);
   one `is_default` calendar per tenant is what `loadCalendar(nil)` uses. `resource_leave`: own
   leave via `resource: "me"`, anyone's for admin/pmo. Web `Calendars.tsx`, `Leaves.tsx`.
+- `internal/project/capacity.go` — capacity + load heatmap (FR-701, FR-702, ADR 0025), `GET /capacity`:
+  pure `capacityRow` (calendar x daily hours, exception-day hours, leave) vs assignment hours spread
+  evenly over the item's saved working days; admin/pmo all resources, others own row. Web `Capacity.tsx`.
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert

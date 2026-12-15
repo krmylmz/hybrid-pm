@@ -307,3 +307,15 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .cal-editor .inline-form input[type='date'], .cal-editor .inline-form input[type='checkbox'], .cal-editor .inline-form input[type='number'] { flex: 0 0 auto; min-width: 0; }
 .cal-editor label.small { display: inline-flex; align-items: center; gap: 4px; }
 .cal-usage { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1.5rem; }
+
+/* Resource load heatmap (FR-702) */
+.heat-wrap { overflow-x: auto; }
+.heat td.heat-cell { min-width: 3.5rem; font-variant-numeric: tabular-nums; }
+.heat-none { color: var(--text-muted); }
+.heat-low { background: #e7f0fb; }
+.heat-ok { background: #d3f0dc; }
+.heat-high { background: #ffe8a8; }
+.heat-over { background: #ffc9c9; color: #8a1c1c; font-weight: 600; }
+.heat-legend { display: inline-flex; gap: 4px; align-items: center; }
+.heat-legend span { padding: 2px 8px; border-radius: 4px; }
+.heat-sub td { background: var(--surface-2, #f8f9fa); }
