@@ -21,11 +21,12 @@ import Board from './Board'
 import SprintReports from './SprintReports'
 import WorkItemPanel from './WorkItemPanel'
 import Budget from './Budget'
+import Dashboard from './Dashboard'
 import Costs from './Costs'
 import EarnedValue from './EarnedValue'
 import Gantt from './gantt/Gantt'
 
-const TAB_LABEL = { list: 'Liste', gantt: 'Gantt', backlog: 'Backlog', board: 'Board', sprints: 'Sprintler', costs: 'Maliyet', budget: 'Bütçe', ev: 'Kazanılmış değer', team: 'Ekip' }
+const TAB_LABEL = { summary: 'Özet', list: 'Liste', gantt: 'Gantt', backlog: 'Backlog', board: 'Board', sprints: 'Sprintler', costs: 'Maliyet', budget: 'Bütçe', ev: 'Kazanılmış değer', team: 'Ekip' }
 
 const TYPE_LABEL: Record<ItemType, string> = {
   phase: 'Faz',
@@ -130,7 +131,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
   const [access, setAccess] = useState<ProjectAccess>('read')
   const [open, setOpen] = useState<string | null>(null)
   const [stamp, setStamp] = useState(0)
-  const [tab, setTab] = useState<'list' | 'gantt' | 'backlog' | 'board' | 'sprints' | 'costs' | 'budget' | 'ev' | 'team'>('list')
+  const [tab, setTab] = useState<'summary' | 'list' | 'gantt' | 'backlog' | 'board' | 'sprints' | 'costs' | 'budget' | 'ev' | 'team'>('summary')
 
   useEffect(() => {
     api<Project>('GET', `/projects/${projectKey}`)
@@ -193,7 +194,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       </button>
       <h2>{projectKey}</h2>
       <div className="tabs" role="tablist">
-        {(['list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'team'] as const).map((t) => (
+        {(['summary', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'team'] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
             {TAB_LABEL[t]}
           </button>
@@ -212,6 +213,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
           }}
         />
       )}
+      {tab === 'summary' && <Dashboard key={stamp} projectKey={projectKey} onOpen={setOpen} />}
       {tab === 'gantt' && <Gantt projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
       {tab === 'costs' && <Costs projectKey={projectKey} canWrite={canWrite} />}
       {tab === 'backlog' && <Backlog key={stamp} projectKey={projectKey} canWrite={canWrite} canManage={canManage} onOpen={setOpen} />}

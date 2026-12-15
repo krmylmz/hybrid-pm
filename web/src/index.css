@@ -319,3 +319,14 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .heat-legend { display: inline-flex; gap: 4px; align-items: center; }
 .heat-legend span { padding: 2px 8px; border-radius: 4px; }
 .heat-sub td { background: var(--surface-2, #f8f9fa); }
+
+/* Project dashboard (FR-801) */
+.dash-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.dash-card { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.dash-card h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.dash-card p { margin: 0; }
+.dash-big { font-size: 22px; font-weight: 600; }
+.dash-bar { height: 8px; background: var(--bg-muted); border-radius: 4px; overflow: hidden; }
+.dash-bar i { display: block; height: 100%; background: var(--accent); }
+.dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.dash-grid h3 { font-size: 15px; margin: 8px 0; }
