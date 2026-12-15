@@ -158,6 +158,9 @@ export type Baseline = {
   note: string | null
   start_date: string
   finish_date: string
+  // Frozen planned cost; null for baselines taken before costs existed.
+  currency: string | null
+  planned_cost: number | null
   items: number
   created_by: string | null
   created_at: string
@@ -177,11 +180,66 @@ export type BaselineRow = {
   start_variance_days: number | null
   finish_variance_days: number | null
   duration_variance_days: number | null
+  baseline_cost: number | null
+  planned_cost: number | null
+  cost_variance: number | null
 }
 
 export type BaselineComparison = {
   baseline: Baseline
   finish_date: string
   finish_variance_days: number
+  planned_cost: number
+  cost_variance: number | null
   items: BaselineRow[]
+}
+
+// Resources and rate cards (FR-601).
+export type Resource = {
+  id: string
+  user_id: string | null
+  display_name: string
+  role_name: string | null
+  department: string | null
+  daily_capacity_hours: number
+  generic: boolean
+}
+
+export type RateCard = {
+  id: string
+  resource_id: string | null
+  role_name: string | null
+  cost_rate: number
+  bill_rate: number | null
+  currency: string
+  valid_from: string
+  valid_to: string | null
+}
+
+// Planned cost (FR-603): assignments x rate on the item's planned start.
+export type CostLine = { resource_id: string; resource: string; planned_hours: number; rate: number | null; rate_currency: string | null; cost: number | null }
+
+export type CostItem = {
+  id: string
+  key: string
+  wbs: string
+  title: string
+  type: ItemType
+  summary: boolean
+  rate_date: string
+  planned_hours: number
+  planned_cost: number
+  direct_hours: number
+  direct_cost: number
+  assignments: CostLine[]
+  complete: boolean
+  warnings?: string[]
+}
+
+export type ProjectCosts = { project_key: string; currency: string; planned_hours: number; planned_cost: number; complete: boolean; items: CostItem[] }
+
+export function money(v: number | null | undefined, currency?: string): string {
+  if (v === null || v === undefined) return ''
+  const s = v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return currency ? `${s} ${currency}` : s
 }

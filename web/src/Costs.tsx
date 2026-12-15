@@ -1,0 +1,143 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { api, money, type CostItem, type ProjectCosts, type Resource } from './api'
+
+// Planned cost per work item (FR-603): assignments (planned hours per
+// resource) x the cost rate valid on the item's planned start, rolled up
+// to summaries. Members with write access plan resources on items.
+export default function Costs({ projectKey, canWrite }: { projectKey: string; canWrite: boolean }) {
+  const [costs, setCosts] = useState<ProjectCosts | null>(null)
+  const [resources, setResources] = useState<Resource[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [form, setForm] = useState({ resource_id: '', hours: '' })
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    api<ProjectCosts>('GET', `/projects/${projectKey}/costs`)
+      .then(setCosts)
+      .catch((e: Error) => setError(e.message))
+  }, [projectKey])
+  useEffect(load, [load])
+  useEffect(() => {
+    api<{ items: Resource[] }>('GET', '/resources')
+      .then((r) => setResources(r.items))
+      .catch(() => setResources([]))
+  }, [])
+
+  async function run(fn: () => Promise<unknown>) {
+    setError(null)
+    try {
+      await fn()
+      load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async function assign(e: FormEvent, item: CostItem) {
+    e.preventDefault()
+    await run(() => api('PUT', `/work-items/${item.id}/assignments/${form.resource_id}`, { planned_hours: Number(form.hours) }))
+    setForm({ resource_id: '', hours: '' })
+  }
+
+  if (!costs) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Yükleniyor…</p>
+  const cur = costs.currency
+  const item = costs.items.find((i) => i.id === selected) ?? null
+
+  return (
+    <>
+      <p className="muted">
+        Planlanan toplam: <strong>{money(costs.planned_cost, cur)}</strong> · {costs.planned_hours} sa
+        {!costs.complete && ' · ⚠ bazı atamaların oranı veya kuru yok, toplam eksik'}
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <table className="grid">
+        <thead>
+          <tr>
+            <th>WBS</th>
+            <th>Anahtar</th>
+            <th>Başlık</th>
+            <th>Oran tarihi</th>
+            <th>Planlanan (sa)</th>
+            <th>Planlanan maliyet</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {costs.items.map((c) => (
+            <tr key={c.id} style={c.summary ? { fontWeight: 600 } : undefined} title={c.warnings?.join('; ')}>
+              <td>{c.wbs}</td>
+              <td>{c.key}</td>
+              <td style={{ paddingLeft: 8 + (c.wbs.split('.').length - 1) * 16 }}>{c.title}</td>
+              <td>{c.rate_date}</td>
+              <td>{c.planned_hours || ''}</td>
+              <td>
+                {c.planned_hours ? money(c.planned_cost, cur) : ''}
+                {!c.complete || c.warnings?.length ? ' ⚠' : ''}
+              </td>
+              <td>
+                <button className="link" onClick={() => setSelected(selected === c.id ? null : c.id)}>
+                  {selected === c.id ? 'Kapat' : 'Atamalar'}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {item && (
+        <div className="panel">
+          <h3>
+            {item.key} {item.title}: atamalar
+          </h3>
+          {item.warnings?.map((w) => (
+            <p key={w} className="muted">
+              ⚠ {w}
+            </p>
+          ))}
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>Kaynak</th>
+                <th>Saat</th>
+                <th>Oran</th>
+                <th>Maliyet</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {item.assignments.map((a) => (
+                <tr key={a.resource_id}>
+                  <td>{a.resource}</td>
+                  <td>{a.planned_hours}</td>
+                  <td>{a.rate === null ? 'oran yok' : money(a.rate, a.rate_currency ?? undefined)}</td>
+                  <td>{a.cost === null ? '—' : money(a.cost, cur)}</td>
+                  <td>
+                    {canWrite && (
+                      <button className="link" onClick={() => void run(() => api('DELETE', `/work-items/${item.id}/assignments/${a.resource_id}`))}>
+                        Kaldır
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {canWrite && (
+            <form className="inline-form" onSubmit={(e) => void assign(e, item)}>
+              <select aria-label="Kaynak" value={form.resource_id} onChange={(e) => setForm({ ...form, resource_id: e.target.value })} required>
+                <option value="">Kaynak…</option>
+                {resources.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.display_name}
+                    {r.role_name ? ` (${r.role_name})` : ''}
+                  </option>
+                ))}
+              </select>
+              <input aria-label="Planlanan saat" type="number" min="0" step="0.25" placeholder="Saat" value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} required />
+              <button className="primary">Ata / güncelle</button>
+            </form>
+          )}
+        </div>
+      )}
+    </>
+  )
+}

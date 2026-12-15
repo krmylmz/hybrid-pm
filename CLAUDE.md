@@ -64,6 +64,11 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   `BenchmarkComputeSchedule5k` covers the whole pure path (~30 ms).
 - `internal/project/baseline.go` — baselines (ADR 0012): snapshot of the computed
   plan (`planOf`) into immutable `baseline_item`; compare in working days.
+- `internal/project/resource.go` + `cost.go` — resources, rate cards (admin/pmo only),
+  assignments and planned cost (ADR 0013): hours x rate valid on the item's planned
+  start (own rate, else role rate), FX to project currency via `fx_rate`; missing
+  rate/FX = no cost + warning + `complete: false`, never silently 0. Summaries roll up.
+  Baselines freeze `planned_cost` (subtree) and `direct_cost` (own assignments).
 - `internal/migrate` + `migrations/NNNN_name.sql` — tiny embedded migration runner
   (one tx per file, advisory lock, `schema_migrations`).
 - `test/sql/*.sql` — SQL assertion tests (RLS, constraints), run by `make test-sql`.
@@ -91,5 +96,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: planned cost per item (then add cost to `baseline_item`), earned value,
-  multi-project Gantt (FR-410), virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.
+- No API/UI for FX rates or time entries yet (inserted in the DB / tests).
+- Next: earned value (FR-607), multi-project Gantt (FR-410), virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.
