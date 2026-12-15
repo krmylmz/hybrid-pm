@@ -52,6 +52,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   days; FS/SS/FF/SF with lag; milestone = duration 0, dated at end of its day;
   FS into a milestone has no +1 day gap. Cycle detection via topo sort.
   Perf target: 5k tasks / 10k deps < 200 ms (currently ~11 ms; keep the benchmark).
+- `internal/project/dependency.go` + `schedule.go` — dependency CRUD and the
+  scheduling API (ADR 0008): leaves are scheduled, summaries roll up, links
+  to a summary apply to all its leaves; GET previews, POST stores dates.
+  `BenchmarkComputeSchedule5k` covers the whole pure path (~30 ms).
 - `internal/migrate` + `migrations/NNNN_name.sql` — tiny embedded migration runner
   (one tx per file, advisory lock, `schema_migrations`).
 - `test/sql/*.sql` — SQL assertion tests (RLS, constraints), run by `make test-sql`.
@@ -76,4 +80,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: project-level roles (FR-106), dependencies + scheduling API (FR-307, FR-4xx).
+- Next: project-level roles (FR-106), Gantt UI on the scheduling API,
+  cross-project links, baselines.

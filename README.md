@@ -39,8 +39,9 @@ docker compose up -d --build
 Faz 1: HTTP sunucusu, gömülü arayüz, zamanlama motoru (CPM), çekirdek
 veritabanı şeması (RLS ile tenant izolasyonu), veritabanı bağlantısı,
 e-posta + parola ile oturum (Argon2id, ADR 0007; deneme sınırı, parola
-sıfırlama ve değiştirme, kullanıcı daveti ve yönetimi), proje ve iş öğesi CRUD
-(WBS ağacı, taşıma, sıralama, arşiv), CI.
+sıfırlama ve değiştirme, kullanıcı daveti ve yönetimi), proje ve iş öğesi
+CRUD (WBS ağacı, taşıma, sıralama, arşiv), bağımlılıklar ve zamanlama API'si
+(ADR 0008), CI.
 
 Uç noktalar: `/healthz` (süreç ayakta), `/readyz` (veritabanı erişilebilir),
 `/api/v1/...` (bkz. [api/openapi.yaml](api/openapi.yaml)).

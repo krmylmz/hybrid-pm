@@ -144,6 +144,12 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/work-items/{ref}", a.getWorkItem)
 	h("PATCH /api/v1/work-items/{ref}", a.updateWorkItem)
 	h("DELETE /api/v1/work-items/{ref}", a.deleteWorkItem)
+	h("GET /api/v1/projects/{key}/dependencies", a.listDependencies)
+	h("POST /api/v1/projects/{key}/dependencies", a.createDependency)
+	h("PATCH /api/v1/dependencies/{id}", a.updateDependency)
+	h("DELETE /api/v1/dependencies/{id}", a.deleteDependency)
+	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
+	h("POST /api/v1/projects/{key}/schedule", a.schedule(true))
 }
 
 // authenticate resolves the session cookie (browser) or bearer token (API
@@ -659,4 +665,63 @@ func (a *api) deleteWorkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- dependencies and scheduling (FR-307, FR-401..404) ----
+
+func (a *api) listDependencies(w http.ResponseWriter, r *http.Request) {
+	deps, err := a.projects.ListDependencies(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": deps})
+}
+
+func (a *api) createDependency(w http.ResponseWriter, r *http.Request) {
+	var in project.DependencyCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	d, err := a.projects.CreateDependency(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/dependencies/"+d.ID)
+	writeJSON(w, http.StatusCreated, d)
+}
+
+func (a *api) updateDependency(w http.ResponseWriter, r *http.Request) {
+	var in project.DependencyPatch
+	if !decode(w, r, &in) {
+		return
+	}
+	d, err := a.projects.UpdateDependency(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (a *api) deleteDependency(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteDependency(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// schedule computes the project schedule; save=true (POST) writes the
+// dates to the work items, GET only previews.
+func (a *api) schedule(save bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		res, err := a.projects.Schedule(r.Context(), actor(r), r.PathValue("key"), save)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}
 }
