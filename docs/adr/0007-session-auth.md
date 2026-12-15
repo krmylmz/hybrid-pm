@@ -36,8 +36,7 @@ için bile hangi tenant'ta olduğumuzu bilmemiz gerekiyor.
 
 - Oturum iptali anında (satırı silmek yeter); JWT iptal sorunu yok.
 - Her istekte bir oturum sorgusu var (indeksli, tek satır).
-- Eksikler, sıradaki işler: parola
-  sıfırlama ve e-posta (FR-101), kullanıcı daveti (FR-105), süresi geçmiş
+- Eksikler, sıradaki işler: kullanıcı daveti (FR-105), süresi geçmiş
   oturumların temizliği, API token'ları (M10).
 
 ## Ek (2026-12-15): giriş denemesi sınırlama
@@ -58,3 +57,26 @@ için bile hangi tenant'ta olduğumuzu bilmemiz gerekiyor.
   sahtelenebilir.
 - Hesap kilidi kalıcı değildir; pencere bitince açılır. Saldırgan bir hesabı
   15 dakikalığına kilitleyebilir; bu kabul edilen bir ödünleşimdir.
+
+## Ek (2026-12-15): parola sıfırlama ve e-posta
+
+- E-postayla gönderilen tek kullanımlık bağlantılar `user_token` tablosunda
+  (RLS'li; amaç `password_reset` veya `invite`). Biçim oturumla aynı:
+  `<tenant_id>.<32 bayt>`, yalnızca sha256 saklanır.
+- Bağlantı `<PUBLIC_URL>/reset-password#token=...`. Token URL fragment'ında:
+  tarayıcı onu sunucuya, loglara ya da Referer başlığına göndermez.
+  `PUBLIC_URL` ayardan gelir; istek Host başlığından asla türetilmez
+  (zehirlenmiş sıfırlama bağlantısı saldırısı).
+- Sıfırlama bağlantısı 1 saat geçerli, tek kullanımlık; yeni istek eskileri
+  geçersiz kılar. Sıfırlama kullanıcının tüm oturumlarını kapatır.
+- İstek her durumda 202 döner; e-posta arka planda gönderilir, böylece yanıt
+  ne içerikle ne süreyle hesabın varlığını ele verir. Limitler: IP başına
+  saatte 10, organizasyon + e-posta başına saatte 3 istek; geçersiz token
+  denemesi IP başına 15 dakikada 20.
+- Oturum açmış kullanıcı mevcut parolasıyla parolasını değiştirebilir
+  (her rol); diğer oturumları kapanır.
+- E-posta yalnızca SMTP (`SMTP_URL`, `MAIL_FROM`). STARTTLS zorunlu
+  (`smtp://`), ya da `smtps://`; `smtp+plain://` yalnızca yerel geliştirme
+  rölesi için. Dev'de SMTP yoksa e-posta loga yazılır, prod'da gönderilmez.
+- Olaylar `audit_log`'a yazılır (`password_reset_requested`,
+  `password_reset`, `password_change`); sır içermez.

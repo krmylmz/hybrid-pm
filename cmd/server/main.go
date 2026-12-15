@@ -16,6 +16,7 @@ import (
 	"github.com/krmylmz/hybrid-pm/internal/config"
 	"github.com/krmylmz/hybrid-pm/internal/db"
 	"github.com/krmylmz/hybrid-pm/internal/httpapi"
+	"github.com/krmylmz/hybrid-pm/internal/mail"
 	"github.com/krmylmz/hybrid-pm/web"
 )
 
@@ -66,6 +67,20 @@ func run() error {
 		ready = db.Ready(pool)
 	}
 
+	var sender mail.Sender
+	switch {
+	case cfg.SMTPURL != "":
+		if sender, err = mail.NewSMTP(cfg.SMTPURL, cfg.MailFrom); err != nil {
+			return err
+		}
+	case cfg.Env == "prod":
+		log.Warn("SMTP_URL not set: password reset and invitation e-mails are not sent")
+		sender = mail.Disabled{Log: log}
+	default:
+		log.Info("SMTP_URL not set: e-mails are written to the log (dev)")
+		sender = mail.Log{Log: log}
+	}
+
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewHandler(httpapi.Deps{
@@ -79,6 +94,8 @@ func run() error {
 			AllowSignup:   cfg.AllowSignup,
 
 			ClientIPHeader: cfg.ClientIPHeader,
+			Mail:           sender,
+			PublicURL:      cfg.PublicURL,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

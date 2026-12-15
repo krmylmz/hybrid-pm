@@ -14,6 +14,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/auth"
+	"github.com/krmylmz/hybrid-pm/internal/mail"
 	"github.com/krmylmz/hybrid-pm/internal/project"
 	"github.com/krmylmz/hybrid-pm/internal/ratelimit"
 )
@@ -46,6 +47,12 @@ type api struct {
 	loginIP        *ratelimit.Limiter // failed sign-ins per client IP
 	loginAccount   *ratelimit.Limiter // sign-in attempts per organization + e-mail
 	signupIP       *ratelimit.Limiter // sign-up attempts per client IP
+	resetIP        *ratelimit.Limiter // password reset requests per client IP
+	resetAccount   *ratelimit.Limiter // password reset requests per organization + e-mail
+	tokenIP        *ratelimit.Limiter // failed reset/invite token uses per client IP
+
+	mail      mail.Sender
+	publicURL string // base URL for links in e-mails
 }
 
 // RateLimits bounds attempts on the unauthenticated auth endpoints (FR-101).
@@ -62,6 +69,13 @@ type RateLimits struct {
 	// SignupsPerIP: sign-up attempts from one IP per SignupWindow.
 	SignupsPerIP int
 	SignupWindow time.Duration
+	// Password reset e-mails per client IP and per organization + e-mail
+	// per ResetWindow (all requests count, sent or not).
+	ResetRequestsPerIP      int
+	ResetRequestsPerAccount int
+	ResetWindow             time.Duration
+	// TokenFailuresPerIP: invalid reset/invite links per IP per LoginWindow.
+	TokenFailuresPerIP int
 }
 
 // DefaultRateLimits are the production limits.
@@ -71,12 +85,23 @@ var DefaultRateLimits = RateLimits{
 	LoginWindow:             15 * time.Minute,
 	SignupsPerIP:            10,
 	SignupWindow:            time.Hour,
+	ResetRequestsPerIP:      10,
+	ResetRequestsPerAccount: 3,
+	ResetWindow:             time.Hour,
+	TokenFailuresPerIP:      20,
 }
 
 func (a *api) setLimits(l RateLimits) {
 	a.loginIP = ratelimit.New(l.LoginFailuresPerIP, l.LoginWindow)
 	a.loginAccount = ratelimit.New(l.LoginFailuresPerAccount, l.LoginWindow)
 	a.signupIP = ratelimit.New(l.SignupsPerIP, l.SignupWindow)
+	a.resetIP = ratelimit.New(l.ResetRequestsPerIP, l.ResetWindow)
+	a.resetAccount = ratelimit.New(l.ResetRequestsPerAccount, l.ResetWindow)
+	a.tokenIP = ratelimit.New(l.TokenFailuresPerIP, l.LoginWindow)
+}
+
+func accountKey(tenant, email string) string {
+	return strings.ToLower(strings.TrimSpace(tenant)) + "\x00" + strings.ToLower(strings.TrimSpace(email))
 }
 
 // tooManyAttempts answers 429 with Retry-After in whole seconds.
@@ -94,6 +119,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.Handle("POST /api/v1/auth/logout", a.authenticate(http.HandlerFunc(a.logout)))
 	mux.Handle("GET /api/v1/auth/me", a.authenticate(http.HandlerFunc(a.me)))
+	mux.HandleFunc("POST /api/v1/auth/password-reset", a.requestPasswordReset)
+	mux.HandleFunc("POST /api/v1/auth/password-reset/confirm", a.confirmPasswordReset)
+	// Any role may change its own password, so no authorize here.
+	mux.Handle("POST /api/v1/auth/password", a.authenticate(http.HandlerFunc(a.changePassword)))
 
 	h := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, a.authenticate(a.authorize(fn))) }
 	h("GET /api/v1/projects", a.listProjects)
@@ -270,7 +299,7 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	// password check, so parallel requests cannot slip past the limit; give
 	// it back below when the attempt turns out not to be a failure.
 	ip := clientIP(r, a.clientIPHeader)
-	account := strings.ToLower(strings.TrimSpace(in.Tenant)) + "\x00" + strings.ToLower(strings.TrimSpace(in.Email))
+	account := accountKey(in.Tenant, in.Email)
 	if ok, retry := a.loginIP.Allow(ip); !ok {
 		a.log.Warn("sign-in rate limited", "scope", "ip", "ip", ip, "req_id", RequestID(r.Context()))
 		tooManyAttempts(w, retry)
@@ -306,6 +335,85 @@ func (a *api) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.clearSession(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// requestPasswordReset e-mails a reset link (FR-101). It answers 202 whether
+// or not the account exists, so it cannot be used to discover accounts.
+func (a *api) requestPasswordReset(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Tenant string `json:"tenant"`
+		Email  string `json:"email"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if ok, retry := a.resetIP.Allow(clientIP(r, a.clientIPHeader)); !ok {
+		tooManyAttempts(w, retry)
+		return
+	}
+	if ok, retry := a.resetAccount.Allow(accountKey(in.Tenant, in.Email)); !ok {
+		tooManyAttempts(w, retry)
+		return
+	}
+	token, to, ok, err := a.auth.RequestPasswordReset(r.Context(), in.Tenant, in.Email)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if ok {
+		a.sendMail(a.passwordResetMail(to, token))
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{})
+}
+
+func (a *api) confirmPasswordReset(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	ip := clientIP(r, a.clientIPHeader)
+	if ok, retry := a.tokenIP.Check(ip); !ok {
+		tooManyAttempts(w, retry)
+		return
+	}
+	if err := a.auth.ResetPassword(r.Context(), in.Token, in.Password); err != nil {
+		if errors.Is(err, auth.ErrInvalidToken) {
+			a.tokenIP.Add(ip)
+		}
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) changePassword(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	key := "user\x00" + p.UserID
+	if ok, retry := a.loginAccount.Allow(key); !ok {
+		tooManyAttempts(w, retry)
+		return
+	}
+	err := a.auth.ChangePassword(r.Context(), p, in.CurrentPassword, in.NewPassword)
+	if errors.Is(err, auth.ErrBadCredentials) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_current_password", "current password is wrong")
+		return
+	}
+	a.loginAccount.Undo(key)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
