@@ -1,9 +1,11 @@
 package project
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/krmylmz/hybrid-pm/internal/schedule"
 )
@@ -139,3 +141,19 @@ func BenchmarkComputeSchedule5k(b *testing.B) {
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+func TestCalendarInfo(t *testing.T) {
+	cal := schedule.StandardCalendar()
+	cal.AddHoliday(schedule.DayOf(2027, time.January, 1))
+	cal.Exceptions[schedule.DayOf(2027, time.January, 9)] = true // working Saturday
+	ci := calendarInfo(cal)
+	if !slices.Equal(ci.NonWorkingWeekdays, []int{6, 7}) {
+		t.Fatalf("weekdays = %v", ci.NonWorkingWeekdays)
+	}
+	if w, ok := ci.Exceptions["2027-01-01"]; !ok || w {
+		t.Fatalf("holiday missing: %v", ci.Exceptions)
+	}
+	if !ci.Exceptions["2027-01-09"] {
+		t.Fatalf("working Saturday missing: %v", ci.Exceptions)
+	}
+}

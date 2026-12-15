@@ -86,12 +86,44 @@ export type WorkItem = {
   finish_date: string | null
 }
 
+export type ScheduledItem = {
+  id: string
+  key: string
+  parent_id: string | null
+  wbs: string
+  title: string
+  type: ItemType
+  summary: boolean
+  duration_days: number
+  duration_estimated?: boolean
+  start_date: string
+  finish_date: string
+  late_start: string
+  late_finish: string
+  total_float: number
+  critical: boolean
+  deadline: string | null
+  warnings?: string[]
+}
+
 export type ScheduleResult = {
+  start_date: string
   finish_date: string
   saved: boolean
   changed: number
   warnings?: string[]
-  items: { id: string; key: string; critical: boolean; total_float: number; warnings?: string[] }[]
+  items: ScheduledItem[]
+  calendar: { non_working_weekdays: number[]; exceptions: Record<string, boolean> } | null
+}
+
+export type Dependency = {
+  id: string
+  predecessor_id: string
+  predecessor_key: string
+  successor_id: string
+  successor_key: string
+  type: 'FS' | 'SS' | 'FF' | 'SF'
+  lag_days: number
 }
 
 export const ROLES = ['admin', 'pmo', 'pm', 'member', 'viewer', 'guest'] as const

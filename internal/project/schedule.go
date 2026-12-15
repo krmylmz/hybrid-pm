@@ -24,13 +24,14 @@ import (
 
 // ScheduledItem is one row of a computed schedule.
 type ScheduledItem struct {
-	ID       string `json:"id"`
-	Key      string `json:"key"`
-	WBS      string `json:"wbs"`
-	Title    string `json:"title"`
-	Type     string `json:"type"`
-	Summary  bool   `json:"summary"`
-	Duration int    `json:"duration_days"` // working days; summaries: span
+	ID       string  `json:"id"`
+	Key      string  `json:"key"`
+	ParentID *string `json:"parent_id"`
+	WBS      string  `json:"wbs"`
+	Title    string  `json:"title"`
+	Type     string  `json:"type"`
+	Summary  bool    `json:"summary"`
+	Duration int     `json:"duration_days"` // working days; summaries: span
 	// DurationEstimated: the item has no duration_days, 1 day was assumed.
 	DurationEstimated bool     `json:"duration_estimated,omitempty"`
 	StartDate         string   `json:"start_date"`  // = early start
@@ -39,7 +40,37 @@ type ScheduledItem struct {
 	LateFinish        string   `json:"late_finish"`
 	TotalFloat        int      `json:"total_float"` // working days
 	Critical          bool     `json:"critical"`
+	Deadline          *string  `json:"deadline"`
 	Warnings          []string `json:"warnings,omitempty"`
+}
+
+// CalendarInfo is the project's working calendar, so a client can snap
+// dates and count working days the way the server does (Gantt, FR-401).
+type CalendarInfo struct {
+	// NonWorkingWeekdays: ISO weekdays, 1 = Monday .. 7 = Sunday.
+	NonWorkingWeekdays []int `json:"non_working_weekdays"`
+	// Exceptions: date -> working (true) or not (false); they override the week.
+	Exceptions map[string]bool `json:"exceptions"`
+}
+
+func calendarInfo(cal *schedule.Calendar) *CalendarInfo {
+	ci := &CalendarInfo{NonWorkingWeekdays: []int{}, Exceptions: map[string]bool{}}
+	for wd := time.Monday; ; wd = (wd + 1) % 7 {
+		if cal.NonWorkingWeekdays[wd] {
+			iso := int(wd)
+			if wd == time.Sunday {
+				iso = 7
+			}
+			ci.NonWorkingWeekdays = append(ci.NonWorkingWeekdays, iso)
+		}
+		if wd == time.Sunday {
+			break
+		}
+	}
+	for d, w := range cal.Exceptions {
+		ci.Exceptions[d.String()] = w
+	}
+	return ci
 }
 
 // ScheduleResult is a computed schedule for a project.
@@ -50,9 +81,10 @@ type ScheduleResult struct {
 	Items      []ScheduledItem `json:"items"`
 	// Saved is true when the dates were written to the work items;
 	// Changed counts the items whose dates changed.
-	Saved   bool     `json:"saved"`
-	Changed int      `json:"changed"`
-	Warning []string `json:"warnings,omitempty"`
+	Saved    bool          `json:"saved"`
+	Changed  int           `json:"changed"`
+	Warning  []string      `json:"warnings,omitempty"`
+	Calendar *CalendarInfo `json:"calendar"`
 }
 
 // network is the CPM view of a project's work breakdown.
@@ -285,7 +317,7 @@ func (s *Service) Schedule(ctx context.Context, a Actor, projectKey string, save
 
 // computeSchedule is the pure part of Schedule.
 func computeSchedule(p Project, start schedule.Day, cal *schedule.Calendar, items []WorkItem, deps []Dependency) (ScheduleResult, error) {
-	out := ScheduleResult{ProjectKey: p.Key, StartDate: start.String(), Items: []ScheduledItem{}}
+	out := ScheduleResult{ProjectKey: p.Key, StartDate: start.String(), Items: []ScheduledItem{}, Calendar: calendarInfo(cal)}
 	if len(items) == 0 {
 		out.FinishDate = out.StartDate
 		return out, nil
@@ -365,7 +397,7 @@ func computeSchedule(p Project, start schedule.Day, cal *schedule.Calendar, item
 	for _, w := range items {
 		sp := spans[w.ID]
 		it := ScheduledItem{
-			ID: w.ID, Key: w.Key, WBS: w.WBS, Title: w.Title, Type: w.Type,
+			ID: w.ID, Key: w.Key, ParentID: w.ParentID, WBS: w.WBS, Title: w.Title, Type: w.Type, Deadline: w.Deadline,
 			Summary:   len(n.children[w.ID]) > 0,
 			StartDate: sp.es.String(), FinishDate: sp.ef.String(),
 			LateStart: sp.ls.String(), LateFinish: sp.lf.String(),
