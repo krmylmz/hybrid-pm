@@ -86,6 +86,30 @@ type BaselineComparison struct {
 	PlannedCost    float64       `json:"planned_cost"`         // current plan, project currency
 	CostVariance   *float64      `json:"cost_variance"`        // nil when the baseline has no costs
 	Items          []BaselineRow `json:"items"`
+	// Warnings: e.g. baseline costs in another currency that could not be converted.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// baselineFX converts a baseline's frozen costs to the project currency
+// after the project currency changed (ADR 0034): the manual FX rate on or
+// before the day the baseline was taken. ok is false, with a warning, when
+// no such rate exists; factor is 1 when the currencies are the same.
+func baselineFX(ctx context.Context, tx pgx.Tx, b Baseline, projectCurrency string) (factor float64, ok bool, warning string, err error) {
+	if b.Currency == nil || *b.Currency == projectCurrency {
+		return 1, true, "", nil
+	}
+	fx, err := loadFX(ctx, tx, projectCurrency)
+	if err != nil {
+		return 0, false, "", err
+	}
+	conv := costInputs{fx: fx}
+	day := b.CreatedAt.UTC().Format(time.DateOnly)
+	rate, ok := conv.fxOn(*b.Currency, projectCurrency, day)
+	if !ok {
+		return 0, false, "baseline costs are in " + *b.Currency + "; no exchange rate " + *b.Currency + "->" + projectCurrency +
+			" on or before " + day + ", so they are not compared (add the rate or take a new baseline)", nil
+	}
+	return rate, true, "baseline costs converted from " + *b.Currency + " with the rate of " + day, nil
 }
 
 const baselineCols = `b.id, p.key, b.name, b.note, to_char(b.start_date, 'YYYY-MM-DD'), to_char(b.finish_date, 'YYYY-MM-DD'),
@@ -333,7 +357,35 @@ func (s *Service) CompareBaseline(ctx context.Context, a Actor, id string) (Base
 		if err != nil {
 			return err
 		}
+		factor, ok, warn, err := baselineFX(ctx, tx, b, p.Currency)
+		if err != nil {
+			return err
+		}
+		if factor != 1 || !ok {
+			for id, bi := range base {
+				if bi.cost != nil {
+					if ok {
+						v := round2(*bi.cost * factor)
+						bi.cost = &v
+					} else {
+						bi.cost = nil
+					}
+					base[id] = bi
+				}
+			}
+			if b.PlannedCost != nil {
+				if ok {
+					v := round2(*b.PlannedCost * factor)
+					b.PlannedCost = &v
+				} else {
+					b.PlannedCost = nil
+				}
+			}
+		}
 		out = compareBaseline(b, plan, items, base, order, cal, costs)
+		if warn != "" {
+			out.Warnings = append(out.Warnings, warn)
+		}
 		return nil
 	})
 	return out, err

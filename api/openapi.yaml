@@ -3505,6 +3505,12 @@ components:
         portfolio_id: { type: [string, "null"], format: uuid }
         owner_id: { type: [string, "null"], format: uuid }
         customer_name: { type: [string, "null"] }
+        calendar_id: { type: [string, "null"], format: uuid }
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: "Project currency. Stored amounts keep their own currency and are converted with the manual FX table (ADR 0034)."
+        reporting_currency: { type: string, pattern: "^[A-Z]{3}$" }
     Project:
       allOf:
         - $ref: "#/components/schemas/ProjectCreate"
@@ -3578,6 +3584,7 @@ components:
         finish_date: { type: string, format: date, description: Current plan }
         finish_variance_days: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/BaselineRow" } }
+        warnings: { type: array, items: { type: string }, description: "e.g. baseline costs in another currency (ADR 0034)" }
     WorkItemType:
       type: string
       enum: [phase, epic, feature, story, task, subtask, bug, milestone]

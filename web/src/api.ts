@@ -43,8 +43,12 @@ export type Project = {
   start_date: string | null
   finish_date: string | null
   currency: string
+  reporting_currency: string
   portfolio_id: string | null
+  owner_id: string | null
+  customer_name: string | null
   calendar_id: string | null
+  created_at: string
   archived_at: string | null
   // The caller's effective access (FR-106).
   access: ProjectAccess
@@ -59,6 +63,9 @@ export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
   viewer: t('İzleyici'),
 }
 // System roles that may create projects; admin and PMO see every project.
+// Currencies offered in pickers; any ISO 4217 code can be typed.
+export const CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP', 'KRW', 'CHF', 'JPY', 'CNY', 'AED', 'SAR', 'RUB', 'AZN', 'KZT', 'UZS']
+
 export const PROJECT_CREATORS: readonly string[] = ['admin', 'pmo', 'pm']
 
 export type ProjectMember = {
