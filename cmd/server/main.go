@@ -17,6 +17,7 @@ import (
 	"github.com/krmylmz/hybrid-pm/internal/db"
 	"github.com/krmylmz/hybrid-pm/internal/httpapi"
 	"github.com/krmylmz/hybrid-pm/internal/mail"
+	"github.com/krmylmz/hybrid-pm/internal/project"
 	"github.com/krmylmz/hybrid-pm/web"
 )
 
@@ -101,6 +102,17 @@ func run() error {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
+	}
+
+	// Notification e-mail and reminders (FR-902, FR-904). Prod without SMTP
+	// keeps e-mails queued instead of marking them sent.
+	if pool != nil {
+		jobMail := sender
+		if _, off := sender.(mail.Disabled); off {
+			jobMail = nil
+		}
+		jobs := &project.Service{Pool: pool}
+		go jobs.RunJobs(ctx, log, jobMail, cfg.PublicURL, time.Minute)
 	}
 
 	errc := make(chan error, 1)
