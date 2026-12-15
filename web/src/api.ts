@@ -86,6 +86,9 @@ export type WorkItem = {
   duration_days: number | null
   start_date: string | null
   finish_date: string | null
+  assignee_id?: string | null
+  assignee?: string | null
+  sprint_id?: string | null
 }
 
 export type ScheduledItem = {
@@ -370,4 +373,53 @@ export type ProjectBudget = {
   items: BudgetRow[]
   complete: boolean
   warnings?: string[]
+}
+
+// Backlog and sprints (FR-407, FR-408).
+export type SprintState = 'planned' | 'active' | 'closed'
+export type Sprint = {
+  id: string
+  name: string
+  goal: string | null
+  start_date: string
+  end_date: string
+  state: SprintState
+  capacity_points: number | null
+  capacity_hours: number | null
+  committed_points: number | null
+  committed_hours: number | null
+  completed_points: number | null
+  completed_hours: number | null
+  started_at: string | null
+  closed_at: string | null
+  items: number
+  done_items: number
+  points: number
+  done_points: number
+  hours: number
+  remaining: number
+}
+export type BacklogItem = {
+  id: string
+  key: string
+  type: ItemType
+  title: string
+  status: string
+  priority: number
+  story_points: number | null
+  estimate_hours: number | null
+  remaining_hours: number | null
+  assignee_id: string | null
+  assignee: string | null
+  epic_id: string | null
+  epic_key: string | null
+  epic_title: string | null
+  sprint_id: string | null
+  done: boolean
+}
+export type Backlog = {
+  project_key: string
+  done_statuses: string[]
+  sprints: (Sprint & { entries: BacklogItem[] })[]
+  backlog: BacklogItem[]
 }
