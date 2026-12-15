@@ -25,7 +25,7 @@ type env struct {
 	owner string // superuser URL of the test database
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...func(*Deps)) *env {
 	t.Helper()
 	ownerURL := dbtest.FreshDB(t)
 	ctx := context.Background()
@@ -37,12 +37,16 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	h := NewHandler(Deps{
+	d := Deps{
 		Log:            slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Pool:           pool,
 		AllowSignup:    true,
 		PasswordParams: &auth.Params{Memory: 1024, Time: 1, Threads: 1, KeyLen: 32, SaltLen: 16},
-	})
+	}
+	for _, o := range opts {
+		o(&d)
+	}
+	h := NewHandler(d)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, owner: ownerURL}

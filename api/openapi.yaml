@@ -50,10 +50,16 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/TooManyAttempts" }
   /auth/login:
     post:
       operationId: login
       summary: Sign in with organization, e-mail and password (FR-101)
+      description: |
+        Rate limited per client IP (failed attempts only) and per
+        organization + e-mail (failed attempts; a success clears it).
+        Over the limit the server answers 429 with Retry-After and does not
+        check the password.
       security: []
       requestBody:
         required: true
@@ -73,6 +79,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
         "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/TooManyAttempts" }
   /auth/logout:
     post:
       operationId: logout
@@ -247,6 +254,15 @@ components:
   responses:
     Error:
       description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooManyAttempts:
+      description: Too many attempts (code too_many_attempts)
+      headers:
+        Retry-After:
+          description: Seconds until another attempt is allowed
+          schema: { type: integer }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

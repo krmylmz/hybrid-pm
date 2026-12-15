@@ -38,6 +38,11 @@ type Deps struct {
 	SecureCookies bool
 	// AllowSignup enables POST /api/v1/auth/signup (creates a new organization).
 	AllowSignup bool
+	// ClientIPHeader names the header a trusted reverse proxy sets to the
+	// caller's IP (X-Forwarded-For, X-Real-IP). Empty = use the TCP peer.
+	ClientIPHeader string
+	// RateLimits overrides DefaultRateLimits (tests only).
+	RateLimits *RateLimits
 	// PasswordParams overrides the Argon2id cost (tests only); nil = auth.DefaultParams.
 	PasswordParams *auth.Params
 }
@@ -79,7 +84,14 @@ func NewHandler(d Deps) http.Handler {
 			projects:      &project.Service{Pool: d.Pool},
 			secureCookies: d.SecureCookies,
 			allowSignup:   d.AllowSignup,
+
+			clientIPHeader: d.ClientIPHeader,
 		}
+		limits := DefaultRateLimits
+		if d.RateLimits != nil {
+			limits = *d.RateLimits
+		}
+		a.setLimits(limits)
 		a.routes(mux)
 	} else {
 		noDB := func(w http.ResponseWriter, r *http.Request) {

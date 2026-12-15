@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/auth"
 	"github.com/krmylmz/hybrid-pm/internal/project"
+	"github.com/krmylmz/hybrid-pm/internal/ratelimit"
 )
 
 // SessionCookie holds the opaque session token. HttpOnly, SameSite=Lax.
@@ -37,6 +40,50 @@ type api struct {
 	projects      *project.Service
 	secureCookies bool
 	allowSignup   bool
+
+	// clientIPHeader names the trusted proxy header with the caller's IP; "" = TCP peer.
+	clientIPHeader string
+	loginIP        *ratelimit.Limiter // failed sign-ins per client IP
+	loginAccount   *ratelimit.Limiter // sign-in attempts per organization + e-mail
+	signupIP       *ratelimit.Limiter // sign-up attempts per client IP
+}
+
+// RateLimits bounds attempts on the unauthenticated auth endpoints (FR-101).
+// Counters are in memory, per server instance (see internal/ratelimit).
+type RateLimits struct {
+	// LoginFailuresPerIP: failed sign-ins from one IP (or IPv6 /64) per LoginWindow.
+	// Successful sign-ins do not count, so a whole office behind one NAT
+	// address can still sign in in the morning.
+	LoginFailuresPerIP int
+	// LoginFailuresPerAccount: failed sign-ins for one organization + e-mail
+	// per LoginWindow, from any IP. A successful sign-in clears it.
+	LoginFailuresPerAccount int
+	LoginWindow             time.Duration
+	// SignupsPerIP: sign-up attempts from one IP per SignupWindow.
+	SignupsPerIP int
+	SignupWindow time.Duration
+}
+
+// DefaultRateLimits are the production limits.
+var DefaultRateLimits = RateLimits{
+	LoginFailuresPerIP:      50,
+	LoginFailuresPerAccount: 10,
+	LoginWindow:             15 * time.Minute,
+	SignupsPerIP:            10,
+	SignupWindow:            time.Hour,
+}
+
+func (a *api) setLimits(l RateLimits) {
+	a.loginIP = ratelimit.New(l.LoginFailuresPerIP, l.LoginWindow)
+	a.loginAccount = ratelimit.New(l.LoginFailuresPerAccount, l.LoginWindow)
+	a.signupIP = ratelimit.New(l.SignupsPerIP, l.SignupWindow)
+}
+
+// tooManyAttempts answers 429 with Retry-After in whole seconds.
+func tooManyAttempts(w http.ResponseWriter, retry time.Duration) {
+	secs := int((retry + time.Second - 1) / time.Second)
+	w.Header().Set("Retry-After", strconv.Itoa(max(secs, 1)))
+	writeError(w, http.StatusTooManyRequests, "too_many_attempts", "too many attempts, try again later")
 }
 
 // routes registers the tenant-scoped API. Every route except sign-up and
@@ -193,6 +240,10 @@ func (a *api) signup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "signup_disabled", "sign-up is disabled on this server")
 		return
 	}
+	if ok, retry := a.signupIP.Allow(clientIP(r, a.clientIPHeader)); !ok {
+		tooManyAttempts(w, retry)
+		return
+	}
 	var in auth.SignupInput
 	if !decode(w, r, &in) {
 		return
@@ -215,11 +266,35 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	// Reserve an attempt on both counters before the (slow, CPU-bound)
+	// password check, so parallel requests cannot slip past the limit; give
+	// it back below when the attempt turns out not to be a failure.
+	ip := clientIP(r, a.clientIPHeader)
+	account := strings.ToLower(strings.TrimSpace(in.Tenant)) + "\x00" + strings.ToLower(strings.TrimSpace(in.Email))
+	if ok, retry := a.loginIP.Allow(ip); !ok {
+		a.log.Warn("sign-in rate limited", "scope", "ip", "ip", ip, "req_id", RequestID(r.Context()))
+		tooManyAttempts(w, retry)
+		return
+	}
+	if ok, retry := a.loginAccount.Allow(account); !ok {
+		a.loginIP.Undo(ip)
+		a.log.Warn("sign-in rate limited", "scope", "account", "ip", ip, "req_id", RequestID(r.Context()))
+		tooManyAttempts(w, retry)
+		return
+	}
 	token, p, err := a.auth.Login(r.Context(), in.Tenant, in.Email, in.Password, r.UserAgent())
 	if err != nil {
+		if errors.Is(err, auth.ErrBadCredentials) {
+			a.log.Info("sign-in failed", "ip", ip, "req_id", RequestID(r.Context()))
+		} else {
+			a.loginIP.Undo(ip)
+			a.loginAccount.Undo(account)
+		}
 		a.fail(w, r, err)
 		return
 	}
+	a.loginIP.Undo(ip)
+	a.loginAccount.Reset(account)
 	a.setSession(w, token)
 	a.writeMe(w, r, http.StatusOK, p)
 }
