@@ -19,6 +19,7 @@ import {
 import Backlog from './Backlog'
 import Board from './Board'
 import SprintReports from './SprintReports'
+import WorkItemPanel from './WorkItemPanel'
 import Budget from './Budget'
 import Costs from './Costs'
 import EarnedValue from './EarnedValue'
@@ -127,6 +128,8 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
   const [form, setForm] = useState<{ type: ItemType; title: string; parent_id: string }>({ type: 'task', title: '', parent_id: '' })
   const [sched, setSched] = useState<ScheduleResult | null>(null)
   const [access, setAccess] = useState<ProjectAccess>('read')
+  const [open, setOpen] = useState<string | null>(null)
+  const [stamp, setStamp] = useState(0)
   const [tab, setTab] = useState<'list' | 'gantt' | 'backlog' | 'board' | 'sprints' | 'costs' | 'budget' | 'ev' | 'team'>('list')
 
   useEffect(() => {
@@ -196,10 +199,23 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
           </button>
         ))}
       </div>
+      {open && (
+        <WorkItemPanel
+          key={open}
+          itemRef={open}
+          projectKey={projectKey}
+          canWrite={canWrite}
+          onClose={() => setOpen(null)}
+          onChanged={() => {
+            load()
+            setStamp((n) => n + 1)
+          }}
+        />
+      )}
       {tab === 'gantt' && <Gantt projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
       {tab === 'costs' && <Costs projectKey={projectKey} canWrite={canWrite} />}
-      {tab === 'backlog' && <Backlog projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
-      {tab === 'board' && <Board projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
+      {tab === 'backlog' && <Backlog key={stamp} projectKey={projectKey} canWrite={canWrite} canManage={canManage} onOpen={setOpen} />}
+      {tab === 'board' && <Board key={stamp} projectKey={projectKey} canWrite={canWrite} canManage={canManage} onOpen={setOpen} />}
       {tab === 'sprints' && <SprintReports projectKey={projectKey} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
@@ -268,7 +284,11 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
                   <td>{w.wbs}</td>
                   <td>{w.key}</td>
                   <td>{TYPE_LABEL[w.type]}</td>
-                  <td style={{ paddingLeft: 8 + (w.wbs.split('.').length - 1) * 16 }}>{w.title}</td>
+                  <td style={{ paddingLeft: 8 + (w.wbs.split('.').length - 1) * 16 }}>
+                    <button className="link" onClick={() => setOpen(w.id)}>
+                      {w.title}
+                    </button>
+                  </td>
                   <td>{w.status}</td>
                   <td>{w.duration_days ?? ''}</td>
                   <td>{w.start_date ?? ''}</td>
