@@ -77,6 +77,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   resource (auto-created), cost snapshot on entry, <= 24 h/day, weekly submit, approval by
   project pm (admin/pmo all; only admin self-approves). Approved rows locked by trigger.
   Web `Timesheet.tsx` = "İşlerim".
+- `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
+  ADR 0018): lines on the project or a work item add up through the tree; planned = planned
+  labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert
+  thresholds (`project.budget_warn_pct/alert_pct`). Managers edit; web tab "Bütçe".
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.

@@ -175,6 +175,13 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("PUT /api/v1/work-items/{ref}/assignments/{resource_id}", a.setAssignment)
 	h("DELETE /api/v1/work-items/{ref}/assignments/{resource_id}", a.removeAssignment)
 	h("GET /api/v1/projects/{key}/costs", a.projectCosts)
+	// Budget and budget vs planned vs actual (FR-602, FR-604): project
+	// members read; the project's managers edit lines and thresholds.
+	h("GET /api/v1/projects/{key}/budget", a.projectBudget)
+	h("PATCH /api/v1/projects/{key}/budget", a.setBudgetSettings)
+	h("POST /api/v1/projects/{key}/budget-lines", a.createBudgetLine)
+	h("PATCH /api/v1/budget-lines/{id}", a.updateBudgetLine)
+	h("DELETE /api/v1/budget-lines/{id}", a.deleteBudgetLine)
 	// Earned value against a costed baseline (FR-607, FR-805).
 	h("GET /api/v1/projects/{key}/earned-value", a.earnedValue)
 	// Portfolios and programs (FR-201): everyone reads, admin and pmo define.
@@ -968,6 +975,62 @@ func (a *api) projectCosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
+}
+
+func (a *api) projectBudget(w http.ResponseWriter, r *http.Request) {
+	b, err := a.projects.ProjectBudget(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+func (a *api) setBudgetSettings(w http.ResponseWriter, r *http.Request) {
+	var in project.BudgetSettings
+	if !decode(w, r, &in) {
+		return
+	}
+	out, err := a.projects.SetBudgetSettings(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *api) createBudgetLine(w http.ResponseWriter, r *http.Request) {
+	var in project.BudgetLineCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	l, err := a.projects.CreateBudgetLine(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, l)
+}
+
+func (a *api) updateBudgetLine(w http.ResponseWriter, r *http.Request) {
+	var in project.BudgetLinePatch
+	if !decode(w, r, &in) {
+		return
+	}
+	l, err := a.projects.UpdateBudgetLine(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, l)
+}
+
+func (a *api) deleteBudgetLine(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteBudgetLine(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *api) earnedValue(w http.ResponseWriter, r *http.Request) {

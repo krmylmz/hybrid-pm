@@ -323,3 +323,51 @@ export type TimeEntry = {
 export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[] }
 export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number }
 export const TIME_STATUS_LABELS: Record<TimeStatus, string> = { draft: 'Taslak', submitted: 'Onayda', approved: 'Onaylandı', rejected: 'Reddedildi' }
+
+// Budget (FR-602) and budget vs planned vs actual with thresholds (FR-604).
+export type BudgetLevel = 'none' | 'green' | 'amber' | 'red'
+export type BudgetLine = {
+  id: string
+  work_item_id: string | null
+  work_item_key: string | null
+  work_item_title: string | null
+  category: 'labor' | 'expense'
+  label: string
+  amount: number
+  hours: number | null
+  currency: string
+  note: string | null
+  updated_at: string
+}
+export type BudgetFigures = {
+  labor_budget: number
+  labor_budget_hours: number
+  expense_budget: number
+  budget: number
+  planned_cost: number
+  planned_hours: number
+  actual_cost: number
+  actual_hours: number
+  actual_expense: number
+  remaining: number
+  plan_variance: number
+  planned_pct: number | null
+  actual_pct: number | null
+  planned_hours_pct: number | null
+  actual_hours_pct: number | null
+  level: BudgetLevel
+  warnings?: string[]
+}
+export type BudgetRow = BudgetFigures & { id: string; key: string; wbs: string; title: string; type: string }
+export type ProjectBudget = {
+  project_key: string
+  currency: string
+  as_of: string
+  warn_pct: number
+  alert_pct: number
+  lines: BudgetLine[]
+  total: BudgetFigures
+  items: BudgetRow[]
+  complete: boolean
+  warnings?: string[]
+}
