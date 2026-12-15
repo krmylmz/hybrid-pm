@@ -9,7 +9,7 @@ anlık gösteren, sade arayüzlü ve API-first proje yönetim platformu.
 
 ## Hızlı başlangıç
 
-Gerekenler: Go 1.24+, Node 22+, Docker (veritabanı için) veya yerel PostgreSQL 16.
+Gerekenler: Go 1.26+, Node 22+, Docker (veritabanı için) veya yerel PostgreSQL 16.
 
 ```bash
 make db-up        # PostgreSQL'i Docker'da başlatır
