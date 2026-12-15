@@ -22,7 +22,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `cmd/server` — entry point, graceful shutdown.
 - `internal/config` — env config (`APP_ENV`, `HTTP_ADDR`, `DATABASE_URL`,
   `MIGRATION_DATABASE_URL` (defaults to `DATABASE_URL`), `MIGRATE_ON_START`,
-  `SECURE_COOKIES` (default on in prod), `ALLOW_SIGNUP` (default off in prod)).
+  `SECURE_COOKIES` (default on in prod), `ALLOW_SIGNUP` (default off in prod),
+  `CLIENT_IP_HEADER` (trusted proxy IP header, default none)).
 - `internal/db` — pgx pool, `Migrate`, `Ready`, and `InTenant(ctx, pool, tenantID, fn)`:
   the ONLY way to touch tenant data (sets transaction-local `app.tenant_id`).
   Integration tests need `TEST_DATABASE_URL` (superuser URL; each test makes its own DB).
@@ -37,6 +38,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   (tenant + user); every query runs in `db.InTenant`. FKs ignore RLS, so
   references (parent, portfolio, owner, sprint) are checked in code.
   Writes append to `audit_log`. PATCH = merge patch via `Opt[T]`.
+- `internal/ratelimit` — in-memory fixed-window counters (per instance) for
+  sign-in / sign-up limits; `httpapi.RateLimits` holds the numbers.
 - `internal/apperr` — error kinds → HTTP status (422/404/409/403).
 - `internal/dbtest` — `FreshDB` + `AppRole` (non-owner role) for integration tests.
 - `internal/schedule` — CPM scheduling engine (pure, no I/O). Calendar in working
@@ -67,5 +70,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: login rate limiting, password reset, user invite/admin (FR-105),
+- Next: password reset, user invite/admin (FR-105),
   project-level roles (FR-106), dependencies + scheduling API (FR-307, FR-4xx).

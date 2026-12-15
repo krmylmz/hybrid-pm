@@ -36,6 +36,25 @@ için bile hangi tenant'ta olduğumuzu bilmemiz gerekiyor.
 
 - Oturum iptali anında (satırı silmek yeter); JWT iptal sorunu yok.
 - Her istekte bir oturum sorgusu var (indeksli, tek satır).
-- Eksikler, sıradaki işler: giriş denemesi sınırlama (rate limit), parola
+- Eksikler, sıradaki işler: parola
   sıfırlama ve e-posta (FR-101), kullanıcı daveti (FR-105), süresi geçmiş
   oturumların temizliği, API token'ları (M10).
+
+## Ek (2026-12-15): giriş denemesi sınırlama
+
+- Bellekte, sabit pencereli sayaçlar (`internal/ratelimit`); Redis yok.
+  Sayaçlar sunucu başına tutulur ve yeniden başlatmada sıfırlanır. Tek sunucu
+  dağıtımı için yeterli; birden çok kopya çalışırsa her biri kendi sayacını
+  tutar (limit en kötü kopya sayısı kadar gevşer). Gerekirse Postgres'e taşınır.
+- Giriş: IP başına 15 dakikada 50 **başarısız** deneme (başarılı girişler
+  sayılmaz; aynı NAT arkasındaki ofis sabah giriş yapabilsin), organizasyon +
+  e-posta başına 15 dakikada 10 başarısız deneme (başarılı giriş sıfırlar).
+  Limit aşılınca parola kontrol edilmeden 429 + `Retry-After` döner.
+- Kayıt (signup): IP başına saatte 10 deneme.
+- IPv6 adresleri /64 olarak sayılır.
+- İstemci IP'si varsayılan olarak TCP bağlantısından alınır. Ters proxy
+  arkasında `CLIENT_IP_HEADER` (ör. `X-Forwarded-For`) ayarlanır; en sağdaki
+  değer kullanılır (tek proxy varsayımı). Proxy yokken ayarlanırsa IP
+  sahtelenebilir.
+- Hesap kilidi kalıcı değildir; pencere bitince açılır. Saldırgan bir hesabı
+  15 dakikalığına kilitleyebilir; bu kabul edilen bir ödünleşimdir.

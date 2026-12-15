@@ -77,6 +77,8 @@ func run() error {
 
 			SecureCookies: cfg.SecureCookies,
 			AllowSignup:   cfg.AllowSignup,
+
+			ClientIPHeader: cfg.ClientIPHeader,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

@@ -24,6 +24,12 @@ type Config struct {
 	// AllowSignup lets anyone create a new organization via the API.
 	// Default: true in dev, false in prod (enable once to bootstrap).
 	AllowSignup bool
+	// ClientIPHeader names the header a trusted reverse proxy sets to the
+	// caller's IP (e.g. X-Forwarded-For), used for sign-in rate limits.
+	// Empty (default) = the server is reached directly; use the TCP peer.
+	// Set it ONLY behind a proxy that overwrites/appends the header,
+	// otherwise clients can forge their IP.
+	ClientIPHeader string
 }
 
 func Load() (Config, error) {
@@ -34,6 +40,7 @@ func Load() (Config, error) {
 		MigrationDatabaseURL: os.Getenv("MIGRATION_DATABASE_URL"),
 		MigrateOnStart:       getenv("MIGRATE_ON_START", "true") == "true",
 		ShutdownTimeout:      15 * time.Second,
+		ClientIPHeader:       os.Getenv("CLIENT_IP_HEADER"),
 	}
 	c.SecureCookies = getenv("SECURE_COOKIES", strconv.FormatBool(c.Env == "prod")) == "true"
 	c.AllowSignup = getenv("ALLOW_SIGNUP", strconv.FormatBool(c.Env != "prod")) == "true"

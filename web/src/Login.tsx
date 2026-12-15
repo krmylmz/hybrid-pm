@@ -28,6 +28,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) 
       onSignedIn(me)
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setError('Organizasyon, e-posta veya parola hatalı.')
+      else if (err instanceof ApiError && err.status === 429) setError('Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.')
       else if (err instanceof ApiError && err.code === 'signup_disabled') setError('Bu sunucuda kayıt kapalı.')
       else setError(err instanceof Error ? err.message : String(err))
     } finally {
