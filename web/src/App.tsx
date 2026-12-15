@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type Me } from './api'
 import Login from './Login'
 import AcceptInvite from './AcceptInvite'
@@ -9,6 +9,7 @@ import ResourceHub from './ResourceHub'
 import ResetPassword from './ResetPassword'
 import Settings from './Settings'
 import MyWork from './MyWork'
+import type { MyWorkTab } from './nav'
 import Notifications from './Notifications'
 import { lang, setLang, t } from './i18n'
 
@@ -91,6 +92,30 @@ export default function App() {
 
 function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [active, setActive] = useState<NavId>('projects')
+  const [myTab, setMyTab] = useState<{ tab: MyWorkTab; n: number } | null>(null)
+  const [pending, setPending] = useState(0)
+
+  // Time waiting for the caller's approval: a badge on İşlerim (pilot feedback).
+  const loadPending = useCallback(() => {
+    if (!me.user.id || me.user.role === 'viewer' || me.user.role === 'guest') return
+    api<{ items: unknown[] }>('GET', '/time-approvals')
+      .then((r) => setPending(r.items.length))
+      .catch(() => undefined)
+  }, [me.user.id, me.user.role])
+  useEffect(() => {
+    loadPending()
+    const timer = window.setInterval(loadPending, 60_000)
+    return () => window.clearInterval(timer)
+  }, [loadPending])
+  useEffect(() => {
+    const on = (e: Event) => {
+      setMyTab((x) => ({ tab: (e as CustomEvent<MyWorkTab>).detail, n: (x?.n ?? 0) + 1 }))
+      setActive('my-work')
+      loadPending()
+    }
+    window.addEventListener('hpm:goto', on)
+    return () => window.removeEventListener('hpm:goto', on)
+  }, [loadPending])
   const [version, setVersion] = useState<Version | null>(null)
   const [apiDown, setApiDown] = useState(false)
 
@@ -117,9 +142,17 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
               key={n.id}
               className={n.id === active ? 'nav-item active' : 'nav-item'}
               aria-current={n.id === active ? 'page' : undefined}
-              onClick={() => setActive(n.id)}
+              onClick={() => {
+                setMyTab(null)
+                setActive(n.id)
+              }}
             >
               {n.label}
+              {n.id === 'my-work' && pending > 0 && (
+                <span className="badge" title={t('Onayınızı bekleyen {n} zaman kaydı', { n: pending })}>
+                  {pending}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -146,7 +179,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           </div>
         </header>
         {active === 'my-work' && me.user.id ? (
-          <MyWork me={me} />
+          <MyWork key={myTab?.n ?? 0} me={me} initialTab={myTab?.tab} pending={pending} onPendingChanged={loadPending} />
         ) : active === 'projects' && me.user.id ? (
           <Projects me={me} />
         ) : active === 'portfolio' && me.user.id ? (

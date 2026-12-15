@@ -3055,6 +3055,48 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /timesheet/items:
+    get:
+      tags:
+      - Time
+      operationId: loggableItems
+      summary: Work items the caller can log time on (timesheet picker)
+      description: Live items of live projects where the caller has write access, matched by key, title or project name. The caller's own items (assignee or resource assignment) come first.
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        key: { type: string }
+                        title: { type: string }
+                        type: { type: string }
+                        status: { type: string }
+                        project_key: { type: string }
+                        project_name: { type: string }
+                        mine: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Error'
   /timesheet/submit:
     post:
       tags:
@@ -3083,6 +3125,9 @@ paths:
                 properties:
                   submitted:
                     type: integer
+                  approvers:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProjectApprovers" }
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -5633,9 +5678,20 @@ components:
           anyOf:
           - type: boolean
           - type: 'null'
+    ProjectApprovers:
+      type: object
+      description: Who approves time of one project (project managers, else admins and PMO when fallback).
+      properties:
+        project_key: { type: string }
+        project_name: { type: string }
+        names: { type: array, items: { type: string } }
+        fallback: { type: boolean }
     Timesheet:
       type: object
       properties:
+        approvers:
+          type: array
+          items: { $ref: "#/components/schemas/ProjectApprovers" }
         week_start:
           type: string
         week_end:

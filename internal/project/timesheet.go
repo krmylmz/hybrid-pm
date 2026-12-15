@@ -5,6 +5,8 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -91,6 +93,71 @@ type Timesheet struct {
 	Submitted int `json:"submitted"`
 	Approved  int `json:"approved"`
 	Rejected  int `json:"rejected"`
+	// Approvers: who decides the time of each project on the sheet
+	// (pilot feedback: where does my submitted time go?).
+	Approvers []ProjectApprovers `json:"approvers"`
+}
+
+// ProjectApprovers names the people who approve time on one project: its
+// project managers, else (no other manager) the tenant's admins and PMO.
+type ProjectApprovers struct {
+	ProjectKey  string   `json:"project_key"`
+	ProjectName string   `json:"project_name"`
+	Names       []string `json:"names"`
+	// Fallback: no project manager other than the caller, so admins / PMO approve.
+	Fallback bool     `json:"fallback"`
+	userIDs  []string // notification recipients
+}
+
+// SubmitResult is what POST /timesheet/submit answers.
+type SubmitResult struct {
+	Submitted int                `json:"submitted"`
+	Approvers []ProjectApprovers `json:"approvers"` // projects of the submitted entries
+}
+
+// approversOf finds who approves time of a project for the caller. Only an
+// admin may approve their own time, so the caller is left out unless admin.
+func approversOf(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (ProjectApprovers, error) {
+	var out ProjectApprovers
+	if err := tx.QueryRow(ctx, `SELECT key, name FROM project WHERE id = $1`, projectID).Scan(&out.ProjectKey, &out.ProjectName); err != nil {
+		return out, err
+	}
+	collect := func(q string, args ...any) error {
+		rows, err := tx.Query(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			if id == a.UserID && a.Role != "admin" {
+				continue
+			}
+			out.userIDs = append(out.userIDs, id)
+			out.Names = append(out.Names, name)
+		}
+		return rows.Err()
+	}
+	// Project managers who can write (a read-only system role cannot approve).
+	if err := collect(`SELECT u.id, u.display_name FROM project_member m JOIN app_user u ON u.id = m.user_id
+		WHERE m.project_id = $1 AND m.role = 'pm' AND u.status = 'active' AND u.kind = 'human' AND u.role NOT IN ('viewer', 'guest')
+		ORDER BY lower(u.display_name)`, projectID); err != nil {
+		return out, err
+	}
+	if len(out.userIDs) == 0 {
+		out.Fallback = true
+		if err := collect(`SELECT id, display_name FROM app_user
+			WHERE role IN ('admin', 'pmo') AND status = 'active' AND kind = 'human' ORDER BY role, lower(display_name)`); err != nil {
+			return out, err
+		}
+	}
+	if out.Names == nil {
+		out.Names = []string{}
+	}
+	return out, nil
 }
 
 // ApprovalAction approves or rejects submitted entries.
@@ -360,10 +427,11 @@ func (s *Service) DeleteTimeEntry(ctx context.Context, a Actor, id string) error
 
 // SubmitWeek sends the caller's draft and rejected entries of a week for
 // approval and returns how many were sent.
-func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (int, error) {
+func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitResult, error) {
+	out := SubmitResult{Approvers: []ProjectApprovers{}}
 	start, err := weekOf(week)
 	if err != nil {
-		return 0, err
+		return out, err
 	}
 	n := 0
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
@@ -381,9 +449,53 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (int, er
 		if n == 0 {
 			return nil
 		}
-		return audit(ctx, tx, a, "timesheet", res, "submit", nil, map[string]any{"week": start.Format(time.DateOnly), "entries": n})
+		if err := audit(ctx, tx, a, "timesheet", res, "submit", nil, map[string]any{"week": start.Format(time.DateOnly), "entries": n}); err != nil {
+			return err
+		}
+		// Tell each project's approvers (now() is the transaction time, so
+		// submitted_at = now() picks exactly the entries sent here).
+		rows, err := tx.Query(ctx, `SELECT w.project_id, count(*), sum(t.hours)::float8, r.display_name
+			FROM time_entry t JOIN work_item w ON w.id = t.work_item_id JOIN resource r ON r.id = t.resource_id
+			WHERE t.resource_id = $1 AND t.status = 'submitted' AND t.submitted_at = now()
+			GROUP BY w.project_id, r.display_name ORDER BY w.project_id`, res)
+		if err != nil {
+			return err
+		}
+		type sent struct {
+			projectID, who string
+			count          int
+			hours          float64
+		}
+		var ss []sent
+		for rows.Next() {
+			var x sent
+			if err := rows.Scan(&x.projectID, &x.count, &x.hours, &x.who); err != nil {
+				rows.Close()
+				return err
+			}
+			ss = append(ss, x)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		ws, we := start.Format("02.01"), start.AddDate(0, 0, 6).Format("02.01.2006")
+		for _, x := range ss {
+			ap, err := approversOf(ctx, tx, a, x.projectID)
+			if err != nil {
+				return err
+			}
+			out.Approvers = append(out.Approvers, ap)
+			body := strconv.Itoa(x.count) + " × " + strconv.FormatFloat(round2(x.hours), 'f', -1, 64) + " h"
+			nt := note{kind: "time_submitted", title: clip(x.who+" · "+ap.ProjectKey+" · "+ws+"–"+we, 300), body: &body, projectID: x.projectID}
+			if err := notify(ctx, tx, a, ap.userIDs, nt); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-	return n, err
+	out.Submitted = n
+	return out, err
 }
 
 // MyTimesheet returns the caller's week: every item with an entry that week
@@ -402,6 +514,7 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 		}
 		out.ResourceID = &res
 		rows := map[string]*TimesheetRow{}
+		projectOf := map[string]string{}
 		var order []string
 		access := map[string]Access{}
 		accessOf := func(projectID string) (Access, error) {
@@ -420,6 +533,7 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 			if err != nil {
 				return err
 			}
+			projectOf[id] = projectID
 			rows[id] = &TimesheetRow{WorkItemID: id, Key: key, Title: title, ProjectKey: pkey, ItemStatus: status,
 				RemainingHours: remaining, PlannedHours: planned, CanWrite: acc >= AccessWrite, Entries: []TimeEntry{}}
 			order = append(order, id)
@@ -519,9 +633,22 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 			}
 			return len(a.Key) < len(b.Key) || (len(a.Key) == len(b.Key) && a.Key < b.Key)
 		})
+		pids := map[string]bool{}
+		out.Approvers = []ProjectApprovers{}
 		for _, id := range order {
 			out.Rows = append(out.Rows, *rows[id])
+			pid := projectOf[id]
+			if pids[pid] {
+				continue
+			}
+			pids[pid] = true
+			ap, err := approversOf(ctx, tx, a, pid)
+			if err != nil {
+				return err
+			}
+			out.Approvers = append(out.Approvers, ap)
 		}
+		sort.Slice(out.Approvers, func(i, j int) bool { return out.Approvers[i].ProjectKey < out.Approvers[j].ProjectKey })
 		return nil
 	})
 	return out, err
@@ -566,6 +693,10 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 	}
 	n := 0
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		// Approvals are told once per owner and project, not per entry.
+		type key struct{ owner, projectID, projectKey string }
+		approved := map[key][2]float64{} // entries, hours
+		var keys []key
 		for _, id := range in.IDs {
 			e, projectID, owner, err := getEntry(ctx, tx, id, true)
 			if err != nil {
@@ -599,10 +730,89 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 				if err := onTimeRejected(ctx, tx, a, after, projectID, owner, trimmed(*in.Note)); err != nil {
 					return err
 				}
+			} else if owner != nil {
+				k := key{*owner, projectID, after.ProjectKey}
+				if _, ok := approved[k]; !ok {
+					keys = append(keys, k)
+				}
+				v := approved[k]
+				approved[k] = [2]float64{v[0] + 1, v[1] + after.Hours}
 			}
 			n++
+		}
+		for _, k := range keys {
+			v := approved[k]
+			body := strconv.Itoa(int(v[0])) + " × " + strconv.FormatFloat(round2(v[1]), 'f', -1, 64) + " h"
+			nt := note{kind: "time_approved", title: k.projectKey, body: &body, projectID: k.projectID}
+			if err := notify(ctx, tx, a, []string{k.owner}, nt); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 	return n, err
+}
+
+// LoggableItem is a work item the caller can log time on (timesheet picker).
+type LoggableItem struct {
+	ID          string `json:"id"`
+	Key         string `json:"key"`
+	Title       string `json:"title"`
+	Type        string `json:"type"`
+	Status      string `json:"status"`
+	ProjectKey  string `json:"project_key"`
+	ProjectName string `json:"project_name"`
+	Mine        bool   `json:"mine"` // assigned to the caller or their resource
+}
+
+// SearchLoggableItems finds work items the caller may log time on: live
+// items of live projects where they have write access, matched by key,
+// title or project name (pilot feedback: nobody remembers item keys). The
+// caller's own items come first, then by project and number.
+func (s *Service) SearchLoggableItems(ctx context.Context, a Actor, q string, limit int) ([]LoggableItem, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	out := []LoggableItem{}
+	if readOnly[a.Role] {
+		return out, nil
+	}
+	q = trimmed(q)
+	if len(q) > 100 {
+		q = q[:100]
+	}
+	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			WITH me AS (SELECT id FROM resource WHERE user_id = $2)
+			SELECT w.id, p.key || '-' || w.seq, w.title, w.item_type, w.status, p.key, p.name,
+				(coalesce(w.assignee_id = $2, false) OR EXISTS (SELECT 1 FROM assignment a JOIN me ON me.id = a.resource_id WHERE a.work_item_id = w.id)) AS mine
+			FROM work_item w JOIN project p ON p.id = w.project_id
+			WHERE w.deleted_at IS NULL AND p.archived_at IS NULL
+			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2 AND m.role IN ('pm', 'member')))
+			  AND ($3 = '' OR p.key || '-' || w.seq ILIKE $3 || '%' OR w.title ILIKE '%' || $3 || '%' OR p.name ILIKE '%' || $3 || '%'
+			       OR p.key || '-' || w.seq = upper($3))
+			ORDER BY mine DESC, p.key, w.seq LIMIT $4`,
+			tenantWide[a.Role], nilIfEmpty(a.UserID), likeEscape(q), limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var it LoggableItem
+			var mine *bool
+			if err := rows.Scan(&it.ID, &it.Key, &it.Title, &it.Type, &it.Status, &it.ProjectKey, &it.ProjectName, &mine); err != nil {
+				return err
+			}
+			it.Mine = mine != nil && *mine
+			out = append(out, it)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// likeEscape escapes LIKE wildcards in user text.
+func likeEscape(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
 }

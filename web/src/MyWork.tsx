@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type DueBucket, type Me, type MyWork as MyWorkData, type MyWorkItem } from './api'
 import Leaves from './Leaves'
-import Timesheet from './Timesheet'
+import Timesheet, { Approvals } from './Timesheet'
+import type { MyWorkTab } from './nav'
 import WorkItemPanel from './WorkItemPanel'
 import { t, locale, dmy } from './i18n'
 
@@ -43,8 +44,9 @@ function elapsed(ms: number): string {
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
 }
 
-export default function MyWork({ me }: { me: Me }) {
-  const [tab, setTab] = useState<'list' | 'sheet' | 'leave'>('list')
+export default function MyWork({ me, initialTab, pending, onPendingChanged }: { me: Me; initialTab?: MyWorkTab; pending: number; onPendingChanged: () => void }) {
+  const [tab, setTab] = useState<MyWorkTab>(initialTab ?? 'list')
+  const readOnly = me.user.role === 'viewer' || me.user.role === 'guest'
   return (
     <div className="page">
       <div className="tabs" role="tablist">
@@ -54,11 +56,17 @@ export default function MyWork({ me }: { me: Me }) {
         <button role="tab" aria-selected={tab === 'sheet'} className={tab === 'sheet' ? 'active' : ''} onClick={() => setTab('sheet')}>
           {t('Zaman çizelgesi')}
         </button>
+        {!readOnly && (
+          <button role="tab" aria-selected={tab === 'approvals'} className={tab === 'approvals' ? 'active' : ''} onClick={() => setTab('approvals')} title={t('Yöneticisi olduğunuz projelerde onay bekleyen zaman')}>
+            {t('Onaylar')}
+            {pending > 0 && <span className="badge">{pending}</span>}
+          </button>
+        )}
         <button role="tab" aria-selected={tab === 'leave'} className={tab === 'leave' ? 'active' : ''} onClick={() => setTab('leave')}>
           {t('İzinlerim')}
         </button>
       </div>
-      {tab === 'list' ? <MyWorkList /> : tab === 'sheet' ? <Timesheet me={me} /> : <Leaves mine />}
+      {tab === 'list' ? <MyWorkList /> : tab === 'sheet' ? <Timesheet /> : tab === 'approvals' ? <Approvals me={me} onDecided={onPendingChanged} /> : <Leaves mine />}
     </div>
   )
 }

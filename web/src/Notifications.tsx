@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, NOTIFICATION_LABEL, type AppNotification, type NotificationPage, type Project } from './api'
 import WorkItemPanel from './WorkItemPanel'
+import { goTo } from './nav'
 import { t, locale } from './i18n'
 
 const POLL_MS = 60_000
@@ -51,6 +52,12 @@ export default function Notifications() {
 
   async function openItem(n: AppNotification) {
     if (!n.read_at) void markRead({ ids: [n.id] })
+    // Time notifications open İşlerim: approvers the approvals, owners their sheet.
+    if (n.kind === 'time_submitted' || n.kind === 'time_approved' || n.kind === 'time_rejected') {
+      setOpen(false)
+      goTo(n.kind === 'time_submitted' ? 'approvals' : 'sheet')
+      return
+    }
     if (!n.work_item_key || !n.project_key) return
     setOpen(false)
     try {

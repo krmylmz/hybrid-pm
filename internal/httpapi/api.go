@@ -238,6 +238,7 @@ func (a *api) routes(mux *http.ServeMux) {
 	// Timesheet (FR-503, FR-505..507): own time per day, weekly submit,
 	// approval by the project manager (admin / pmo for every project).
 	h("GET /api/v1/timesheet", a.myTimesheet)
+	h("GET /api/v1/timesheet/items", a.loggableItems)
 	// Working calendars (FR-404): everyone reads, admin and pmo define.
 	h("GET /api/v1/calendars", a.listCalendars)
 	h("POST /api/v1/calendars", a.createCalendar)
@@ -1392,6 +1393,18 @@ func (a *api) myTimesheet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
+// loggableItems is the timesheet's work item picker: ?q= matches key,
+// title or project name; ?limit= 1-50 (default 20).
+func (a *api) loggableItems(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := a.projects.SearchLoggableItems(r.Context(), actor(r), r.URL.Query().Get("q"), limit)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (a *api) submitTimesheet(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Week string `json:"week"`
@@ -1399,12 +1412,12 @@ func (a *api) submitTimesheet(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	n, err := a.projects.SubmitWeek(r.Context(), actor(r), in.Week)
+	res, err := a.projects.SubmitWeek(r.Context(), actor(r), in.Week)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"submitted": n})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (a *api) createTimeEntry(w http.ResponseWriter, r *http.Request) {

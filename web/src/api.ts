@@ -343,7 +343,11 @@ export type TimeEntry = {
   rejected_note: string | null
 }
 export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[] }
-export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number }
+export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number; approvers: ProjectApprovers[] }
+// Who approves time of a project: its managers, else (fallback) admins and the PMO.
+export type ProjectApprovers = { project_key: string; project_name: string; names: string[]; fallback: boolean }
+// A work item the caller can log time on (timesheet picker).
+export type LoggableItem = { id: string; key: string; title: string; type: string; status: string; project_key: string; project_name: string; mine: boolean }
 export const TIME_STATUS_LABELS: Record<TimeStatus, string> = { draft: t('Taslak'), submitted: t('Onayda'), approved: t('Onaylandı'), rejected: t('Reddedildi') }
 
 // Budget (FR-602) and budget vs planned vs actual with thresholds (FR-604).
@@ -602,7 +606,7 @@ export type EffortReport = {
 }
 
 // Notifications (FR-901..FR-903).
-export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold'
+export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold'
 export type AppNotification = {
   id: string
   kind: NotificationKind
@@ -624,6 +628,8 @@ export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   assigned: t('Size atandı'),
   comment: t('Yeni yorum'),
   status: t('Durum değişti'),
+  time_submitted: t('Onayınızı bekleyen zaman'),
+  time_approved: t('Zaman girişi onaylandı'),
   time_rejected: t('Zaman girişi reddedildi'),
   deadline_soon: t('Son tarih yaklaşıyor'),
   milestone_soon: t('Kilometre taşı yaklaşıyor'),
