@@ -212,7 +212,7 @@ paths:
   /projects:
     get:
       operationId: listProjects
-      summary: List projects (FR-201)
+      summary: "List the projects the caller can see: all for admin and PMO, otherwise those they are a member of (FR-201, FR-106)"
       parameters:
         - { name: archived, in: query, schema: { type: boolean }, description: Include archived projects }
       responses:
@@ -226,7 +226,7 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/Project" } }
     post:
       operationId: createProject
-      summary: Create a project (FR-202)
+      summary: "Create a project (FR-202). Admin, PMO and PM only; the creator and the owner become its project managers."
       requestBody:
         required: true
         content:
@@ -293,6 +293,56 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Project" }
+  /projects/{key}/members:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listProjectMembers
+      summary: Project members and their project roles (FR-106)
+      responses:
+        "200":
+          description: OK, managers first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ProjectMember" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /projects/{key}/members/{user_id}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+      - { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: setProjectMember
+      summary: Add a user to the project or change their project role (project managers, admin, PMO)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: "#/components/schemas/ProjectRole" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectMember" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "last_project_manager: the project would lose its last active manager", $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeProjectMember
+      summary: Remove a user from the project (project managers, admin, PMO)
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /projects/{key}/work-items:
     parameters:
       - { name: key, in: path, required: true, schema: { type: string } }
@@ -673,6 +723,26 @@ components:
             health: { type: [string, "null"], enum: [green, amber, red, null] }
             created_at: { type: string, format: date-time }
             archived_at: { type: [string, "null"], format: date-time }
+            access: { $ref: "#/components/schemas/ProjectAccess" }
+    ProjectRole:
+      type: string
+      enum: [pm, member, viewer]
+      description: "pm manages the project (settings, members, archive, saving the schedule); member edits work items and links; viewer reads."
+    ProjectAccess:
+      type: string
+      enum: [read, write, manage]
+      description: "The caller's effective access: system admin and PMO manage every project; others get their project role, read-only for system viewer and guest."
+    ProjectMember:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: string }
+        system_role: { type: string, enum: [admin, pmo, pm, member, viewer, guest] }
+        status: { type: string, enum: [invited, active, disabled] }
+        role: { $ref: "#/components/schemas/ProjectRole" }
+        access: { $ref: "#/components/schemas/ProjectAccess" }
+        added_at: { type: string, format: date-time }
     WorkItemType:
       type: string
       enum: [phase, epic, feature, story, task, subtask, bug, milestone]

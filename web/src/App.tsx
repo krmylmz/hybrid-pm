@@ -126,7 +126,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           <kbd title="Komut paleti (yakında)">Ctrl K</kbd>
         </header>
         {active === 'projects' && me.user.id ? (
-          <Projects />
+          <Projects me={me} />
         ) : active === 'settings' && me.user.id ? (
           <Settings me={me} />
         ) : (

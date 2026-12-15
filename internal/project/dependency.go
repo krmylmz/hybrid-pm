@@ -92,7 +92,7 @@ func loadDeps(ctx context.Context, tx pgx.Tx, projectID string) ([]Dependency, e
 func (s *Service) ListDependencies(ctx context.Context, a Actor, projectKey string) ([]Dependency, error) {
 	var out []Dependency
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		p, err := getProject(ctx, tx, projectKey)
+		p, err := projectFor(ctx, tx, a, projectKey, AccessRead)
 		if err != nil {
 			return err
 		}
@@ -146,7 +146,7 @@ func (s *Service) CreateDependency(ctx context.Context, a Actor, projectKey stri
 	}
 	var d Dependency
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		p, err := getProject(ctx, tx, projectKey)
+		p, err := projectFor(ctx, tx, a, projectKey, AccessWrite)
 		if err != nil {
 			return err
 		}
@@ -199,6 +199,9 @@ func (s *Service) UpdateDependency(ctx context.Context, a Actor, id string, in D
 		if err != nil {
 			return err
 		}
+		if err := requireFor(ctx, tx, a, projectID, AccessWrite, "dependency"); err != nil {
+			return err
+		}
 		if err := writableProject(ctx, tx, projectID); err != nil {
 			return err
 		}
@@ -233,6 +236,9 @@ func (s *Service) DeleteDependency(ctx context.Context, a Actor, id string) erro
 	return db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		d, projectID, err := getDep(ctx, tx, id, true)
 		if err != nil {
+			return err
+		}
+		if err := requireFor(ctx, tx, a, projectID, AccessWrite, "dependency"); err != nil {
 			return err
 		}
 		if err := writableProject(ctx, tx, projectID); err != nil {

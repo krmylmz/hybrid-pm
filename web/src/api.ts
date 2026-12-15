@@ -43,6 +43,29 @@ export type Project = {
   finish_date: string | null
   currency: string
   archived_at: string | null
+  // The caller's effective access (FR-106).
+  access: ProjectAccess
+}
+
+export type ProjectAccess = 'read' | 'write' | 'manage'
+export const PROJECT_ROLES = ['pm', 'member', 'viewer'] as const
+export type ProjectRole = (typeof PROJECT_ROLES)[number]
+export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
+  pm: 'Proje yöneticisi',
+  member: 'Üye',
+  viewer: 'İzleyici',
+}
+// System roles that may create projects; admin and PMO see every project.
+export const PROJECT_CREATORS: readonly string[] = ['admin', 'pmo', 'pm']
+
+export type ProjectMember = {
+  user_id: string
+  email: string
+  display_name: string
+  system_role: string
+  status: 'invited' | 'active' | 'disabled'
+  role: ProjectRole
+  access: ProjectAccess
 }
 
 export const ITEM_TYPES = ['phase', 'epic', 'feature', 'story', 'task', 'subtask', 'bug', 'milestone'] as const

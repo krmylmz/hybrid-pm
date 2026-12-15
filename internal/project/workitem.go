@@ -45,8 +45,9 @@ type WorkItem struct {
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 
-	seq  int64
-	path string
+	seq       int64
+	path      string
+	projectID string
 }
 
 type WorkItemCreate struct {
@@ -103,14 +104,14 @@ var (
 const itemCols = `w.id, p.key, w.parent_id, w.item_type, w.title, w.description, w.status, w.priority,
 	to_char(w.start_date, 'YYYY-MM-DD'), to_char(w.finish_date, 'YYYY-MM-DD'), to_char(w.deadline, 'YYYY-MM-DD'),
 	w.duration_days, w.constraint_type, to_char(w.constraint_date, 'YYYY-MM-DD'), w.estimate_hours::float8, w.remaining_hours::float8, w.story_points::float8,
-	w.sprint_id, w.sort_order, w.created_at, w.updated_at, w.seq, w.path::text`
+	w.sprint_id, w.sort_order, w.created_at, w.updated_at, w.seq, w.path::text, w.project_id`
 
 func scanItem(row pgx.Row) (WorkItem, error) {
 	var w WorkItem
 	err := row.Scan(&w.ID, &w.ProjectKey, &w.ParentID, &w.Type, &w.Title, &w.Description, &w.Status, &w.Priority,
 		&w.StartDate, &w.FinishDate, &w.Deadline, &w.DurationDays,
 		&w.ConstraintType, &w.ConstraintDate, &w.EstimateHours, &w.RemainingHours,
-		&w.StoryPoints, &w.SprintID, &w.SortOrder, &w.CreatedAt, &w.UpdatedAt, &w.seq, &w.path)
+		&w.StoryPoints, &w.SprintID, &w.SortOrder, &w.CreatedAt, &w.UpdatedAt, &w.seq, &w.path, &w.projectID)
 	w.Key = w.ProjectKey + "-" + strconv.FormatInt(w.seq, 10)
 	return w, err
 }
@@ -120,7 +121,7 @@ func scanItem(row pgx.Row) (WorkItem, error) {
 func (s *Service) ListWorkItems(ctx context.Context, a Actor, projectKey string) ([]WorkItem, error) {
 	var out []WorkItem
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		p, err := getProject(ctx, tx, projectKey)
+		p, err := projectFor(ctx, tx, a, projectKey, AccessRead)
 		if err != nil {
 			return err
 		}
@@ -193,17 +194,16 @@ func (s *Service) GetWorkItem(ctx context.Context, a Actor, ref string) (WorkIte
 		if err != nil {
 			return err
 		}
+		if err := requireFor(ctx, tx, a, w.projectID, AccessRead, "work item"); err != nil {
+			return err
+		}
 		return withWBS(ctx, tx, &w)
 	})
 	return w, err
 }
 
 func withWBS(ctx context.Context, tx pgx.Tx, w *WorkItem) error {
-	var projectID string
-	if err := tx.QueryRow(ctx, `SELECT project_id FROM work_item WHERE id = $1`, w.ID).Scan(&projectID); err != nil {
-		return err
-	}
-	tree, err := loadTree(ctx, tx, projectID)
+	tree, err := loadTree(ctx, tx, w.projectID)
 	if err != nil {
 		return err
 	}
@@ -319,7 +319,7 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 	}
 	var w WorkItem
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		p, err := getProject(ctx, tx, projectKey)
+		p, err := projectFor(ctx, tx, a, projectKey, AccessWrite)
 		if err != nil {
 			return err
 		}
@@ -478,6 +478,9 @@ func (s *Service) UpdateWorkItem(ctx context.Context, a Actor, ref string, in Wo
 		if err != nil {
 			return err
 		}
+		if err := requireFor(ctx, tx, a, before.projectID, AccessWrite, "work item"); err != nil {
+			return err
+		}
 		if err := withWBS(ctx, tx, &before); err != nil {
 			return err
 		}
@@ -584,6 +587,9 @@ func (s *Service) DeleteWorkItem(ctx context.Context, a Actor, ref string) error
 	return db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		w, err := getItem(ctx, tx, ref, true)
 		if err != nil {
+			return err
+		}
+		if err := requireFor(ctx, tx, a, w.projectID, AccessWrite, "work item"); err != nil {
 			return err
 		}
 		var projectID string
