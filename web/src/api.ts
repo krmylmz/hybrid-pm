@@ -43,6 +43,7 @@ export type Project = {
   finish_date: string | null
   currency: string
   portfolio_id: string | null
+  calendar_id: string | null
   archived_at: string | null
   // The caller's effective access (FR-106).
   access: ProjectAccess
@@ -210,6 +211,7 @@ export type Resource = {
   department: string | null
   daily_capacity_hours: number
   generic: boolean
+  calendar_id: string | null
 }
 
 export type RateCard = {
@@ -515,3 +517,20 @@ export type MyWork = {
   remaining_hours: number
   resource_id: string | null
 }
+
+// Working calendars (FR-404) and leave (FR-701).
+export type Calendar = {
+  id: string
+  name: string
+  parent_id: string | null
+  working_days: number[]
+  hours_per_day: number
+  is_default: boolean
+  country: string | null
+  exception_count: number
+}
+export type CalendarDay = { day: string; working: boolean; hours: number | null; note: string | null }
+export type CalendarDetail = Calendar & { year: number; exceptions: CalendarDay[] }
+export type LeaveKind = 'annual' | 'sick' | 'training' | 'other'
+export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = { annual: 'Yıllık izin', sick: 'Hastalık', training: 'Eğitim', other: 'Diğer' }
+export type Leave = { id: string; resource_id: string; resource: string; start_date: string; end_date: string; hours: number | null; kind: LeaveKind; note: string | null }

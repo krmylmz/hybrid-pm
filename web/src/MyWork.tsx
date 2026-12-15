@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type DueBucket, type Me, type MyWork as MyWorkData, type MyWorkItem } from './api'
+import Leaves from './Leaves'
 import Timesheet from './Timesheet'
 import WorkItemPanel from './WorkItemPanel'
 
@@ -46,7 +47,7 @@ function elapsed(ms: number): string {
 }
 
 export default function MyWork({ me }: { me: Me }) {
-  const [tab, setTab] = useState<'list' | 'sheet'>('list')
+  const [tab, setTab] = useState<'list' | 'sheet' | 'leave'>('list')
   return (
     <div className="page">
       <div className="tabs" role="tablist">
@@ -56,8 +57,11 @@ export default function MyWork({ me }: { me: Me }) {
         <button role="tab" aria-selected={tab === 'sheet'} className={tab === 'sheet' ? 'active' : ''} onClick={() => setTab('sheet')}>
           Zaman çizelgesi
         </button>
+        <button role="tab" aria-selected={tab === 'leave'} className={tab === 'leave' ? 'active' : ''} onClick={() => setTab('leave')}>
+          İzinlerim
+        </button>
       </div>
-      {tab === 'list' ? <MyWorkList /> : <Timesheet me={me} />}
+      {tab === 'list' ? <MyWorkList /> : tab === 'sheet' ? <Timesheet me={me} /> : <Leaves mine />}
     </div>
   )
 }

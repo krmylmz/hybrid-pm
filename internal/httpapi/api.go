@@ -222,6 +222,19 @@ func (a *api) routes(mux *http.ServeMux) {
 	// Timesheet (FR-503, FR-505..507): own time per day, weekly submit,
 	// approval by the project manager (admin / pmo for every project).
 	h("GET /api/v1/timesheet", a.myTimesheet)
+	// Working calendars (FR-404): everyone reads, admin and pmo define.
+	h("GET /api/v1/calendars", a.listCalendars)
+	h("POST /api/v1/calendars", a.createCalendar)
+	h("GET /api/v1/calendars/{id}", a.getCalendar)
+	h("PATCH /api/v1/calendars/{id}", a.updateCalendar)
+	h("DELETE /api/v1/calendars/{id}", a.deleteCalendar)
+	h("PUT /api/v1/calendars/{id}/days/{day}", a.setCalendarDay)
+	h("DELETE /api/v1/calendars/{id}/days/{day}", a.deleteCalendarDay)
+	h("POST /api/v1/calendars/{id}/holidays", a.addHolidays)
+	// Leave (FR-701): own leave, or anyone's for admin and pmo.
+	h("GET /api/v1/leaves", a.listLeaves)
+	h("POST /api/v1/leaves", a.createLeave)
+	h("DELETE /api/v1/leaves/{id}", a.deleteLeave)
 	// My work (FR-502): the caller's items across projects, ?today=&done=true.
 	h("GET /api/v1/my-work", a.myWork)
 	h("POST /api/v1/timesheet/submit", a.submitTimesheet)

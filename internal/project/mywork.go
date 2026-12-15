@@ -144,7 +144,7 @@ func (s *Service) MyWorkList(ctx context.Context, a Actor, today string, withDon
 			LEFT JOIN assignment asg ON asg.work_item_id = w.id AND asg.resource_id = $2::uuid
 			LEFT JOIN sprint sp ON sp.id = w.sprint_id
 			WHERE w.deleted_at IS NULL AND p.archived_at IS NULL
-			  AND (w.assignee_id = $1::uuid OR asg.id IS NOT NULL)`, a.UserID, nullIfEmpty(res), out.Today)
+			  AND (w.assignee_id = $1::uuid OR asg.id IS NOT NULL)`, a.UserID, nilIfEmpty(res), out.Today)
 		if err != nil {
 			return err
 		}
@@ -221,11 +221,4 @@ func (s *Service) MyWorkList(ctx context.Context, a Actor, today string, withDon
 		return nil
 	})
 	return out, err
-}
-
-func nullIfEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
 }

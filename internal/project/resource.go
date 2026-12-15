@@ -27,6 +27,7 @@ type Resource struct {
 	DailyCapacityHours float64  `json:"daily_capacity_hours"`
 	Generic            bool     `json:"generic"`
 	Skills             []string `json:"skills"`
+	CalendarID         *string  `json:"calendar_id"` // nil = the tenant's default calendar
 }
 
 type ResourceCreate struct {
@@ -42,6 +43,7 @@ type ResourcePatch struct {
 	RoleName           Opt[string]  `json:"role_name"`
 	Department         Opt[string]  `json:"department"`
 	DailyCapacityHours Opt[float64] `json:"daily_capacity_hours"`
+	CalendarID         Opt[string]  `json:"calendar_id"`
 }
 
 // RateCard is a cost (and optional bill) rate per hour, for one resource or
@@ -78,11 +80,11 @@ func requireRates(a Actor) error {
 	return nil
 }
 
-const resourceCols = `id, user_id, display_name, role_name, department, daily_capacity_hours::float8, is_generic, skills`
+const resourceCols = `id, user_id, display_name, role_name, department, daily_capacity_hours::float8, is_generic, skills, calendar_id`
 
 func scanResource(row pgx.Row) (Resource, error) {
 	var r Resource
-	err := row.Scan(&r.ID, &r.UserID, &r.DisplayName, &r.RoleName, &r.Department, &r.DailyCapacityHours, &r.Generic, &r.Skills)
+	err := row.Scan(&r.ID, &r.UserID, &r.DisplayName, &r.RoleName, &r.Department, &r.DailyCapacityHours, &r.Generic, &r.Skills, &r.CalendarID)
 	return r, err
 }
 
@@ -200,6 +202,12 @@ func (s *Service) UpdateResource(ctx context.Context, a Actor, id string, in Res
 				return err
 			}
 			u.set("daily_capacity_hours", "", in.DailyCapacityHours.V)
+		}
+		if in.CalendarID.Set {
+			if err := checkRef(ctx, tx, "calendar_id", `SELECT 1 FROM calendar WHERE id = $1`, ptrOf(in.CalendarID)); err != nil {
+				return err
+			}
+			u.set("calendar_id", "::uuid", in.CalendarID.arg())
 		}
 		if len(u.sets) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE resource SET `+u.clause()+` WHERE id = `+u.bind(before.ID), u.args...); err != nil {
