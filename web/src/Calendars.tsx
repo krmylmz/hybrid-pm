@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Calendar, type CalendarDetail, type Me, type Project, type Resource } from './api'
+import { t } from './i18n'
 
 // Working calendars (FR-404, ADR 0024): weekly pattern, hours per day,
 // holidays and extra working days, parent calendars, the tenant default and
 // which projects / resources use which calendar. Admin and PMO edit.
 
-const WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
+const WEEKDAYS = [t('Pzt'), t('Sal'), t('Çar'), t('Per'), t('Cum'), t('Cmt'), t('Paz')]
 
 function explain(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'calendar_name_taken') return 'Bu adla bir takvim var.'
-    if (err.code === 'calendar_in_use') return 'Bu takvimi bir proje, kaynak ya da alt takvim kullanıyor.'
-    if (err.field === 'parent_id') return 'Üst takvim döngü oluşturamaz.'
-    if (err.field === 'working_days') return 'En az bir çalışma günü seçin.'
+    if (err.code === 'calendar_name_taken') return t('Bu adla bir takvim var.')
+    if (err.code === 'calendar_in_use') return t('Bu takvimi bir proje, kaynak ya da alt takvim kullanıyor.')
+    if (err.field === 'parent_id') return t('Üst takvim döngü oluşturamaz.')
+    if (err.field === 'working_days') return t('En az bir çalışma günü seçin.')
     if (err.field) return `${err.field}: ${err.message}`
   }
   return err instanceof Error ? err.message : String(err)
@@ -54,20 +55,20 @@ export default function Calendars({ me }: { me: Me }) {
     const ok = await run(async () => {
       const c = await api<Calendar>('POST', '/calendars', { name, country: 'TR', is_default: (cals ?? []).length === 0 })
       id = c.id
-    }, `${name} eklendi.`)
+    }, t('{name} eklendi.', { name }))
     if (ok) {
       setName('')
       setSel(id)
     }
   }
 
-  if (!cals) return msg ? <p className="error">{msg.text}</p> : <p className="muted">Yükleniyor…</p>
+  if (!cals) return msg ? <p className="error">{msg.text}</p> : <p className="muted">{t('Yükleniyor…')}</p>
   const current = cals.find((c) => c.id === sel) ?? null
 
   return (
     <section>
       <p className="muted">
-        Takvimi olmayan projeler ve kaynaklar varsayılan takvimi kullanır; varsayılan yoksa Pazartesi–Cuma, günde 8 saat. Alt takvim, üst takvimin tatillerini devralır; aynı gün için kendi kaydı önceliklidir.
+        {t('Takvimi olmayan projeler ve kaynaklar varsayılan takvimi kullanır; varsayılan yoksa Pazartesi–Cuma, günde 8 saat. Alt takvim, üst takvimin tatillerini devralır; aynı gün için kendi kaydı önceliklidir.')}
       </p>
       {msg && (
         <p className={msg.ok ? 'info' : 'error'} role={msg.ok ? 'status' : 'alert'}>
@@ -84,12 +85,12 @@ export default function Calendars({ me }: { me: Me }) {
               </button>
             </li>
           ))}
-          {cals.length === 0 && <li className="muted">Henüz takvim yok.</li>}
+          {cals.length === 0 && <li className="muted">{t('Henüz takvim yok.')}</li>}
           {canManage && (
             <li>
               <form className="inline-form" onSubmit={create}>
-                <input aria-label="Yeni takvim adı" placeholder="Yeni takvim" value={name} onChange={(e) => setName(e.target.value)} required size={14} />
-                <button className="chip">Ekle</button>
+                <input aria-label={t('Yeni takvim adı')} placeholder={t('Yeni takvim')} value={name} onChange={(e) => setName(e.target.value)} required size={14} />
+                <button className="chip">{t('Ekle')}</button>
               </form>
             </li>
           )}
@@ -117,16 +118,16 @@ function CalendarEditor({ cal, all, canManage, run, onDeleted }: { cal: Calendar
   const refresh = (ok: boolean) => ok && setStamp((n) => n + 1)
   const toggleDay = (d: number) => {
     const next = cal.working_days.includes(d) ? cal.working_days.filter((x) => x !== d) : [...cal.working_days, d].sort()
-    patch({ working_days: next }, 'Çalışma günleri güncellendi.')
+    patch({ working_days: next }, t('Çalışma günleri güncellendi.'))
   }
 
   return (
     <div className="cal-editor">
       <h3>
-        {cal.name} {cal.is_default && <span className="muted small">(varsayılan)</span>}
+        {cal.name} {cal.is_default && <span className="muted small">{t('(varsayılan)')}</span>}
       </h3>
       <div className="inline-form">
-        <span>Çalışma günleri:</span>
+        <span>{t('Çalışma günleri:')}</span>
         {WEEKDAYS.map((w, i) => (
           <label key={w} className="small">
             <input type="checkbox" checked={cal.working_days.includes(i + 1)} disabled={!canManage} onChange={() => toggleDay(i + 1)} /> {w}
@@ -135,20 +136,20 @@ function CalendarEditor({ cal, all, canManage, run, onDeleted }: { cal: Calendar
       </div>
       <div className="inline-form">
         <label className="small">
-          Günlük saat{' '}
-          <input type="number" min="0.5" max="24" step="0.5" defaultValue={cal.hours_per_day} disabled={!canManage} style={{ width: '4.5rem' }} onBlur={(e) => Number(e.target.value) !== cal.hours_per_day && patch({ hours_per_day: Number(e.target.value) }, 'Günlük saat güncellendi.')} />
+          {t('Günlük saat')}{' '}
+          <input type="number" min="0.5" max="24" step="0.5" defaultValue={cal.hours_per_day} disabled={!canManage} style={{ width: '4.5rem' }} onBlur={(e) => Number(e.target.value) !== cal.hours_per_day && patch({ hours_per_day: Number(e.target.value) }, t('Günlük saat güncellendi.'))} />
         </label>
         <label className="small">
-          Ülke{' '}
-          <select value={cal.country ?? ''} disabled={!canManage} onChange={(e) => patch({ country: e.target.value || null }, 'Ülke güncellendi.')}>
+          {t('Ülke')}{' '}
+          <select value={cal.country ?? ''} disabled={!canManage} onChange={(e) => patch({ country: e.target.value || null }, t('Ülke güncellendi.'))}>
             <option value="">—</option>
-            <option value="TR">Türkiye</option>
-            <option value="KR">Güney Kore</option>
+            <option value="TR">{t('Türkiye')}</option>
+            <option value="KR">{t('Güney Kore')}</option>
           </select>
         </label>
         <label className="small">
-          Üst takvim{' '}
-          <select value={cal.parent_id ?? ''} disabled={!canManage} onChange={(e) => patch({ parent_id: e.target.value || null }, 'Üst takvim güncellendi.')}>
+          {t('Üst takvim')}{' '}
+          <select value={cal.parent_id ?? ''} disabled={!canManage} onChange={(e) => patch({ parent_id: e.target.value || null }, t('Üst takvim güncellendi.'))}>
             <option value="">—</option>
             {all
               .filter((c) => c.id !== cal.id)
@@ -160,20 +161,20 @@ function CalendarEditor({ cal, all, canManage, run, onDeleted }: { cal: Calendar
           </select>
         </label>
         {canManage && !cal.is_default && (
-          <button className="chip" onClick={() => patch({ is_default: true }, `${cal.name} varsayılan takvim oldu.`)}>
-            Varsayılan yap
+          <button className="chip" onClick={() => patch({ is_default: true }, t('{name} varsayılan takvim oldu.', { name: cal.name }))}>
+            {t('Varsayılan yap')}
           </button>
         )}
         {canManage && (
-          <button className="link" onClick={() => void run(() => api('DELETE', `/calendars/${cal.id}`), 'Takvim silindi.').then((ok) => ok && onDeleted())}>
-            Sil
+          <button className="link" onClick={() => void run(() => api('DELETE', `/calendars/${cal.id}`), t('Takvim silindi.')).then((ok) => ok && onDeleted())}>
+            {t('Sil')}
           </button>
         )}
       </div>
 
       <h4>
-        Tatiller ve istisna günleri{' '}
-        <select aria-label="Yıl" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+        {t('Tatiller ve istisna günleri')}{' '}
+        <select aria-label={t('Yıl')} value={year} onChange={(e) => setYear(Number(e.target.value))}>
           {[-1, 0, 1, 2].map((d) => {
             const y = new Date().getFullYear() + d
             return (
@@ -187,40 +188,40 @@ function CalendarEditor({ cal, all, canManage, run, onDeleted }: { cal: Calendar
       {canManage && (
         <div className="inline-form">
           {cal.country && (
-            <button className="chip" onClick={() => void run(() => api('POST', `/calendars/${cal.id}/holidays`, { year }), `${year} sabit tarihli resmî tatilleri eklendi.`).then(refresh)}>
-              {year} resmî tatillerini ekle
+            <button className="chip" onClick={() => void run(() => api('POST', `/calendars/${cal.id}/holidays`, { year }), t('{year} sabit tarihli resmî tatilleri eklendi.', { year })).then(refresh)}>
+              {t('{year} resmî tatillerini ekle', { year })}
             </button>
           )}
           <form
             className="inline-form"
             onSubmit={(e) => {
               e.preventDefault()
-              void run(() => api('PUT', `/calendars/${cal.id}/days/${day.day}`, { working: day.working, note: day.note || null }), `${day.day} kaydedildi.`).then((ok) => {
+              void run(() => api('PUT', `/calendars/${cal.id}/days/${day.day}`, { working: day.working, note: day.note || null }), t('{day} kaydedildi.', { day: day.day })).then((ok) => {
                 refresh(ok)
                 if (ok) setDay({ day: '', working: false, note: '' })
               })
             }}
           >
-            <input aria-label="Gün" type="date" value={day.day} onChange={(e) => setDay({ ...day, day: e.target.value })} required />
-            <select aria-label="Tür" value={day.working ? '1' : '0'} onChange={(e) => setDay({ ...day, working: e.target.value === '1' })}>
-              <option value="0">Tatil</option>
-              <option value="1">Çalışma günü</option>
+            <input aria-label={t('Gün')} type="date" value={day.day} onChange={(e) => setDay({ ...day, day: e.target.value })} required />
+            <select aria-label={t('Tür')} value={day.working ? '1' : '0'} onChange={(e) => setDay({ ...day, working: e.target.value === '1' })}>
+              <option value="0">{t('Tatil')}</option>
+              <option value="1">{t('Çalışma günü')}</option>
             </select>
-            <input aria-label="Açıklama" placeholder="Açıklama (ör. Ramazan Bayramı)" value={day.note} onChange={(e) => setDay({ ...day, note: e.target.value })} />
-            <button className="chip">Gün ekle</button>
+            <input aria-label={t('Açıklama')} placeholder={t('Açıklama (ör. Ramazan Bayramı)')} value={day.note} onChange={(e) => setDay({ ...day, note: e.target.value })} />
+            <button className="chip">{t('Gün ekle')}</button>
           </form>
         </div>
       )}
-      <p className="muted small">Bayramlar ve ay takvimine bağlı tatiller (Ramazan, Kurban, Seollal, Chuseok) her yıl değişir; bunları gün olarak ekleyin.</p>
+      <p className="muted small">{t('Bayramlar ve ay takvimine bağlı tatiller (Ramazan, Kurban, Seollal, Chuseok) her yıl değişir; bunları gün olarak ekleyin.')}</p>
       {detail && detail.exceptions.length === 0 ? (
-        <p className="muted">{year} için kayıt yok.</p>
+        <p className="muted">{t('{year} için kayıt yok.', { year })}</p>
       ) : (
         <table className="grid">
           <thead>
             <tr>
-              <th>Gün</th>
-              <th>Tür</th>
-              <th>Açıklama</th>
+              <th>{t('Gün')}</th>
+              <th>{t('Tür')}</th>
+              <th>{t('Açıklama')}</th>
               <th />
             </tr>
           </thead>
@@ -230,12 +231,12 @@ function CalendarEditor({ cal, all, canManage, run, onDeleted }: { cal: Calendar
                 <td>
                   {x.day.slice(8)}.{x.day.slice(5, 7)}.{x.day.slice(0, 4)} <span className="muted small">{WEEKDAYS[(new Date(x.day + 'T00:00:00Z').getUTCDay() + 6) % 7]}</span>
                 </td>
-                <td>{x.working ? 'Çalışma günü' : 'Tatil'}</td>
+                <td>{x.working ? t('Çalışma günü') : t('Tatil')}</td>
                 <td>{x.note ?? ''}</td>
                 <td>
                   {canManage && (
-                    <button className="link" onClick={() => void run(() => api('DELETE', `/calendars/${cal.id}/days/${x.day}`), 'Gün silindi.').then(refresh)}>
-                      Sil
+                    <button className="link" onClick={() => void run(() => api('DELETE', `/calendars/${cal.id}/days/${x.day}`), t('Gün silindi.')).then(refresh)}>
+                      {t('Sil')}
                     </button>
                   )}
                 </td>
@@ -260,7 +261,7 @@ function Usage({ cals, run }: { cals: Calendar[]; run: (fn: () => Promise<unknow
   const def = cals.find((c) => c.is_default)
   const pick = (value: string | null, onChange: (v: string | null) => void, label: string) => (
     <select aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-      <option value="">Varsayılan{def ? ` (${def.name})` : ''}</option>
+      <option value="">{t('Varsayılan')}{def ? ` (${def.name})` : ''}</option>
       {cals.map((c) => (
         <option key={c.id} value={c.id}>
           {c.name}
@@ -272,7 +273,7 @@ function Usage({ cals, run }: { cals: Calendar[]; run: (fn: () => Promise<unknow
   return (
     <div className="cal-usage">
       <div>
-        <h3>Projeler</h3>
+        <h3>{t('Projeler')}</h3>
         <table className="grid">
           <tbody>
             {projects.map((p) => (
@@ -280,20 +281,20 @@ function Usage({ cals, run }: { cals: Calendar[]; run: (fn: () => Promise<unknow
                 <td>
                   <span className="muted">{p.key}</span> {p.name}
                 </td>
-                <td>{pick(p.calendar_id, (v) => set(`/projects/${p.key}`, v, `${p.key} takvimi güncellendi.`), `${p.key} takvimi`)}</td>
+                <td>{pick(p.calendar_id, (v) => set(`/projects/${p.key}`, v, t('{key} takvimi güncellendi.', { key: p.key })), t('{key} takvimi', { key: p.key }))}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <div>
-        <h3>Kaynaklar</h3>
+        <h3>{t('Kaynaklar')}</h3>
         <table className="grid">
           <tbody>
             {resources.map((r) => (
               <tr key={r.id}>
                 <td>{r.display_name}</td>
-                <td>{pick(r.calendar_id, (v) => set(`/resources/${r.id}`, v, `${r.display_name} takvimi güncellendi.`), `${r.display_name} takvimi`)}</td>
+                <td>{pick(r.calendar_id, (v) => set(`/resources/${r.id}`, v, t('{display_name} takvimi güncellendi.', { display_name: r.display_name })), t('{display_name} takvimi', { display_name: r.display_name }))}</td>
               </tr>
             ))}
           </tbody>

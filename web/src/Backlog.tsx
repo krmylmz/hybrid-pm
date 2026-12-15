@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from 'react'
 import { api, type Backlog as BacklogData, type BacklogItem, type ProjectMember, type Sprint } from './api'
+import { t, locale, pct } from './i18n'
 
 const TYPE_ICON: Record<string, string> = { story: '📗', task: '☑️', bug: '🐞' }
-const STATE_LABEL = { planned: 'Planlandı', active: 'Aktif', closed: 'Kapandı' }
-const num = (v: number | null) => (v === null ? '' : v.toLocaleString('tr-TR'))
+const STATE_LABEL = { planned: t('Planlandı'), active: t('Aktif'), closed: t('Kapandı') }
+const num = (v: number | null) => (v === null ? '' : v.toLocaleString(locale))
 
 // Backlog and sprint planning (FR-407, FR-408). Rows are dragged to reorder
 // the backlog or to move them between sprints and the backlog; managers
@@ -90,10 +91,10 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
     const end = new Date(start)
     end.setUTCDate(end.getUTCDate() + 11)
     const n = (data?.sprints.length ?? 0) + 1
-    setSprintForm({ name: `Sprint ${n}`, goal: '', start_date: start.toISOString().slice(0, 10), end_date: end.toISOString().slice(0, 10), capacity_points: '' })
+    setSprintForm({ name: t('Sprint {n}', { n }), goal: '', start_date: start.toISOString().slice(0, 10), end_date: end.toISOString().slice(0, 10), capacity_points: '' })
   }
 
-  if (!data) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">Yükleniyor…</p>
+  if (!data) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">{t('Yükleniyor…')}</p>
   const planned = data.sprints.filter((s) => s.state === 'planned')
 
   const rows = (items: BacklogItem[], sprintID: string | null) => (
@@ -128,8 +129,8 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
           )}
           <span className="bl-status">{it.status}</span>
           {canWrite ? (
-            <select aria-label="Sorumlu" className="bl-assignee" value={it.assignee_id ?? ''} onChange={(e) => void run(() => api('PATCH', `/work-items/${it.id}`, { assignee_id: e.target.value || null }))}>
-              <option value="">Atanmadı</option>
+            <select aria-label={t('Sorumlu')} className="bl-assignee" value={it.assignee_id ?? ''} onChange={(e) => void run(() => api('PATCH', `/work-items/${it.id}`, { assignee_id: e.target.value || null }))}>
+              <option value="">{t('Atanmadı')}</option>
               {members.map((m) => (
                 <option key={m.user_id} value={m.user_id}>
                   {m.display_name}
@@ -139,7 +140,7 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
           ) : (
             <span className="bl-assignee">{it.assignee ?? ''}</span>
           )}
-          <span className="bl-points" title="Story point">
+          <span className="bl-points" title={t('Story point')}>
             {num(it.story_points)}
           </span>
         </li>
@@ -168,42 +169,42 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
               <strong>{s.name}</strong>
               <span className={`lvl ${s.state === 'active' ? 'green' : ''}`}>{STATE_LABEL[s.state]}</span>
               <span className="muted">
-                {s.start_date} – {s.end_date} · {s.items} iş · {num(s.points)} SP
-                {s.capacity_points !== null && ` / kapasite ${num(s.capacity_points)} SP`}
-                {capPct !== null && capPct > 100 && <strong className="over-cap"> · kapasite aşıldı (%{capPct})</strong>}
-                {s.state === 'active' && ` · tamamlanan ${num(s.done_points)} SP`}
+                {t('{start_date} – {end_date} · {items} iş · {points} SP', { start_date: s.start_date, end_date: s.end_date, items: s.items, points: num(s.points) })}
+                {s.capacity_points !== null && t(' / kapasite {capacity_points} SP', { capacity_points: num(s.capacity_points) })}
+                {capPct !== null && capPct > 100 && <strong className="over-cap">{' '}{t('· kapasite aşıldı ({capPct})', { capPct: pct(capPct) })}</strong>}
+                {s.state === 'active' && t(' · tamamlanan {done_points} SP', { done_points: num(s.done_points) })}
               </span>
               {canManage && (
                 <span className="bl-actions">
                   {s.state === 'planned' && (
                     <>
-                      <button disabled={data.sprints.some((x) => x.state === 'active')} title={data.sprints.some((x) => x.state === 'active') ? 'Önce aktif sprint kapanmalı' : undefined} onClick={() => void run(() => api('POST', `/sprints/${s.id}/start`))}>
-                        Başlat
+                      <button disabled={data.sprints.some((x) => x.state === 'active')} title={data.sprints.some((x) => x.state === 'active') ? t('Önce aktif sprint kapanmalı') : undefined} onClick={() => void run(() => api('POST', `/sprints/${s.id}/start`))}>
+                        {t('Başlat')}
                       </button>
                       <button className="link" onClick={() => void run(() => api('DELETE', `/sprints/${s.id}`))}>
-                        Sil
+                        {t('Sil')}
                       </button>
                     </>
                   )}
-                  {s.state === 'active' && <button onClick={() => setClosing({ sprint: s, moveTo: planned[0]?.id ?? '' })}>Sprinti kapat</button>}
+                  {s.state === 'active' && <button onClick={() => setClosing({ sprint: s, moveTo: planned[0]?.id ?? '' })}>{t('Sprinti kapat')}</button>}
                 </span>
               )}
             </header>
-            {s.goal && <p className="muted">Hedef: {s.goal}</p>}
-            {s.entries.length === 0 ? <p className="muted bl-empty">İşleri buraya sürükleyin.</p> : rows(s.entries, s.id)}
+            {s.goal && <p className="muted">{t('Hedef:')}{' '}{s.goal}</p>}
+            {s.entries.length === 0 ? <p className="muted bl-empty">{t('İşleri buraya sürükleyin.')}</p> : rows(s.entries, s.id)}
           </section>
         )
       })}
 
       {closing && (
         <div className="panel">
-          <h3>{closing.sprint.name} kapatılıyor</h3>
+          <h3>{t('{name} kapatılıyor', { name: closing.sprint.name })}</h3>
           <p>
-            {closing.sprint.done_items} / {closing.sprint.items} iş tamamlandı ({num(closing.sprint.done_points)} / {num(closing.sprint.points)} SP). Bitmeyen {closing.sprint.items - closing.sprint.done_items} iş nereye taşınsın?
+            {t('{done} / {items} iş tamamlandı ({done_points} / {points} SP). Bitmeyen {open} iş nereye taşınsın?', { done: closing.sprint.done_items, items: closing.sprint.items, done_points: num(closing.sprint.done_points), points: num(closing.sprint.points), open: closing.sprint.items - closing.sprint.done_items })}
           </p>
           <div className="inline-form">
-            <select aria-label="Bitmeyenler" value={closing.moveTo} onChange={(e) => setClosing({ ...closing, moveTo: e.target.value })}>
-              <option value="">Backlog</option>
+            <select aria-label={t('Bitmeyenler')} value={closing.moveTo} onChange={(e) => setClosing({ ...closing, moveTo: e.target.value })}>
+              <option value="">{t('Backlog')}</option>
               {planned.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -216,9 +217,9 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
                 void run(() => api('POST', `/sprints/${closing.sprint.id}/close`, { move_to: closing.moveTo || null })).then((ok) => ok && setClosing(null))
               }
             >
-              Kapat
+              {t('Kapat')}
             </button>
-            <button onClick={() => setClosing(null)}>Vazgeç</button>
+            <button onClick={() => setClosing(null)}>{t('Vazgeç')}</button>
           </div>
         </div>
       )}
@@ -226,42 +227,42 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
       {canManage &&
         (sprintForm ? (
           <form className="panel inline-form" onSubmit={(e) => void saveSprint(e)}>
-            <input aria-label="Sprint adı" size={12} value={sprintForm.name} onChange={(e) => setSprintForm({ ...sprintForm, name: e.target.value })} required />
-            <input aria-label="Başlangıç" type="date" value={sprintForm.start_date} onChange={(e) => setSprintForm({ ...sprintForm, start_date: e.target.value })} required />
-            <input aria-label="Bitiş" type="date" value={sprintForm.end_date} onChange={(e) => setSprintForm({ ...sprintForm, end_date: e.target.value })} required />
-            <input aria-label="Kapasite (SP)" type="number" min="0" size={6} placeholder="Kapasite SP" value={sprintForm.capacity_points} onChange={(e) => setSprintForm({ ...sprintForm, capacity_points: e.target.value })} />
-            <input aria-label="Sprint hedefi" placeholder="Sprint hedefi" value={sprintForm.goal} onChange={(e) => setSprintForm({ ...sprintForm, goal: e.target.value })} />
-            <button className="primary">Sprint oluştur</button>
+            <input aria-label={t('Sprint adı')} size={12} value={sprintForm.name} onChange={(e) => setSprintForm({ ...sprintForm, name: e.target.value })} required />
+            <input aria-label={t('Başlangıç')} type="date" value={sprintForm.start_date} onChange={(e) => setSprintForm({ ...sprintForm, start_date: e.target.value })} required />
+            <input aria-label={t('Bitiş')} type="date" value={sprintForm.end_date} onChange={(e) => setSprintForm({ ...sprintForm, end_date: e.target.value })} required />
+            <input aria-label={t('Kapasite (SP)')} type="number" min="0" size={6} placeholder={t('Kapasite SP')} value={sprintForm.capacity_points} onChange={(e) => setSprintForm({ ...sprintForm, capacity_points: e.target.value })} />
+            <input aria-label={t('Sprint hedefi')} placeholder={t('Sprint hedefi')} value={sprintForm.goal} onChange={(e) => setSprintForm({ ...sprintForm, goal: e.target.value })} />
+            <button className="primary">{t('Sprint oluştur')}</button>
             <button type="button" onClick={() => setSprintForm(null)}>
-              Vazgeç
+              {t('Vazgeç')}
             </button>
           </form>
         ) : (
-          <button onClick={openSprintForm}>+ Sprint oluştur</button>
+          <button onClick={openSprintForm}>{t('+ Sprint oluştur')}</button>
         ))}
 
       <section className="bl-sprint backlog" {...container(null)}>
         <header>
-          <strong>Backlog</strong>
+          <strong>{t('Backlog')}</strong>
           <span className="muted">
-            {data.backlog.length} iş · {num(data.backlog.reduce((t, i) => t + (i.story_points ?? 0), 0))} SP
+            {data.backlog.length}{' '}{t('iş · {num} SP', { num: num(data.backlog.reduce((sum, i) => sum + (i.story_points ?? 0), 0)) })}
           </span>
         </header>
-        {data.backlog.length === 0 ? <p className="muted bl-empty">Backlog boş.</p> : rows(data.backlog, null)}
+        {data.backlog.length === 0 ? <p className="muted bl-empty">{t('Backlog boş.')}</p> : rows(data.backlog, null)}
         {canWrite && (
           <form className="inline-form" onSubmit={(e) => void addItem(e)}>
-            <select aria-label="Tip" value={newItem.type} onChange={(e) => setNewItem({ ...newItem, type: e.target.value })}>
-              <option value="story">Story</option>
-              <option value="task">Görev</option>
-              <option value="bug">Bug</option>
+            <select aria-label={t('Tip')} value={newItem.type} onChange={(e) => setNewItem({ ...newItem, type: e.target.value })}>
+              <option value="story">{t('Story')}</option>
+              <option value="task">{t('Görev')}</option>
+              <option value="bug">{t('Bug')}</option>
             </select>
-            <input aria-label="Başlık" placeholder="Yeni iş başlığı" value={newItem.title} onChange={(e) => setNewItem({ ...newItem, title: e.target.value })} required />
-            <input aria-label="Story point" type="number" min="0" step="0.5" size={4} placeholder="SP" value={newItem.points} onChange={(e) => setNewItem({ ...newItem, points: e.target.value })} />
-            <button className="primary">Ekle</button>
+            <input aria-label={t('Başlık')} placeholder={t('Yeni iş başlığı')} value={newItem.title} onChange={(e) => setNewItem({ ...newItem, title: e.target.value })} required />
+            <input aria-label={t('Story point')} type="number" min="0" step="0.5" size={4} placeholder={t('SP')} value={newItem.points} onChange={(e) => setNewItem({ ...newItem, points: e.target.value })} />
+            <button className="primary">{t('Ekle')}</button>
           </form>
         )}
       </section>
-      <p className="muted">Story point ve saat birbirine çevrilmez. Bitmiş sayılan durum: {data.done_statuses.join(', ')}.</p>
+      <p className="muted">{t('Story point ve saat birbirine çevrilmez. Bitmiş sayılan durum: {v}.', { v: data.done_statuses.join(', ') })}</p>
     </div>
   )
 }

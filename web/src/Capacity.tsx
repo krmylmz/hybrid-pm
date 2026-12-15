@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api, type CapacityReport, type CapacityWeek, type Me } from './api'
+import { t, locale, pct } from './i18n'
 
 // Resource load heatmap (FR-701, FR-702, ADR 0025): person x week, load from
 // assignments in every project against capacity (calendar x daily hours −
 // leave). Admin / PMO see everyone; others their own row.
 
 function h(v: number): string {
-  return v.toLocaleString('tr-TR', { maximumFractionDigits: 1 })
+  return v.toLocaleString(locale, { maximumFractionDigits: 1 })
 }
 
 function level(w: { load_hours: number; capacity_hours: number; load_pct: number | null }): string {
@@ -20,7 +21,7 @@ function level(w: { load_hours: number; capacity_hours: number; load_pct: number
 }
 
 function title(w: CapacityWeek): string {
-  return `Yük ${h(w.load_hours)} sa / kapasite ${h(w.capacity_hours)} sa${w.leave_hours ? ` (izin ${h(w.leave_hours)} sa)` : ''}`
+  return t('Yük {load_hours} sa / kapasite {capacity_hours} sa{v}', { load_hours: h(w.load_hours), capacity_hours: h(w.capacity_hours), v: w.leave_hours ? t(' (izin {hours} sa)', { hours: h(w.leave_hours) }) : '' })
 }
 
 export default function Capacity({ me }: { me: Me }) {
@@ -50,45 +51,45 @@ export default function Capacity({ me }: { me: Me }) {
   return (
     <section>
       <p className="muted">
-        Kapasite = çalışma takvimi × günlük saat − izinler. Yük = atamalardaki planlanan saatler, işin kaydedilmiş başlangıç–bitiş tarihleri arasındaki iş günlerine eşit dağıtılır. {manager ? '' : 'Yalnızca kendi satırınızı görüyorsunuz.'}
+        {t('Kapasite = çalışma takvimi × günlük saat − izinler. Yük = atamalardaki planlanan saatler, işin kaydedilmiş başlangıç–bitiş tarihleri arasındaki iş günlerine eşit dağıtılır.')}{' '}{manager ? '' : t('Yalnızca kendi satırınızı görüyorsunuz.')}
       </p>
       <div className="inline-form">
         <label className="small">
-          Başlangıç haftası <input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} style={{ minWidth: 0 }} />
+          {t('Başlangıç haftası')}{' '}<input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} style={{ minWidth: 0 }} />
         </label>
         <label className="small">
-          Süre{' '}
+          {t('Süre')}{' '}
           <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
             {[4, 8, 12, 26].map((n) => (
               <option key={n} value={n}>
-                {n} hafta
+                {n}{' '}{t('hafta')}
               </option>
             ))}
           </select>
         </label>
         <span className="heat-legend small">
-          <span className="heat-low">&lt; %70</span>
+          <span className="heat-low">{'< ' + pct(70)}</span>
           <span className="heat-ok">%70–100</span>
           <span className="heat-high">%100–120</span>
-          <span className="heat-over">&gt; %120</span>
+          <span className="heat-over">{'> ' + pct(120)}</span>
         </span>
       </div>
       {error && <p className="error">{error}</p>}
-      {data && data.rows.length === 0 && <p className="muted">Gösterilecek kaynak yok. Kaynaklar sekmesinden kaynak ekleyin.</p>}
+      {data && data.rows.length === 0 && <p className="muted">{t('Gösterilecek kaynak yok. Kaynaklar sekmesinden kaynak ekleyin.')}</p>}
       {data && data.rows.length > 0 && (
         <div className="heat-wrap">
           <table className="grid heat">
             <thead>
               <tr>
-                <th>Kaynak</th>
+                <th>{t('Kaynak')}</th>
                 {data.weeks.map((w) => (
-                  <th key={w} className="num" title={`${w} haftası`}>
+                  <th key={w} className="num" title={t('{w} haftası', { w })}>
                     {w.slice(8)}.{w.slice(5, 7)}
                   </th>
                 ))}
-                <th className="num">Toplam</th>
-                <th className="num" title="Tarihi olmayan işlerdeki planlanan saat">
-                  Tarihsiz
+                <th className="num">{t('Toplam')}</th>
+                <th className="num" title={t('Tarihi olmayan işlerdeki planlanan saat')}>
+                  {t('Tarihsiz')}
                 </th>
               </tr>
             </thead>
@@ -103,12 +104,12 @@ export default function Capacity({ me }: { me: Me }) {
                       </button>
                       <span className="muted small">
                         {r.role_name ? ` · ${r.role_name}` : ''}
-                        {r.overloaded_weeks > 0 ? ` · ${r.overloaded_weeks} hafta aşırı yük` : ''}
+                        {r.overloaded_weeks > 0 ? t(' · {overloaded_weeks} hafta aşırı yük', { overloaded_weeks: r.overloaded_weeks }) : ''}
                       </span>
                     </td>
                     {r.weeks.map((w, i) => (
                       <td key={i} className={`num heat-cell ${level(w)}`} title={title(w)}>
-                        {w.load_hours === 0 ? '–' : w.load_pct === null ? `${h(w.load_hours)} sa` : `%${Math.round(w.load_pct)}`}
+                        {w.load_hours === 0 ? '–' : w.load_pct === null ? t('{load_hours} sa', { load_hours: h(w.load_hours) }) : pct(Math.round(w.load_pct))}
                       </td>
                     ))}
                     <td className="num">

@@ -10,17 +10,18 @@ import ResetPassword from './ResetPassword'
 import Settings from './Settings'
 import MyWork from './MyWork'
 import Notifications from './Notifications'
+import { lang, setLang, t } from './i18n'
 
 type Version = { version: string; commit: string }
 
 // Navigation mirrors the requirements doc ("UI ekranları ve kullanım yerleri").
 const NAV = [
-  { id: 'my-work', label: 'İşlerim' },
-  { id: 'projects', label: 'Projeler' },
-  { id: 'portfolio', label: 'Portföy' },
-  { id: 'resources', label: 'Kaynaklar' },
-  { id: 'reports', label: 'Raporlar' },
-  { id: 'settings', label: 'Ayarlar' },
+  { id: 'my-work', label: t('İşlerim') },
+  { id: 'projects', label: t('Projeler') },
+  { id: 'portfolio', label: t('Portföy') },
+  { id: 'resources', label: t('Kaynaklar') },
+  { id: 'reports', label: t('Raporlar') },
+  { id: 'settings', label: t('Ayarlar') },
 ] as const
 
 type NavId = (typeof NAV)[number]['id']
@@ -29,6 +30,13 @@ type NavId = (typeof NAV)[number]['id']
 function linkToken(path: string): string | null {
   if (window.location.pathname !== path) return null
   return new URLSearchParams(window.location.hash.slice(1)).get('token')
+}
+
+// adoptLang saves the language used on the sign-in screen on the user,
+// so the app and e-mails stay in the language they just signed in with.
+function adoptLang(m: Me): Me {
+  if (m.user.locale !== lang) void api('PATCH', '/auth/me', { locale: lang }).catch(() => undefined)
+  return { ...m, user: { ...m.user, locale: lang } }
 }
 
 export default function App() {
@@ -40,7 +48,11 @@ export default function App() {
 
   useEffect(() => {
     api<Me>('GET', '/auth/me')
-      .then(setMe)
+      .then((m) => {
+        // An existing session follows the user's saved language.
+        if (m.user.locale === 'tr' || m.user.locale === 'en') setLang(m.user.locale)
+        setMe(m)
+      })
       .catch((e: unknown) => {
         // 503 = server without a database (dev): show the shell without sign-in.
         if (e instanceof ApiError && e.status === 503) setMe({ user: { id: '', email: '', display_name: '', role: '' }, tenant: { id: '', slug: '', name: '', base_currency: '', reporting_currency: '' } })
@@ -55,7 +67,7 @@ export default function App() {
         onDone={(signedIn) => {
           window.history.replaceState(null, '', '/')
           setInviteToken(null)
-          setMe(signedIn)
+          setMe(signedIn && adoptLang(signedIn))
         }}
       />
     )
@@ -73,7 +85,7 @@ export default function App() {
       />
     )
   if (me === undefined) return null
-  if (me === null) return <Login key={notice} onSignedIn={setMe} notice={notice} />
+  if (me === null) return <Login key={notice} onSignedIn={(m) => setMe(adoptLang(m))} notice={notice} />
   return <Shell me={me} onSignedOut={() => setMe(null)} />
 }
 
@@ -117,12 +129,12 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
               {me.user.display_name} · {me.tenant.name}
             </span>
             <button className="link" onClick={() => api('POST', '/auth/logout', {}).finally(onSignedOut)}>
-              Çıkış yap
+              {t('Çıkış yap')}
             </button>
           </div>
         )}
         <div className="build">
-          {version ? `v${version.version} · ${version.commit.slice(0, 7)}` : apiDown ? 'API erişilemiyor' : '…'}
+          {version ? `v${version.version} · ${version.commit.slice(0, 7)}` : apiDown ? t('API erişilemiyor') : '…'}
         </div>
       </aside>
       <main className="content">
@@ -130,7 +142,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           <h1>{current.label}</h1>
           <div className="topbar-tools">
             {me.user.id && <Notifications />}
-            <kbd title="Komut paleti (yakında)">Ctrl K</kbd>
+            <kbd title={t('Komut paleti (yakında)')}>{t('Ctrl K')}</kbd>
           </div>
         </header>
         {active === 'my-work' && me.user.id ? (
@@ -147,7 +159,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           <Settings me={me} />
         ) : (
           <section className="placeholder">
-            <p>Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.</p>
+            <p>{t('Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.')}</p>
           </section>
         )}
       </main>

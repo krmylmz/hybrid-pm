@@ -270,6 +270,20 @@ func (s *Service) Me(ctx context.Context, p Principal) (User, Tenant, error) {
 	return u, t, err
 }
 
+// Locales are the languages of the web client and of e-mails.
+var Locales = map[string]bool{"tr": true, "en": true}
+
+// SetLocale changes the caller's language (web client and e-mails).
+func (s *Service) SetLocale(ctx context.Context, p Principal, locale string) error {
+	if !Locales[locale] {
+		return apperr.Invalid("locale", "must be tr or en")
+	}
+	return db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE app_user SET locale = $2 WHERE id = $1`, p.UserID, locale)
+		return err
+	})
+}
+
 func (s *Service) newSession(ctx context.Context, tx pgx.Tx, tenantID, userID, userAgent string) (token, id string, err error) {
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {

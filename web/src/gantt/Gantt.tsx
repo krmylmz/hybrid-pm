@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { api, ApiError, money, type Baseline, type BaselineComparison, type BaselineRow, type Dependency, type ScheduleResult, type ScheduledItem } from '../api'
 import { dayOf, formatDay, parseDay, parts, today, WorkCalendar, type Day } from './time'
+import { t } from '../i18n'
 
 // Gantt view (FR-401, FR-403, FR-406) on the scheduling API (ADR 0008).
 // The server computes every date; this component only draws the preview and
@@ -17,8 +18,8 @@ const BUFFER = 8 // extra rows rendered above and below the viewport
 
 type Zoom = 'day' | 'week' | 'month' | 'quarter'
 const PX_PER_DAY: Record<Zoom, number> = { day: 28, week: 10, month: 3, quarter: 1.2 }
-const ZOOM_LABEL: Record<Zoom, string> = { day: 'Gün', week: 'Hafta', month: 'Ay', quarter: 'Çeyrek' }
-const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara']
+const ZOOM_LABEL: Record<Zoom, string> = { day: t('Gün'), week: t('Hafta'), month: t('Ay'), quarter: t('Çeyrek') }
+const MONTHS = [t('Oca'), t('Şub'), t('Mar'), t('Nis'), t('May'), t('Haz'), t('Tem'), t('Ağu'), t('Eyl'), t('Eki'), t('Kas'), t('Ara')]
 
 type Row = { it: ScheduledItem; start: Day; finish: Day; depth: number; hasKids: boolean }
 type Drag =
@@ -76,7 +77,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
         setError(null)
       })
       .catch((err: unknown) => {
-        if (err instanceof ApiError && err.field === 'start_date') setError('Gantt için önce projenin başlangıç tarihini girin.')
+        if (err instanceof ApiError && err.field === 'start_date') setError(t('Gantt için önce projenin başlangıç tarihini girin.'))
         else setError(err instanceof Error ? err.message : String(err))
       })
   }, [projectKey, multi, projectList])
@@ -105,7 +106,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
     const ok = await write(async () => {
       const b = await api<Baseline>('POST', `/projects/${projectKey}/baselines`, { name })
       setBaselineID(b.id)
-    }, `Baseline "${name}" alındı.`)
+    }, t('Baseline "{name}" alındı.', { name }))
     if (ok) {
       setNewBaseline('')
       loadBaselines()
@@ -115,7 +116,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
   async function deleteBaseline() {
     const b = baselines.find((x) => x.id === baselineID)
     if (!b) return
-    const ok = await write(() => api('DELETE', `/baselines/${b.id}`), `Baseline "${b.name}" silindi.`)
+    const ok = await write(() => api('DELETE', `/baselines/${b.id}`), t('Baseline "{name}" silindi.', { name: b.name }))
     if (ok) {
       setBaselineID('')
       loadBaselines()
@@ -143,9 +144,9 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
 
   // Time axis: from a week before the first start to a few weeks after the finish.
   const { origin, days } = useMemo(() => {
-    const t = today()
-    let lo = rows.length ? Math.min(...rows.map((r) => r.start)) : t
-    let hi = rows.length ? Math.max(...rows.map((r) => r.finish)) : t
+    const td = today()
+    let lo = rows.length ? Math.min(...rows.map((r) => r.start)) : td
+    let hi = rows.length ? Math.max(...rows.map((r) => r.finish)) : td
     if (sched) lo = Math.min(lo, parseDay(sched.start_date))
     lo -= 7
     hi += zoom === 'day' ? 21 : zoom === 'week' ? 60 : 120
@@ -224,7 +225,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
     if (drag.kind === 'link') {
       const target = rows[Math.floor(drag.y / ROW)]
       if (!target || target.it.id === it.id) return
-      void write(() => api('POST', `/projects/${projectKey}/dependencies`, { predecessor: it.id, successor: target.it.id, type: 'FS' }), `${it.key} → ${target.it.key} bağlantısı eklendi.`)
+      void write(() => api('POST', `/projects/${projectKey}/dependencies`, { predecessor: it.id, successor: target.it.id, type: 'FS' }), t('{key} → {key2} bağlantısı eklendi.', { key: it.key, key2: target.it.key }))
       return
     }
     const delta = Math.round(drag.dx / ppd)
@@ -233,12 +234,12 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
       const start = cal.nextWorking(drag.row.start + delta)
       void write(
         () => api('PATCH', `/work-items/${it.id}`, { constraint_type: 'start_no_earlier_than', constraint_date: formatDay(start) }),
-        `${it.key}: en erken başlangıç ${formatDay(start)}.`,
+        t('{key}: en erken başlangıç {start}.', { key: it.key, start: formatDay(start) }),
       )
     } else {
       const finish = Math.max(drag.row.start, drag.row.finish + delta)
       const duration = Math.max(1, cal.workingDays(drag.row.start, finish))
-      void write(() => api('PATCH', `/work-items/${it.id}`, { duration_days: duration }), `${it.key}: süre ${duration} iş günü.`)
+      void write(() => api('PATCH', `/work-items/${it.id}`, { duration_days: duration }), t('{key}: süre {duration} iş günü.', { key: it.key, duration }))
     }
   }
 
@@ -253,14 +254,14 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
 
   async function removeDep(id: string) {
     setSelectedDep(null)
-    await write(() => api('DELETE', `/dependencies/${id}`), 'Bağlantı silindi.')
+    await write(() => api('DELETE', `/dependencies/${id}`), t('Bağlantı silindi.'))
   }
 
   async function saveSchedule() {
     await write(async () => {
       const r = await api<ScheduleResult>('POST', `/projects/${projectKey}/schedule`, {})
-      setInfo(`Plan kaydedildi: ${r.changed} öğenin tarihi değişti.`)
-    }, 'Plan kaydedildi.')
+      setInfo(t('Plan kaydedildi: {changed} öğenin tarihi değişti.', { changed: r.changed }))
+    }, t('Plan kaydedildi.'))
   }
 
   // ---- drawing ----
@@ -294,7 +295,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
   const milestones = (sched?.items ?? []).filter((i) => i.type === 'milestone')
 
   const bodyHeight = rows.length * ROW
-  const t = today()
+  const td = today()
 
   return (
     <div className="gantt-wrap">
@@ -305,11 +306,11 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
           </button>
         ))}
         <button className="chip" onClick={scrollToToday}>
-          Bugün
+          {t('Bugün')}
         </button>
         {!multi && (
-        <select aria-label="Baseline" value={baselineID} onChange={(e) => setBaselineID(e.target.value)}>
-          <option value="">Baseline yok</option>
+        <select aria-label={t('Baseline')} value={baselineID} onChange={(e) => setBaselineID(e.target.value)}>
+          <option value="">{t('Baseline yok')}</option>
           {baselines.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name} · {b.created_at.slice(0, 10)}
@@ -319,7 +320,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
         )}
         {canManage && baselineID && (
           <button className="chip" onClick={() => void deleteBaseline()}>
-            Baseline'ı sil
+            {t('Baseline\'ı sil')}
           </button>
         )}
         {canManage && (
@@ -330,32 +331,32 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
               void takeBaseline()
             }}
           >
-            <input aria-label="Yeni baseline adı" placeholder="Yeni baseline adı" value={newBaseline} onChange={(e) => setNewBaseline(e.target.value)} size={16} />
+            <input aria-label={t('Yeni baseline adı')} placeholder={t('Yeni baseline adı')} value={newBaseline} onChange={(e) => setNewBaseline(e.target.value)} size={16} />
             <button className="chip" disabled={!newBaseline.trim()}>
-              Baseline al
+              {t('Baseline al')}
             </button>
           </form>
         )}
         {selectedDep && canWrite && (
           <button className="chip" onClick={() => void removeDep(selectedDep)}>
-            Seçili bağlantıyı sil
+            {t('Seçili bağlantıyı sil')}
           </button>
         )}
         {canManage && (
           <button className="primary" onClick={() => void saveSchedule()}>
-            Planı kaydet
+            {t('Planı kaydet')}
           </button>
         )}
         <span className="muted gantt-legend">
-          <i className="lg crit" /> kritik yol <i className="lg norm" /> görev <i className="lg ms" /> milestone
+          <i className="lg crit" />{' '}{t('kritik yol')}{' '}<i className="lg norm" />{' '}{t('görev')}{' '}<i className="lg ms" />{' '}{t('milestone')}
           {cmp && (
             <>
-              <i className="lg base" /> baseline
+              <i className="lg base" />{' '}{t('baseline')}
             </>
           )}
-          {sched ? ` · bitiş ${sched.finish_date}` : ''}
-          {cmp ? ` (${variance(cmp.finish_variance_days)} baseline'a göre)` : ''}
-          {cmp && cmp.cost_variance !== null ? ` · maliyet ${cmp.cost_variance > 0 ? '+' : ''}${money(cmp.cost_variance, cmp.baseline.currency ?? undefined)}` : ''}
+          {sched ? t(' · bitiş {finish_date}', { finish_date: sched.finish_date }) : ''}
+          {cmp ? t(' ({finish_variance_days} baseline\'a göre)', { finish_variance_days: variance(cmp.finish_variance_days) }) : ''}
+          {cmp && cmp.cost_variance !== null ? t(' · maliyet {v}{cost_variance}', { v: cmp.cost_variance > 0 ? '+' : '', cost_variance: money(cmp.cost_variance, cmp.baseline.currency ?? undefined) }) : ''}
         </span>
       </div>
       {canWrite && milestones.length > 0 && (
@@ -365,25 +366,25 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
             e.preventDefault()
             void write(
               () => api('POST', `/projects/${projectKey}/dependencies`, { predecessor: xlink.predecessor.trim().toUpperCase(), successor: xlink.successor }),
-              `${xlink.predecessor.toUpperCase()} → bağlantısı eklendi.`,
+              t('{v} → bağlantısı eklendi.', { v: xlink.predecessor.toUpperCase() }),
             ).then((ok) => ok && setXlink({ ...xlink, predecessor: '' }))
           }}
         >
-          <span className="muted small">Başka projeden bağlantı:</span>
-          <input aria-label="Önceki milestone (başka proje)" placeholder="Önceki milestone, ör. INF-12" value={xlink.predecessor} onChange={(e) => setXlink({ ...xlink, predecessor: e.target.value })} required size={18} />
+          <span className="muted small">{t('Başka projeden bağlantı:')}</span>
+          <input aria-label={t('Önceki milestone (başka proje)')} placeholder={t('Önceki milestone, ör. INF-12')} value={xlink.predecessor} onChange={(e) => setXlink({ ...xlink, predecessor: e.target.value })} required size={18} />
           <span className="muted">→</span>
-          <select aria-label="Bu projedeki milestone" value={xlink.successor} onChange={(e) => setXlink({ ...xlink, successor: e.target.value })} required>
-            <option value="">Bu projedeki milestone</option>
+          <select aria-label={t('Bu projedeki milestone')} value={xlink.successor} onChange={(e) => setXlink({ ...xlink, successor: e.target.value })} required>
+            <option value="">{t('Bu projedeki milestone')}</option>
             {milestones.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.key} {m.title}
               </option>
             ))}
           </select>
-          <button className="chip">Bağla</button>
+          <button className="chip">{t('Bağla')}</button>
         </form>
       )}
-      {canWrite && <p className="muted small">Çubuğu sürükleyin: en erken başlangıç. Sağ kenarı: süre. Sağdaki noktadan başka çubuğa: bağlantı (FS). Tarihleri kalıcı yapmak için Planı kaydet.</p>}
+      {canWrite && <p className="muted small">{t('Çubuğu sürükleyin: en erken başlangıç. Sağ kenarı: süre. Sağdaki noktadan başka çubuğa: bağlantı (FS). Tarihleri kalıcı yapmak için Planı kaydet.')}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {info && <p className="info">{info}</p>}
       {sched?.warnings?.map((w) => (
@@ -395,13 +396,13 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
         <div style={{ width: GRID + width, height: HEADER + bodyHeight }}>
           <div className="gantt-head" style={{ width: GRID + width }}>
             <div className="gantt-head-grid" style={{ width: GRID }}>
-              <span style={{ width: 64 }}>WBS</span>
-              <span style={{ flex: 1 }}>Ad</span>
-              <span style={{ width: 48 }}>Gün</span>
-              <span style={{ width: 84 }}>Başlangıç</span>
-              <span style={{ width: 84 }}>Bitiş</span>
-              <span style={{ width: 46 }} title="Bitiş sapması (iş günü), seçili baseline'a göre">
-                Sapma
+              <span style={{ width: 64 }}>{t('WBS')}</span>
+              <span style={{ flex: 1 }}>{t('Ad')}</span>
+              <span style={{ width: 48 }}>{t('Gün')}</span>
+              <span style={{ width: 84 }}>{t('Başlangıç')}</span>
+              <span style={{ width: 84 }}>{t('Bitiş')}</span>
+              <span style={{ width: 46 }} title={t('Bitiş sapması (iş günü), seçili baseline\'a göre')}>
+                {t('Sapma')}
               </span>
             </div>
             {header.map((c) => (
@@ -420,7 +421,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
               {stripes.map((d) => (
                 <rect key={d} x={x(d)} y={view.top - HEADER} width={ppd} height={view.height} className="g-off" />
               ))}
-              {t >= origin && t < origin + days && <line x1={x(t)} x2={x(t)} y1={0} y2={bodyHeight} className="g-today" />}
+              {td >= origin && td < origin + days && <line x1={x(td)} x2={x(td)} y1={0} y2={bodyHeight} className="g-today" />}
               {visibleDeps.map((d) => (
                 <path
                   key={d.id}
@@ -441,7 +442,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
                   <text x={st.anchor === 'end' ? st.x1 - 3 : st.x2 + 3} y={st.y + 4} textAnchor={st.anchor} className="g-label">
                     {st.label}
                   </text>
-                  <title>Projeler arası bağlantı: {st.d.predecessor_key} → {st.d.successor_key}</title>
+                  <title>{t('Projeler arası bağlantı: {predecessor_key} → {successor_key}', { predecessor_key: st.d.predecessor_key, successor_key: st.d.successor_key })}</title>
                 </g>
               ))}
               {rows.slice(first, last + 1).map((r, k) => {
@@ -495,7 +496,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
                       {r.it.warnings?.length ? ' ⚠' : ''}
                     </text>
                     <title>
-                      {`${r.it.key} ${r.it.title}\n${r.it.start_date} → ${r.it.finish_date} · ${r.it.duration_days} iş günü · bolluk ${r.it.total_float}`}
+                      {t('{key} {title}\n{start_date} → {finish_date} · {duration_days} iş günü · bolluk {total_float}', { key: r.it.key, title: r.it.title, start_date: r.it.start_date, finish_date: r.it.finish_date, duration_days: r.it.duration_days, total_float: r.it.total_float })}
                       {r.it.warnings?.length ? '\n' + r.it.warnings.join('\n') : ''}
                       {baseTip(baseOf.get(r.it.id))}
                     </title>
@@ -514,7 +515,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
                       {r.hasKids ? (
                         <button
                           className="link tree-toggle"
-                          aria-label={collapsed.has(r.it.id) ? 'Aç' : 'Kapat'}
+                          aria-label={collapsed.has(r.it.id) ? t('Aç') : t('Kapat')}
                           onClick={() => {
                             const n = new Set(collapsed)
                             if (n.has(r.it.id)) n.delete(r.it.id)
@@ -545,7 +546,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
           </div>
         </div>
       </div>
-      {sched && rows.length === 0 && <p className="muted">Henüz iş öğesi yok.</p>}
+      {sched && rows.length === 0 && <p className="muted">{t('Henüz iş öğesi yok.')}</p>}
     </div>
   )
 }
@@ -625,7 +626,7 @@ function timeHeader(zoom: Zoom, origin: Day, days: number, ppd: number, lo: Day,
         break
       default:
         n = dayOf(p.y, p.m - (p.m % 3) + 3, 1)
-        label = `Ç${Math.floor(p.m / 3) + 1}`
+        label = t('Ç{v}', { v: Math.floor(p.m / 3) + 1 })
     }
     push(false, d, n, label)
     d = n
@@ -651,6 +652,6 @@ function varClass(b?: BaselineRow): string {
 
 function baseTip(b?: BaselineRow): string {
   if (!b) return ''
-  if (b.state === 'added') return '\nBaseline: yok (sonradan eklendi)'
-  return `\nBaseline: ${b.baseline_start} → ${b.baseline_finish} · başlangıç ${variance(b.start_variance_days)}, bitiş ${variance(b.finish_variance_days)}, süre ${variance(b.duration_variance_days)}`
+  if (b.state === 'added') return t('\nBaseline: yok (sonradan eklendi)')
+  return t('\nBaseline: {baseline_start} → {baseline_finish} · başlangıç {start_variance_days}, bitiş {finish_variance_days}, süre {duration_variance_days}', { baseline_start: b.baseline_start, baseline_finish: b.baseline_finish, start_variance_days: variance(b.start_variance_days), finish_variance_days: variance(b.finish_variance_days), duration_variance_days: variance(b.duration_variance_days) })
 }

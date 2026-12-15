@@ -3,17 +3,18 @@ import { api, ApiError, type DueBucket, type Me, type MyWork as MyWorkData, type
 import Leaves from './Leaves'
 import Timesheet from './Timesheet'
 import WorkItemPanel from './WorkItemPanel'
+import { t, locale, dmy } from './i18n'
 
 // "İşlerim" (FR-502, FR-504, ADR 0023): the caller's items from every project,
 // grouped by due date, with planned / spent / remaining effort, quick time
 // entry and a start / stop timer. The weekly timesheet is the second tab.
 
 const BUCKETS: { id: DueBucket; label: string }[] = [
-  { id: 'overdue', label: 'Gecikmiş' },
-  { id: 'today', label: 'Bugün' },
-  { id: 'this_week', label: 'Bu hafta' },
-  { id: 'later', label: 'Daha sonra' },
-  { id: 'none', label: 'Tarihsiz' },
+  { id: 'overdue', label: t('Gecikmiş') },
+  { id: 'today', label: t('Bugün') },
+  { id: 'this_week', label: t('Bu hafta') },
+  { id: 'later', label: t('Daha sonra') },
+  { id: 'none', label: t('Tarihsiz') },
 ]
 
 const TIMER_KEY = 'hpm.timer'
@@ -25,17 +26,13 @@ function localToday(): string {
 }
 
 function h(v: number | null | undefined): string {
-  return v == null ? '—' : v.toLocaleString('tr-TR', { maximumFractionDigits: 2 })
-}
-
-function dmy(iso: string | null): string {
-  return iso ? `${iso.slice(8)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '—'
+  return v == null ? '—' : v.toLocaleString(locale, { maximumFractionDigits: 2 })
 }
 
 function readTimer(): Timer | null {
   try {
-    const t = JSON.parse(localStorage.getItem(TIMER_KEY) ?? 'null') as Timer | null
-    return t && typeof t.key === 'string' && typeof t.started === 'number' ? t : null
+    const tm = JSON.parse(localStorage.getItem(TIMER_KEY) ?? 'null') as Timer | null
+    return tm && typeof tm.key === 'string' && typeof tm.started === 'number' ? tm : null
   } catch {
     return null
   }
@@ -52,13 +49,13 @@ export default function MyWork({ me }: { me: Me }) {
     <div className="page">
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'list'} className={tab === 'list' ? 'active' : ''} onClick={() => setTab('list')}>
-          İşlerim
+          {t('İşlerim')}
         </button>
         <button role="tab" aria-selected={tab === 'sheet'} className={tab === 'sheet' ? 'active' : ''} onClick={() => setTab('sheet')}>
-          Zaman çizelgesi
+          {t('Zaman çizelgesi')}
         </button>
         <button role="tab" aria-selected={tab === 'leave'} className={tab === 'leave' ? 'active' : ''} onClick={() => setTab('leave')}>
-          İzinlerim
+          {t('İzinlerim')}
         </button>
       </div>
       {tab === 'list' ? <MyWorkList /> : tab === 'sheet' ? <Timesheet me={me} /> : <Leaves mine />}
@@ -89,11 +86,11 @@ function MyWorkList() {
   }, [timer])
 
   function startTimer(it: MyWorkItem) {
-    const t = { key: it.key, started: Date.now() }
-    localStorage.setItem(TIMER_KEY, JSON.stringify(t))
-    setTimer(t)
+    const tm = { key: it.key, started: Date.now() }
+    localStorage.setItem(TIMER_KEY, JSON.stringify(tm))
+    setTimer(tm)
     setNow(Date.now())
-    setMsg({ ok: true, text: `${it.key} için zamanlayıcı başladı.` })
+    setMsg({ ok: true, text: t('{key} için zamanlayıcı başladı.', { key: it.key }) })
   }
 
   function stopTimer() {
@@ -101,14 +98,14 @@ function MyWorkList() {
     const hrs = Math.max(0.25, Math.round((Date.now() - timer.started) / 900000) / 4)
     localStorage.removeItem(TIMER_KEY)
     setPrefill((p) => ({ ...p, [timer.key]: String(hrs) }))
-    setMsg({ ok: true, text: `${timer.key}: ${h(hrs)} saat (çeyrek saate yuvarlandı). Kaydetmek için Ekle'ye basın.` })
+    setMsg({ ok: true, text: t('{key}: {hrs} saat (çeyrek saate yuvarlandı). Kaydetmek için Ekle\'ye basın.', { key: timer.key, hrs: h(hrs) }) })
     setTimer(null)
   }
 
   async function log(it: MyWorkItem, raw: string, remaining: string): Promise<boolean> {
     const v = Number(raw.replace(',', '.'))
     if (!raw.trim() || Number.isNaN(v) || v <= 0 || v > 24) {
-      setMsg({ ok: false, text: 'Saat 0’dan büyük ve en fazla 24 olmalı.' })
+      setMsg({ ok: false, text: t('Saat 0’dan büyük ve en fazla 24 olmalı.') })
       return false
     }
     setMsg(null)
@@ -116,21 +113,21 @@ function MyWorkList() {
       await api('POST', '/time-entries', { work_item: it.key, date: today, hours: v })
       if (remaining.trim() !== '') {
         const r = Number(remaining.replace(',', '.'))
-        if (Number.isNaN(r) || r < 0) throw new Error('Kalan saat 0 ya da daha büyük bir sayı olmalı.')
+        if (Number.isNaN(r) || r < 0) throw new Error(t('Kalan saat 0 ya da daha büyük bir sayı olmalı.'))
         await api('PATCH', `/work-items/${it.key}`, { remaining_hours: r })
       }
-      setMsg({ ok: true, text: `${it.key}: bugüne ${h(v)} saat taslak olarak girildi.` })
+      setMsg({ ok: true, text: t('{key}: bugüne {v} saat taslak olarak girildi.', { key: it.key, v: h(v) }) })
       setPrefill((p) => ({ ...p, [it.key]: '' }))
       load()
       return true
     } catch (e) {
-      const text = e instanceof ApiError && e.field === 'hours' ? 'Bir günde en fazla 24 saat girilebilir.' : e instanceof Error ? e.message : String(e)
+      const text = e instanceof ApiError && e.field === 'hours' ? t('Bir günde en fazla 24 saat girilebilir.') : e instanceof Error ? e.message : String(e)
       setMsg({ ok: false, text })
       return false
     }
   }
 
-  if (!data) return msg ? <p className="error">{msg.text}</p> : <p className="muted">Yükleniyor…</p>
+  if (!data) return msg ? <p className="error">{msg.text}</p> : <p className="muted">{t('Yükleniyor…')}</p>
 
   return (
     <section>
@@ -141,17 +138,17 @@ function MyWorkList() {
           </span>
         ))}
         <span className="muted">
-          Planlanan {h(data.planned_hours)} s · Harcanan {h(data.spent_hours)} s · Kalan {h(data.remaining_hours)} s
+          {t('Planlanan {planned_hours} s · Harcanan {spent_hours} s · Kalan {remaining_hours} s', { planned_hours: h(data.planned_hours), spent_hours: h(data.spent_hours), remaining_hours: h(data.remaining_hours) })}
         </span>
         <label className="small">
-          <input type="checkbox" checked={withDone} onChange={(e) => setWithDone(e.target.checked)} /> Bitenleri göster
+          <input type="checkbox" checked={withDone} onChange={(e) => setWithDone(e.target.checked)} />{' '}{t('Bitenleri göster')}
         </label>
       </div>
       {timer && (
         <p className="info mw-timer" role="status">
           ⏱ {timer.key} · {elapsed(now - timer.started)}{' '}
           <button className="chip" onClick={stopTimer}>
-            Durdur
+            {t('Durdur')}
           </button>
         </p>
       )}
@@ -161,23 +158,23 @@ function MyWorkList() {
         </p>
       )}
       {data.items.length === 0 ? (
-        <p className="muted">Size atanmış açık iş yok. İşler, atanan kişi siz olduğunda ya da kaynağınıza planlandığında burada görünür.</p>
+        <p className="muted">{t('Size atanmış açık iş yok. İşler, atanan kişi siz olduğunda ya da kaynağınıza planlandığında burada görünür.')}</p>
       ) : (
         <table className="grid mw-table">
           <thead>
             <tr>
-              <th>İş</th>
-              <th>Proje</th>
-              <th>Durum</th>
-              <th>Bitiş</th>
-              <th className="num" title="Size planlanan saat">
-                Planlanan
+              <th>{t('İş')}</th>
+              <th>{t('Proje')}</th>
+              <th>{t('Durum')}</th>
+              <th>{t('Bitiş')}</th>
+              <th className="num" title={t('Size planlanan saat')}>
+                {t('Planlanan')}
               </th>
-              <th className="num" title="Sizin girdiğiniz saat (bugün)">
-                Harcanan
+              <th className="num" title={t('Sizin girdiğiniz saat (bugün)')}>
+                {t('Harcanan')}
               </th>
-              <th className="num">Kalan</th>
-              <th>Hızlı efor girişi (bugün)</th>
+              <th className="num">{t('Kalan')}</th>
+              <th>{t('Hızlı efor girişi (bugün)')}</th>
             </tr>
           </thead>
           {BUCKETS.filter((b) => data.items.some((i) => i.due_bucket === b.id)).map((b) => (
@@ -213,11 +210,11 @@ function Row({ it, timer, prefill, onOpen, onStart, onStop, onLog }: { it: MyWor
         <button className="link" onClick={onOpen}>
           {it.title}
         </button>
-        {!it.assigned_to_me && <span className="muted small" title="Kaynağınıza planlanmış"> · planlı</span>}
+        {!it.assigned_to_me && <span className="muted small" title={t('Kaynağınıza planlanmış')}>{' '}{t('· planlı')}</span>}
       </td>
       <td title={it.project_name}>{it.project_key}</td>
       <td>{it.status}</td>
-      <td className={`mw-${it.due_bucket}`} title={it.deadline ? 'Son tarih' : it.finish_date ? 'Planlanan bitiş' : undefined}>
+      <td className={`mw-${it.due_bucket}`} title={it.deadline ? t('Son tarih') : it.finish_date ? t('Planlanan bitiş') : undefined}>
         {dmy(it.due)}
         {it.deadline ? ' ⚑' : ''}
       </td>
@@ -226,7 +223,7 @@ function Row({ it, timer, prefill, onOpen, onStart, onStop, onLog }: { it: MyWor
         {h(it.my_spent_hours)}
         {it.my_spent_today > 0 && <span className="muted small"> ({h(it.my_spent_today)})</span>}
       </td>
-      <td className="num" title={it.remaining_estimated ? 'Tahmin − harcanan' : undefined}>
+      <td className="num" title={it.remaining_estimated ? t('Tahmin − harcanan') : undefined}>
         {h(it.remaining_hours)}
         {it.remaining_estimated ? '*' : ''}
       </td>
@@ -244,21 +241,21 @@ function Row({ it, timer, prefill, onOpen, onStart, onStop, onLog }: { it: MyWor
               })
             }}
           >
-            <input aria-label={`${it.key} saat`} placeholder="Saat" inputMode="decimal" size={4} value={hours} onChange={(e) => setHours(e.target.value)} />
-            <input aria-label={`${it.key} kalan`} placeholder="Kalan" inputMode="decimal" size={4} value={remaining} onChange={(e) => setRemaining(e.target.value)} title="İsteğe bağlı: yeni kalan saat" />
-            <button className="chip">Ekle</button>
+            <input aria-label={t('{key} saat', { key: it.key })} placeholder={t('Saat')} inputMode="decimal" size={4} value={hours} onChange={(e) => setHours(e.target.value)} />
+            <input aria-label={t('{key} kalan', { key: it.key })} placeholder={t('Kalan')} inputMode="decimal" size={6} value={remaining} onChange={(e) => setRemaining(e.target.value)} title={t('İsteğe bağlı: yeni kalan saat')} />
+            <button className="chip">{t('Ekle')}</button>
             {running ? (
-              <button type="button" className="chip active" onClick={onStop} title="Zamanlayıcıyı durdur" aria-label={`${it.key} zamanlayıcıyı durdur`}>
+              <button type="button" className="chip active" onClick={onStop} title={t('Zamanlayıcıyı durdur')} aria-label={t('{key} zamanlayıcıyı durdur', { key: it.key })}>
                 ■
               </button>
             ) : (
-              <button type="button" className="chip" onClick={onStart} disabled={timer !== null} aria-label={`${it.key} zamanlayıcıyı başlat`} title={timer ? 'Başka bir zamanlayıcı çalışıyor' : 'Zamanlayıcıyı başlat'}>
+              <button type="button" className="chip" onClick={onStart} disabled={timer !== null} aria-label={t('{key} zamanlayıcıyı başlat', { key: it.key })} title={timer ? t('Başka bir zamanlayıcı çalışıyor') : t('Zamanlayıcıyı başlat')}>
                 ▶
               </button>
             )}
           </form>
         ) : (
-          <span className="muted small">{it.done ? 'Bitti' : 'Salt okunur'}</span>
+          <span className="muted small">{it.done ? t('Bitti') : t('Salt okunur')}</span>
         )}
       </td>
     </tr>

@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError, type Me } from './api'
+import { t } from './i18n'
+import Language from './Language'
 
 // Sign-in (FR-101) and first-organization sign-up (FR-104).
 export default function Login({ onSignedIn, notice }: { onSignedIn: (me: Me) => void; notice?: string }) {
@@ -19,7 +21,7 @@ export default function Login({ onSignedIn, notice }: { onSignedIn: (me: Me) => 
     try {
       if (mode === 'forgot') {
         await api('POST', '/auth/password-reset', { tenant: form.tenant, email: form.email })
-        setInfo('Bu bilgilere ait bir hesap varsa parola sıfırlama bağlantısı e-postayla gönderildi.')
+        setInfo(t('Bu bilgilere ait bir hesap varsa parola sıfırlama bağlantısı e-postayla gönderildi.'))
         setMode('login')
         return
       }
@@ -35,9 +37,9 @@ export default function Login({ onSignedIn, notice }: { onSignedIn: (me: Me) => 
             })
       onSignedIn(me)
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setError('Organizasyon, e-posta veya parola hatalı.')
-      else if (err instanceof ApiError && err.status === 429) setError('Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.')
-      else if (err instanceof ApiError && err.code === 'signup_disabled') setError('Bu sunucuda kayıt kapalı.')
+      if (err instanceof ApiError && err.status === 401) setError(t('Organizasyon, e-posta veya parola hatalı.'))
+      else if (err instanceof ApiError && err.status === 429) setError(t('Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.'))
+      else if (err instanceof ApiError && err.code === 'signup_disabled') setError(t('Bu sunucuda kayıt kapalı.'))
       else setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
@@ -49,28 +51,28 @@ export default function Login({ onSignedIn, notice }: { onSignedIn: (me: Me) => 
       <form className="card" onSubmit={submit}>
         <h1>Hybrid PM</h1>
         <label>
-          Organizasyon
+          {t('Organizasyon')}
           <input value={form.tenant} onChange={set('tenant')} placeholder="acme" required autoComplete="organization" />
         </label>
         {mode === 'signup' && (
           <>
             <label>
-              Organizasyon adı
+              {t('Organizasyon adı')}
               <input value={form.tenant_name} onChange={set('tenant_name')} required />
             </label>
             <label>
-              Adınız
+              {t('Adınız')}
               <input value={form.display_name} onChange={set('display_name')} required autoComplete="name" />
             </label>
           </>
         )}
         <label>
-          E-posta
+          {t('E-posta')}
           <input type="email" value={form.email} onChange={set('email')} required autoComplete="email" />
         </label>
         {mode !== 'forgot' && (
           <label>
-            Parola
+            {t('Parola')}
             <input
               type="password"
               value={form.password}
@@ -84,16 +86,17 @@ export default function Login({ onSignedIn, notice }: { onSignedIn: (me: Me) => 
         {info && <p className="info" role="status">{info}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>
-          {mode === 'login' ? 'Giriş yap' : mode === 'signup' ? 'Organizasyon oluştur' : 'Sıfırlama bağlantısı gönder'}
+          {mode === 'login' ? t('Giriş yap') : mode === 'signup' ? t('Organizasyon oluştur') : t('Sıfırlama bağlantısı gönder')}
         </button>
         {mode === 'login' && (
           <button type="button" className="link" onClick={() => setMode('forgot')}>
-            Parolamı unuttum
+            {t('Parolamı unuttum')}
           </button>
         )}
         <button type="button" className="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
-          {mode === 'login' ? 'Yeni organizasyon oluştur' : 'Giriş ekranına dön'}
+          {mode === 'login' ? t('Yeni organizasyon oluştur') : t('Giriş ekranına dön')}
         </button>
+        <Language signedIn={false} />
       </form>
     </div>
   )

@@ -1,11 +1,12 @@
 import { useState, type ChangeEvent } from 'react'
 import { api } from './api'
+import { t } from './i18n'
 
 type Result = { dry_run: boolean; items: number; dependencies: number; warnings: string[] }
 
 const KINDS = {
-  msproject: { label: 'MS Project', pick: 'İçe aktar (XML)', accept: '.xml,application/xml,text/xml', field: 'xml', exportLink: true },
-  jira: { label: 'Jira', pick: 'İçe aktar (CSV)', accept: '.csv,text/csv', field: 'csv', exportLink: false },
+  msproject: { label: t('MS Project'), pick: t('İçe aktar (XML)'), accept: '.xml,application/xml,text/xml', field: 'xml', exportLink: true },
+  jira: { label: t('Jira'), pick: t('İçe aktar (CSV)'), accept: '.csv,text/csv', field: 'csv', exportLink: false },
 }
 
 // File imports: MS Project XML (FR-1004) and Jira CSV (FR-1005). The file is
@@ -28,7 +29,7 @@ export default function FileImport({ kind, projectKey, onDone }: { kind: keyof t
     setDone(null)
     setCheck(null)
     if (f.size > 20 << 20) {
-      setError('Dosya 20 MB sınırını aşıyor.')
+      setError(t('Dosya 20 MB sınırını aşıyor.'))
       return
     }
     const text = await f.text()
@@ -44,7 +45,7 @@ export default function FileImport({ kind, projectKey, onDone }: { kind: keyof t
       const r = await api<Result>('POST', `/projects/${projectKey}/import/${kind}`, { [k.field]: text, dry_run: dryRun })
       if (dryRun) setCheck(r)
       else {
-        setDone(`${r.items} iş ve ${r.dependencies} bağımlılık içe aktarıldı.`)
+        setDone(t('{items} iş ve {dependencies} bağımlılık içe aktarıldı.', { items: r.items, dependencies: r.dependencies }))
         setCheck(null)
         setXml(null)
         onDone()
@@ -67,10 +68,10 @@ export default function FileImport({ kind, projectKey, onDone }: { kind: keyof t
       {k.exportLink && (
         <>
           {' '}
-          · <a href={`/api/v1/projects/${projectKey}/export/${kind}`}>Dışa aktar</a>
+          · <a href={`/api/v1/projects/${projectKey}/export/${kind}`}>{t('Dışa aktar')}</a>
         </>
       )}
-      {busy && <span className="muted"> · kontrol ediliyor…</span>}
+      {busy && <span className="muted">{' '}{t('· kontrol ediliyor…')}</span>}
       {error && (
         <span className="error" role="alert">
           {' '}
@@ -79,9 +80,9 @@ export default function FileImport({ kind, projectKey, onDone }: { kind: keyof t
       )}
       {done && <span className="info" role="status"> {done}</span>}
       {check && xml && (
-        <span className="msp-check" role="dialog" aria-label="İçe aktarma önizlemesi">
+        <span className="msp-check" role="dialog" aria-label={t('İçe aktarma önizlemesi')}>
           <span>
-            <strong>{fileName}</strong>: {check.items} iş ve {check.dependencies} bağımlılık eklenecek.
+            <strong>{fileName}</strong>{t(': {items} iş ve {dependencies} bağımlılık eklenecek.', { items: check.items, dependencies: check.dependencies })}
           </span>
           {check.warnings.length > 0 && (
             <ul>
@@ -92,10 +93,10 @@ export default function FileImport({ kind, projectKey, onDone }: { kind: keyof t
           )}
           <span>
             <button className="primary" disabled={busy} onClick={() => void run(xml, false)}>
-              İçe aktar
+              {t('İçe aktar')}
             </button>{' '}
             <button className="link" onClick={() => setCheck(null)}>
-              Vazgeç
+              {t('Vazgeç')}
             </button>
           </span>
         </span>
