@@ -152,6 +152,12 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/projects/{key}/dependencies", a.createDependency)
 	h("PATCH /api/v1/dependencies/{id}", a.updateDependency)
 	h("DELETE /api/v1/dependencies/{id}", a.deleteDependency)
+	// Baselines (FR-405): taking, renaming and deleting need the manager role.
+	h("GET /api/v1/projects/{key}/baselines", a.listBaselines)
+	h("POST /api/v1/projects/{key}/baselines", a.createBaseline)
+	h("PATCH /api/v1/baselines/{id}", a.updateBaseline)
+	h("DELETE /api/v1/baselines/{id}", a.deleteBaseline)
+	h("GET /api/v1/baselines/{id}/compare", a.compareBaseline)
 	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
 	h("POST /api/v1/projects/{key}/schedule", a.schedule(true))
 }
@@ -763,4 +769,59 @@ func (a *api) schedule(save bool) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, res)
 	}
+}
+
+// ---- baselines (FR-405) ----
+
+func (a *api) listBaselines(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListBaselines(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createBaseline(w http.ResponseWriter, r *http.Request) {
+	var in project.BaselineCreate
+	if !decode(w, r, &in) {
+		return
+	}
+	b, err := a.projects.CreateBaseline(r.Context(), actor(r), r.PathValue("key"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/baselines/"+b.ID)
+	writeJSON(w, http.StatusCreated, b)
+}
+
+func (a *api) updateBaseline(w http.ResponseWriter, r *http.Request) {
+	var in project.BaselinePatch
+	if !decode(w, r, &in) {
+		return
+	}
+	b, err := a.projects.UpdateBaseline(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+func (a *api) deleteBaseline(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteBaseline(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) compareBaseline(w http.ResponseWriter, r *http.Request) {
+	c, err := a.projects.CompareBaseline(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
 }

@@ -149,3 +149,39 @@ export type UserAdmin = User & {
 }
 
 export type InviteInfo = { email: string; display_name: string; tenant_name: string; tenant_slug: string; invited_by?: string }
+
+// Baselines (FR-405): frozen copies of a project's plan.
+export type Baseline = {
+  id: string
+  project_key: string
+  name: string
+  note: string | null
+  start_date: string
+  finish_date: string
+  items: number
+  created_by: string | null
+  created_at: string
+}
+
+export type BaselineRow = {
+  id: string
+  key: string
+  wbs: string
+  title: string
+  state: 'unchanged' | 'changed' | 'added' | 'removed'
+  baseline_start: string | null
+  baseline_finish: string | null
+  baseline_duration_days: number | null
+  start_date: string | null
+  finish_date: string | null
+  start_variance_days: number | null
+  finish_variance_days: number | null
+  duration_variance_days: number | null
+}
+
+export type BaselineComparison = {
+  baseline: Baseline
+  finish_date: string
+  finish_variance_days: number
+  items: BaselineRow[]
+}

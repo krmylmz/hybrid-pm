@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { api, ApiError, type Dependency, type ScheduleResult, type ScheduledItem } from '../api'
+import { api, ApiError, type Baseline, type BaselineComparison, type BaselineRow, type Dependency, type ScheduleResult, type ScheduledItem } from '../api'
 import { dayOf, formatDay, parseDay, parts, today, WorkCalendar, type Day } from './time'
 
 // Gantt view (FR-401, FR-403, FR-406) on the scheduling API (ADR 0008).
@@ -12,7 +12,7 @@ import { dayOf, formatDay, parseDay, parts, today, WorkCalendar, type Day } from
 
 const ROW = 28
 const HEADER = 44
-const GRID = 520 // left grid width
+const GRID = 572 // left grid width
 const BUFFER = 8 // extra rows rendered above and below the viewport
 
 type Zoom = 'day' | 'week' | 'month' | 'quarter'
@@ -36,6 +36,11 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
   const [drag, setDrag] = useState<Drag | null>(null)
   const [selectedDep, setSelectedDep] = useState<string | null>(null)
   const [xlink, setXlink] = useState({ successor: '', predecessor: '' })
+  // Baselines (FR-405): the selected one is drawn under the bars.
+  const [baselines, setBaselines] = useState<Baseline[]>([])
+  const [baselineID, setBaselineID] = useState('')
+  const [cmpData, setCmp] = useState<BaselineComparison | null>(null)
+  const [newBaseline, setNewBaseline] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => {
@@ -54,6 +59,45 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
       })
   }, [projectKey])
   useEffect(load, [load])
+
+  const loadBaselines = useCallback(() => {
+    api<{ items: Baseline[] }>('GET', `/projects/${projectKey}/baselines`)
+      .then((r) => setBaselines(r.items))
+      .catch(() => setBaselines([]))
+  }, [projectKey])
+  useEffect(loadBaselines, [loadBaselines])
+  // Re-compare whenever the plan (sched) or the chosen baseline changes.
+  useEffect(() => {
+    if (!baselineID) return
+    api<BaselineComparison>('GET', `/baselines/${baselineID}/compare`)
+      .then(setCmp)
+      .catch((e: Error) => setError(e.message))
+  }, [baselineID, sched])
+  const cmp = baselineID && cmpData?.baseline.id === baselineID ? cmpData : null
+  const baseOf = useMemo(() => new Map<string, BaselineRow>((cmp?.items ?? []).map((r) => [r.id, r])), [cmp])
+
+  async function takeBaseline() {
+    const name = newBaseline.trim()
+    if (!name) return
+    const ok = await write(async () => {
+      const b = await api<Baseline>('POST', `/projects/${projectKey}/baselines`, { name })
+      setBaselineID(b.id)
+    }, `Baseline "${name}" alındı.`)
+    if (ok) {
+      setNewBaseline('')
+      loadBaselines()
+    }
+  }
+
+  async function deleteBaseline() {
+    const b = baselines.find((x) => x.id === baselineID)
+    if (!b) return
+    const ok = await write(() => api('DELETE', `/baselines/${b.id}`), `Baseline "${b.name}" silindi.`)
+    if (ok) {
+      setBaselineID('')
+      loadBaselines()
+    }
+  }
 
   const cal = useMemo(() => new WorkCalendar(sched?.calendar), [sched])
   const ppd = PX_PER_DAY[zoom]
@@ -239,6 +283,33 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
         <button className="chip" onClick={scrollToToday}>
           Bugün
         </button>
+        <select aria-label="Baseline" value={baselineID} onChange={(e) => setBaselineID(e.target.value)}>
+          <option value="">Baseline yok</option>
+          {baselines.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name} · {b.created_at.slice(0, 10)}
+            </option>
+          ))}
+        </select>
+        {canManage && baselineID && (
+          <button className="chip" onClick={() => void deleteBaseline()}>
+            Baseline'ı sil
+          </button>
+        )}
+        {canManage && (
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void takeBaseline()
+            }}
+          >
+            <input aria-label="Yeni baseline adı" placeholder="Yeni baseline adı" value={newBaseline} onChange={(e) => setNewBaseline(e.target.value)} size={16} />
+            <button className="chip" disabled={!newBaseline.trim()}>
+              Baseline al
+            </button>
+          </form>
+        )}
         {selectedDep && canWrite && (
           <button className="chip" onClick={() => void removeDep(selectedDep)}>
             Seçili bağlantıyı sil
@@ -251,7 +322,13 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
         )}
         <span className="muted gantt-legend">
           <i className="lg crit" /> kritik yol <i className="lg norm" /> görev <i className="lg ms" /> milestone
+          {cmp && (
+            <>
+              <i className="lg base" /> baseline
+            </>
+          )}
           {sched ? ` · bitiş ${sched.finish_date}` : ''}
+          {cmp ? ` (${variance(cmp.finish_variance_days)} baseline'a göre)` : ''}
         </span>
       </div>
       {canWrite && milestones.length > 0 && (
@@ -296,6 +373,9 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
               <span style={{ width: 48 }}>Gün</span>
               <span style={{ width: 84 }}>Başlangıç</span>
               <span style={{ width: 84 }}>Bitiş</span>
+              <span style={{ width: 46 }} title="Bitiş sapması (iş günü), seçili baseline'a göre">
+                Sapma
+              </span>
             </div>
             {header.map((c) => (
               <div key={c.key} className={c.top ? 'gh top' : 'gh'} style={{ left: GRID + c.x, width: c.w }}>
@@ -348,6 +428,17 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
                 const crit = r.it.critical
                 return (
                   <g key={r.it.id} className={canWrite && !r.hasKids ? 'g-row editable' : 'g-row'}>
+                    {(() => {
+                      const b = baseOf.get(r.it.id)
+                      if (!b?.baseline_start || !b.baseline_finish) return null
+                      const bs = parseDay(b.baseline_start)
+                      const bf = parseDay(b.baseline_finish)
+                      return r.it.type === 'milestone' ? (
+                        <path d={`M${x(bf) + ppd} ${y + 16} l5 5 l-5 5 l-5 -5 z`} className="g-base" />
+                      ) : (
+                        <rect x={x(bs)} y={y + 22} width={Math.max(ppd, (bf - bs + 1) * ppd)} height={4} rx={1} className="g-base" />
+                      )
+                    })()}
                     {r.it.type === 'milestone' ? (
                       <path
                         d={`M${x0 + ppd} ${y + 6} l8 8 l-8 8 l-8 -8 z`}
@@ -379,6 +470,7 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
                     <title>
                       {`${r.it.key} ${r.it.title}\n${r.it.start_date} → ${r.it.finish_date} · ${r.it.duration_days} iş günü · bolluk ${r.it.total_float}`}
                       {r.it.warnings?.length ? '\n' + r.it.warnings.join('\n') : ''}
+                      {baseTip(baseOf.get(r.it.id))}
                     </title>
                   </g>
                 )
@@ -416,6 +508,9 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
                     </span>
                     <span style={{ width: 84 }}>{r.it.start_date}</span>
                     <span style={{ width: 84 }}>{r.it.finish_date}</span>
+                    <span style={{ width: 46 }} className={varClass(baseOf.get(r.it.id))}>
+                      {cmp ? rowVariance(baseOf.get(r.it.id)) : ''}
+                    </span>
                   </div>
                 </div>
               )
@@ -509,4 +604,26 @@ function timeHeader(zoom: Zoom, origin: Day, days: number, ppd: number, lo: Day,
     d = n
   }
   return out
+}
+
+function variance(d: number | null | undefined): string {
+  if (d == null) return ''
+  return d === 0 ? '0g' : `${d > 0 ? '+' : ''}${d}g`
+}
+
+function rowVariance(b?: BaselineRow): string {
+  if (!b) return ''
+  if (b.state === 'added') return 'yeni'
+  return variance(b.finish_variance_days)
+}
+
+function varClass(b?: BaselineRow): string {
+  const d = b?.finish_variance_days
+  return d && d > 0 ? 'var late' : d && d < 0 ? 'var early' : 'var'
+}
+
+function baseTip(b?: BaselineRow): string {
+  if (!b) return ''
+  if (b.state === 'added') return '\nBaseline: yok (sonradan eklendi)'
+  return `\nBaseline: ${b.baseline_start} → ${b.baseline_finish} · başlangıç ${variance(b.start_variance_days)}, bitiş ${variance(b.finish_variance_days)}, süre ${variance(b.duration_variance_days)}`
 }

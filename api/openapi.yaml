@@ -450,6 +450,88 @@ paths:
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/Error" }
+  /projects/{key}/baselines:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listBaselines
+      summary: Baselines of the project, newest first (FR-405)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Baseline" } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createBaseline
+      summary: Take a baseline of the current computed plan (project managers)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                note: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Baseline" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { description: "baseline_name_taken or project_archived", $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /baselines/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: updateBaseline
+      summary: Rename a baseline or change its note; its items never change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                note: { type: [string, "null"] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Baseline" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteBaseline
+      summary: Delete a baseline with its items
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /baselines/{id}/compare:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: compareBaseline
+      summary: Compare the project's current plan with a baseline
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BaselineComparison" }
+        "404": { $ref: "#/components/responses/Error" }
   /projects/{key}/schedule:
     parameters:
       - { name: key, in: path, required: true, schema: { type: string } }
@@ -746,6 +828,48 @@ components:
         role: { $ref: "#/components/schemas/ProjectRole" }
         access: { $ref: "#/components/schemas/ProjectAccess" }
         added_at: { type: string, format: date-time }
+    Baseline:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_key: { type: string }
+        name: { type: string }
+        note: { type: [string, "null"] }
+        start_date: { type: string, format: date }
+        finish_date: { type: string, format: date }
+        items: { type: integer }
+        created_by: { type: [string, "null"], description: Display name }
+        created_at: { type: string, format: date-time }
+    BaselineRow:
+      type: object
+      description: "Variances in working days of the project calendar; positive = later than the baseline."
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        wbs: { type: string }
+        title: { type: string }
+        type: { $ref: "#/components/schemas/WorkItemType" }
+        summary: { type: boolean }
+        state: { type: string, enum: [unchanged, changed, added, removed] }
+        baseline_start: { type: [string, "null"], format: date }
+        baseline_finish: { type: [string, "null"], format: date }
+        baseline_duration_days: { type: [integer, "null"] }
+        baseline_estimate_hours: { type: [number, "null"] }
+        start_date: { type: [string, "null"], format: date }
+        finish_date: { type: [string, "null"], format: date }
+        duration_days: { type: [integer, "null"] }
+        estimate_hours: { type: [number, "null"] }
+        start_variance_days: { type: [integer, "null"] }
+        finish_variance_days: { type: [integer, "null"] }
+        duration_variance_days: { type: [integer, "null"] }
+        estimate_variance_hours: { type: [number, "null"] }
+    BaselineComparison:
+      type: object
+      properties:
+        baseline: { $ref: "#/components/schemas/Baseline" }
+        finish_date: { type: string, format: date, description: Current plan }
+        finish_variance_days: { type: integer }
+        items: { type: array, items: { $ref: "#/components/schemas/BaselineRow" } }
     WorkItemType:
       type: string
       enum: [phase, epic, feature, story, task, subtask, bug, milestone]

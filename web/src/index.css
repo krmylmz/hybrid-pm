@@ -169,3 +169,9 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .g-xdep { cursor: pointer; }
 .g-xdep .g-dep { stroke-dasharray: 3 2; }
 .g-xdep.sel .g-dep { stroke: var(--accent); stroke-width: 2.5; }
+.g-base { fill: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.lg.base { background: var(--text-muted); height: 4px; }
+.var { font-size: 12px; color: var(--text-muted); text-align: right; }
+.var.late { color: #d9483b; }
+.var.early { color: #2a7; }
+.chip:disabled { opacity: 0.5; cursor: default; }

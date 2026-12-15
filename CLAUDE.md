@@ -62,6 +62,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   project uses the predecessor's SAVED finish as a zero-length synthetic task;
   cycle check across projects on write (`checkCrossAcyclic`).
   `BenchmarkComputeSchedule5k` covers the whole pure path (~30 ms).
+- `internal/project/baseline.go` — baselines (ADR 0012): snapshot of the computed
+  plan (`planOf`) into immutable `baseline_item`; compare in working days.
 - `internal/migrate` + `migrations/NNNN_name.sql` — tiny embedded migration runner
   (one tx per file, advisory lock, `schema_migrations`).
 - `test/sql/*.sql` — SQL assertion tests (RLS, constraints), run by `make test-sql`.
@@ -89,5 +91,5 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 ## Known gaps / next steps
 - Prod roles: create a non-owner app role (DATABASE_URL) and an owner role for
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
-- Next: baselines (FR-405).
-  Portfolio-level roles and custom permission matrix (FR-107) later.
+- Next: planned cost per item (then add cost to `baseline_item`), earned value,
+  multi-project Gantt (FR-410), virtualised list view. Portfolio-level roles and custom permission matrix (FR-107) later.

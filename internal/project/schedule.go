@@ -267,30 +267,7 @@ func (s *Service) Schedule(ctx context.Context, a Actor, projectKey string, save
 				return err
 			}
 		}
-		if p.StartDate == nil {
-			return apperr.Invalid("start_date", "set the project start date before scheduling")
-		}
-		start, err := schedule.ParseDay(*p.StartDate)
-		if err != nil {
-			return err
-		}
-		var calendarID *string
-		if err := tx.QueryRow(ctx, `SELECT calendar_id FROM project WHERE id = $1`, p.ID).Scan(&calendarID); err != nil {
-			return err
-		}
-		cal, err := loadCalendar(ctx, tx, calendarID)
-		if err != nil {
-			return err
-		}
-		items, err := loadTree(ctx, tx, p.ID)
-		if err != nil {
-			return err
-		}
-		deps, err := loadDeps(ctx, tx, p.ID)
-		if err != nil {
-			return err
-		}
-		out, err = computeSchedule(p, start, cal, items, deps)
+		out, _, _, err = planOf(ctx, tx, p)
 		if err != nil || !save {
 			return err
 		}
@@ -313,6 +290,36 @@ func (s *Service) Schedule(ctx context.Context, a Actor, projectKey string, save
 			"finish_date": out.FinishDate, "changed": out.Changed, "items": len(out.Items)})
 	})
 	return out, err
+}
+
+// planOf computes the project's current plan (as GET /schedule previews it)
+// and returns the calendar and work items it was computed from.
+func planOf(ctx context.Context, tx pgx.Tx, p Project) (ScheduleResult, *schedule.Calendar, []WorkItem, error) {
+	if p.StartDate == nil {
+		return ScheduleResult{}, nil, nil, apperr.Invalid("start_date", "set the project start date before scheduling")
+	}
+	start, err := schedule.ParseDay(*p.StartDate)
+	if err != nil {
+		return ScheduleResult{}, nil, nil, err
+	}
+	var calendarID *string
+	if err := tx.QueryRow(ctx, `SELECT calendar_id FROM project WHERE id = $1`, p.ID).Scan(&calendarID); err != nil {
+		return ScheduleResult{}, nil, nil, err
+	}
+	cal, err := loadCalendar(ctx, tx, calendarID)
+	if err != nil {
+		return ScheduleResult{}, nil, nil, err
+	}
+	items, err := loadTree(ctx, tx, p.ID)
+	if err != nil {
+		return ScheduleResult{}, nil, nil, err
+	}
+	deps, err := loadDeps(ctx, tx, p.ID)
+	if err != nil {
+		return ScheduleResult{}, nil, nil, err
+	}
+	out, err := computeSchedule(p, start, cal, items, deps)
+	return out, cal, items, err
 }
 
 // computeSchedule is the pure part of Schedule.
