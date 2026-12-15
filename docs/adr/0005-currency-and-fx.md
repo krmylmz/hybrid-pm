@@ -15,3 +15,11 @@
 ## Sonuçlar
 
 - Kur yoksa rapor çevirimi yapmaz ve eksik kuru açıkça gösterir; sessizce 1 kabul etmez.
+
+## Ek (2026-12-15): kur ekranı
+
+- API: `GET /fx-rates?currency=&from=&to=` (herkes okur), `PUT /fx-rates`
+  (aynı çift ve gün için girer ya da değiştirir), `DELETE /fx-rates/{base}/{quote}/{date}`;
+  yazma yalnızca admin ve PMO. Ekran: Ayarlar → Döviz kurları.
+- Çevirimde ilgili gün ya da önceki en yakın kur kullanılır; ters yöndeki kur
+  da geçerlidir (aynı gün doğrudan kur önceliklidir).

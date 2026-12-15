@@ -166,6 +166,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/rate-cards", a.listRateCards)
 	h("POST /api/v1/rate-cards", a.createRateCard)
 	h("DELETE /api/v1/rate-cards/{id}", a.deleteRateCard)
+	// Manual exchange rates (FR-606): everyone reads, admin and pmo write.
+	h("GET /api/v1/fx-rates", a.listFXRates)
+	h("PUT /api/v1/fx-rates", a.setFXRate)
+	h("DELETE /api/v1/fx-rates/{base}/{quote}/{date}", a.deleteFXRate)
 	// Assignments and planned cost (FR-603).
 	h("GET /api/v1/work-items/{ref}/assignments", a.listAssignments)
 	h("PUT /api/v1/work-items/{ref}/assignments/{resource_id}", a.setAssignment)
@@ -977,4 +981,40 @@ func (a *api) multiGantt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, g)
+}
+
+// ---- exchange rates (FR-606) ----
+
+func (a *api) listFXRates(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	items, err := a.projects.ListFXRates(r.Context(), actor(r), project.FXFilter{
+		Currency: strings.ToUpper(q.Get("currency")), From: q.Get("from"), To: q.Get("to")})
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) setFXRate(w http.ResponseWriter, r *http.Request) {
+	var in project.FXRateInput
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Base, in.Quote = strings.ToUpper(strings.TrimSpace(in.Base)), strings.ToUpper(strings.TrimSpace(in.Quote))
+	f, err := a.projects.SetFXRate(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
+}
+
+func (a *api) deleteFXRate(w http.ResponseWriter, r *http.Request) {
+	err := a.projects.DeleteFXRate(r.Context(), actor(r), strings.ToUpper(r.PathValue("base")), strings.ToUpper(r.PathValue("quote")), r.PathValue("date"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
