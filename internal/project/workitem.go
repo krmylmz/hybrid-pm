@@ -334,80 +334,88 @@ func (s *Service) CreateWorkItem(ctx context.Context, a Actor, projectKey string
 		if err != nil {
 			return err
 		}
-		if p.ArchivedAt != nil {
-			return errArchived
-		}
-		parentPath := ""
-		if in.ParentID != nil {
-			parent, err := getItem(ctx, tx, *in.ParentID, false)
-			if err != nil || parent.ProjectKey != p.Key {
-				return apperr.Invalid("parent_id", "no such work item in this project")
-			}
-			if err := canParent(parent.Type); err != nil {
-				return err
-			}
-			in.ParentID, parentPath = &parent.ID, parent.path
-		}
-		if err := checkSprint(ctx, tx, p.ID, in.SprintID); err != nil {
-			return err
-		}
-		if err := checkRef(ctx, tx, "assignee_id", `SELECT 1 FROM app_user WHERE id = $1 AND status <> 'disabled'`, in.AssigneeID); err != nil {
-			return err
-		}
-		// Allocate the next human key; the row lock serialises concurrent creates.
-		var seq int64
-		if err := tx.QueryRow(ctx, `UPDATE project SET next_item_seq = next_item_seq + 1
-			WHERE id = $1 RETURNING next_item_seq - 1`, p.ID).Scan(&seq); err != nil {
-			return err
-		}
-		if in.SortOrder == nil {
-			var next float64
-			if err := tx.QueryRow(ctx, `SELECT coalesce(max(sort_order), 0) + 1 FROM work_item
-				WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL`,
-				p.ID, in.ParentID).Scan(&next); err != nil {
-				return err
-			}
-			in.SortOrder = &next
-		}
-		path := strconv.FormatInt(seq, 10)
-		if parentPath != "" {
-			path = parentPath + "." + path
-		}
-		priority := 3
-		if in.Priority != nil {
-			priority = *in.Priority
-		}
-		var id string
-		err = tx.QueryRow(ctx, `
-			INSERT INTO work_item (tenant_id, project_id, parent_id, item_type, seq, path, sort_order,
-				title, description, status, priority, start_date, finish_date, deadline, duration_days,
-				estimate_hours, remaining_hours, story_points, sprint_id, created_by, constraint_type, constraint_date,
-				percent_complete, assignee_id)
-			VALUES (app.current_tenant(), $1, $2, $3, $4, $5::ltree, $6, $7, $8, $9, $10,
-				$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19, $20, $21::date, $22, $23)
-			RETURNING id`,
-			p.ID, in.ParentID, in.Type, seq, path, *in.SortOrder, in.Title, in.Description, in.Status, priority,
-			in.StartDate, in.FinishDate, in.Deadline, in.DurationDays,
-			in.EstimateHours, in.RemainingHours, in.StoryPoints, in.SprintID, nilIfEmpty(a.UserID),
-			in.ConstraintType, in.ConstraintDate, in.PercentComplete, in.AssigneeID).Scan(&id)
-		if err != nil {
-			return mapDBError(err)
-		}
-		if w, err = getItem(ctx, tx, id, false); err != nil {
-			return err
-		}
-		if err := withWBS(ctx, tx, &w); err != nil {
-			return err
-		}
-		if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
-			return err
-		}
-		if err := onAssigned(ctx, tx, a, w); err != nil {
-			return err
-		}
-		return audit(ctx, tx, a, "work_item", w.ID, "create", nil, w)
+		w, err = createItemTx(ctx, tx, a, p, in)
+		return err
 	})
 	return w, err
+}
+
+// createItemTx adds a validated item to project p inside tx.
+func createItemTx(ctx context.Context, tx pgx.Tx, a Actor, p Project, in WorkItemCreate) (WorkItem, error) {
+	var w WorkItem
+	var err error
+	if p.ArchivedAt != nil {
+		return w, errArchived
+	}
+	parentPath := ""
+	if in.ParentID != nil {
+		parent, err := getItem(ctx, tx, *in.ParentID, false)
+		if err != nil || parent.ProjectKey != p.Key {
+			return w, apperr.Invalid("parent_id", "no such work item in this project")
+		}
+		if err := canParent(parent.Type); err != nil {
+			return w, err
+		}
+		in.ParentID, parentPath = &parent.ID, parent.path
+	}
+	if err := checkSprint(ctx, tx, p.ID, in.SprintID); err != nil {
+		return w, err
+	}
+	if err := checkRef(ctx, tx, "assignee_id", `SELECT 1 FROM app_user WHERE id = $1 AND status <> 'disabled'`, in.AssigneeID); err != nil {
+		return w, err
+	}
+	// Allocate the next human key; the row lock serialises concurrent creates.
+	var seq int64
+	if err := tx.QueryRow(ctx, `UPDATE project SET next_item_seq = next_item_seq + 1
+		WHERE id = $1 RETURNING next_item_seq - 1`, p.ID).Scan(&seq); err != nil {
+		return w, err
+	}
+	if in.SortOrder == nil {
+		var next float64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(sort_order), 0) + 1 FROM work_item
+			WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL`,
+			p.ID, in.ParentID).Scan(&next); err != nil {
+			return w, err
+		}
+		in.SortOrder = &next
+	}
+	path := strconv.FormatInt(seq, 10)
+	if parentPath != "" {
+		path = parentPath + "." + path
+	}
+	priority := 3
+	if in.Priority != nil {
+		priority = *in.Priority
+	}
+	var id string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO work_item (tenant_id, project_id, parent_id, item_type, seq, path, sort_order,
+			title, description, status, priority, start_date, finish_date, deadline, duration_days,
+			estimate_hours, remaining_hours, story_points, sprint_id, created_by, constraint_type, constraint_date,
+			percent_complete, assignee_id)
+		VALUES (app.current_tenant(), $1, $2, $3, $4, $5::ltree, $6, $7, $8, $9, $10,
+			$11::date, $12::date, $13::date, $14, $15, $16, $17, $18, $19, $20, $21::date, $22, $23)
+		RETURNING id`,
+		p.ID, in.ParentID, in.Type, seq, path, *in.SortOrder, in.Title, in.Description, in.Status, priority,
+		in.StartDate, in.FinishDate, in.Deadline, in.DurationDays,
+		in.EstimateHours, in.RemainingHours, in.StoryPoints, in.SprintID, nilIfEmpty(a.UserID),
+		in.ConstraintType, in.ConstraintDate, in.PercentComplete, in.AssigneeID).Scan(&id)
+	if err != nil {
+		return w, mapDBError(err)
+	}
+	if w, err = getItem(ctx, tx, id, false); err != nil {
+		return w, err
+	}
+	if err := withWBS(ctx, tx, &w); err != nil {
+		return w, err
+	}
+	if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
+		return w, err
+	}
+	if err := onAssigned(ctx, tx, a, w); err != nil {
+		return w, err
+	}
+	return w, audit(ctx, tx, a, "work_item", w.ID, "create", nil, w)
 }
 
 // UpdateWorkItem applies a merge patch; a parent change moves the subtree.

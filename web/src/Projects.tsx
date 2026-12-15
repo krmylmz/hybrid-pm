@@ -21,6 +21,7 @@ import Board from './Board'
 import SprintReports from './SprintReports'
 import WorkItemPanel from './WorkItemPanel'
 import ItemList from './ItemList'
+import MSProjectImport from './MSProjectImport'
 import Budget from './Budget'
 import Dashboard from './Dashboard'
 import Costs from './Costs'
@@ -219,6 +220,17 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
         <>
         <p className="small">
           <a href={`/api/v1/projects/${projectKey}/work-items/export?format=xlsx`}>Excel'e aktar</a> · <a href={`/api/v1/projects/${projectKey}/work-items/export?format=csv`}>CSV</a>
+          {canManage ? (
+            <>
+              {' · '}
+              <MSProjectImport projectKey={projectKey} onDone={load} />
+            </>
+          ) : (
+            <>
+              {' · '}
+              <a href={`/api/v1/projects/${projectKey}/export/msproject`}>MS Project XML</a>
+            </>
+          )}
         </p>
         {canWrite && (
           <form className="inline-form" onSubmit={create}>

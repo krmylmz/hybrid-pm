@@ -377,3 +377,8 @@ button.danger { background: #d92d20; color: #fff; border-color: #d92d20; }
 /* API tokens (FR-1002) */
 .token-secret { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin: 8px 0; border: 1px solid #12b76a; background: rgb(18 183 106 / 0.08); border-radius: 6px; }
 .token-secret code { word-break: break-all; font-size: 12px; }
+
+/* MS Project import (FR-1004) */
+.msp-pick { cursor: pointer; text-decoration: underline; }
+.msp-check { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); max-width: 720px; }
+.msp-check ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-muted); }
