@@ -1,0 +1,41 @@
+# Hybrid PM
+
+Waterfall ve agile işleri tek veri modelinde yöneten, efor, maliyet ve kapasiteyi
+anlık gösteren, sade arayüzlü ve API-first proje yönetim platformu.
+
+- Kapsam ve fonksiyon listesi: [docs/requirements.md](docs/requirements.md)
+- Mimari kararlar: [docs/adr](docs/adr)
+- API taslağı: [api/openapi.yaml](api/openapi.yaml)
+
+## Hızlı başlangıç
+
+Gerekenler: Go 1.24+, Node 22+, Docker (veritabanı için) veya yerel PostgreSQL 16.
+
+```bash
+make db-up        # PostgreSQL'i Docker'da başlatır
+make web          # arayüzü derler (web/dist)
+make run          # sunucu: http://localhost:8080
+```
+
+Arayüz geliştirirken iki terminal kullanın: birinde `make run`, diğerinde
+`cd web && npm run dev` (http://localhost:5173, API çağrıları :8080'e yönlenir).
+
+## Testler
+
+```bash
+make test         # Go vet + testler, web lint + tip kontrolü
+make test-sql     # boş bir veritabanına migration'ları uygular ve SQL testlerini koşar
+```
+
+## Üretim imajı
+
+```bash
+make docker       # tek binary, distroless, root olmayan kullanıcı
+docker compose up -d --build
+```
+
+## Durum
+
+Faz 1 iskeleti: HTTP sunucusu, gömülü arayüz, zamanlama motoru (CPM),
+çekirdek veritabanı şeması (RLS ile tenant izolasyonu), CI. Veritabanı
+bağlantısı (pgx) ve ilk CRUD uçları sıradaki adım.

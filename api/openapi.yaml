@@ -1,0 +1,133 @@
+openapi: 3.1.0
+info:
+  title: Hybrid PM API
+  version: 0.1.0
+  description: |
+    REST API of Hybrid PM. Spec-first: endpoints are added here before they are
+    implemented. Implemented today: /healthz and /api/v1/version. The other
+    paths are the first planned resources (FR-2xx projects, FR-3xx work items).
+servers:
+  - url: /api/v1
+paths:
+  /version:
+    get:
+      operationId: getVersion
+      summary: Build version of the running server
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Version" }
+  /projects:
+    get:
+      operationId: listProjects
+      summary: "[planned] List projects (FR-201, FR-204)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Project" } }
+    post:
+      operationId: createProject
+      summary: "[planned] Create a project (FR-202)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{key}/work-items:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listWorkItems
+      summary: "[planned] Work item tree of a project (FR-301, FR-302)"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/WorkItem" } }
+components:
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [not_found] }
+            message: { type: string }
+    Version:
+      type: object
+      required: [version, commit]
+      properties:
+        version: { type: string }
+        commit: { type: string }
+    Methodology:
+      type: string
+      enum: [waterfall, agile, hybrid]
+    ProjectCreate:
+      type: object
+      required: [key, name, currency, reporting_currency]
+      properties:
+        key: { type: string, pattern: "^[A-Z][A-Z0-9]{1,9}$", examples: [HPM] }
+        name: { type: string }
+        methodology: { $ref: "#/components/schemas/Methodology" }
+        start_date: { type: string, format: date }
+        finish_date: { type: string, format: date }
+        currency: { type: string, minLength: 3, maxLength: 3, examples: [TRY] }
+        reporting_currency: { type: string, minLength: 3, maxLength: 3, examples: [USD] }
+        portfolio_id: { type: string, format: uuid }
+    Project:
+      allOf:
+        - $ref: "#/components/schemas/ProjectCreate"
+        - type: object
+          required: [id, status]
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [planned, active, on_hold, closed] }
+            health: { type: [string, "null"], enum: [green, amber, red, null] }
+    WorkItemType:
+      type: string
+      enum: [phase, epic, feature, story, task, subtask, bug, milestone]
+    WorkItem:
+      type: object
+      required: [id, key, type, title, status]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string, description: "<project key>-<seq>", examples: [HPM-42] }
+        parent_id: { type: [string, "null"], format: uuid }
+        wbs: { type: string, examples: ["1.2.3"] }
+        type: { $ref: "#/components/schemas/WorkItemType" }
+        title: { type: string }
+        status: { type: string }
+        start_date: { type: [string, "null"], format: date }
+        finish_date: { type: [string, "null"], format: date }
+        deadline: { type: [string, "null"], format: date }
+        estimate_hours: { type: [number, "null"] }
+        remaining_hours: { type: [number, "null"] }
+        story_points: { type: [number, "null"], description: "Independent of hours (ADR 0004)" }
+        sprint_id: { type: [string, "null"], format: uuid }

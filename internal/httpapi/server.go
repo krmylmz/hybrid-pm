@@ -1,0 +1,95 @@
+// Package httpapi wires the HTTP surface: the versioned REST API under /api/v1
+// and the embedded single-page app for every other path.
+package httpapi
+
+import (
+	"encoding/json"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path"
+	"strings"
+)
+
+// BuildInfo is reported by GET /api/v1/version.
+type BuildInfo struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+}
+
+type Deps struct {
+	Log   *slog.Logger
+	Build BuildInfo
+	Web   fs.FS // built SPA (index.html + assets); may be empty in dev
+}
+
+// NewHandler returns the root handler with middleware applied.
+func NewHandler(d Deps) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, d.Build)
+	})
+	// Unknown API routes must return JSON 404, never the SPA shell.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
+	})
+	mux.Handle("/", spaHandler(d.Web))
+
+	var h http.Handler = mux
+	h = logRequests(d.Log, h)
+	h = recoverPanics(d.Log, h)
+	h = requestID(h)
+	return h
+}
+
+// spaHandler serves static files and falls back to index.html so that
+// client-side routes (e.g. /projects/HPM/plan) work on reload.
+func spaHandler(web fs.FS) http.Handler {
+	if web == nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "web build not embedded", http.StatusNotFound)
+		})
+	}
+	files := http.FileServerFS(web)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if p == "" {
+			p = "index.html"
+		}
+		if _, err := fs.Stat(web, p); err != nil {
+			if _, err := fs.Stat(web, "index.html"); err != nil {
+				http.Error(w, "web build not embedded", http.StatusNotFound)
+				return
+			}
+			r = r.Clone(r.Context())
+			r.URL.Path = "/"
+		}
+		if strings.HasPrefix(p, "assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+type apiError struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	var e apiError
+	e.Error.Code, e.Error.Message = code, msg
+	writeJSON(w, status, e)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
