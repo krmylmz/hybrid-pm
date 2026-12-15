@@ -24,14 +24,16 @@ import (
 
 // ScheduledItem is one row of a computed schedule.
 type ScheduledItem struct {
-	ID       string  `json:"id"`
-	Key      string  `json:"key"`
-	ParentID *string `json:"parent_id"`
-	WBS      string  `json:"wbs"`
-	Title    string  `json:"title"`
-	Type     string  `json:"type"`
-	Summary  bool    `json:"summary"`
-	Duration int     `json:"duration_days"` // working days; summaries: span
+	ID  string `json:"id"`
+	Key string `json:"key"`
+	// ProjectKey is set in the multi-project Gantt (FR-410).
+	ProjectKey string  `json:"project_key,omitempty"`
+	ParentID   *string `json:"parent_id"`
+	WBS        string  `json:"wbs"`
+	Title      string  `json:"title"`
+	Type       string  `json:"type"`
+	Summary    bool    `json:"summary"`
+	Duration   int     `json:"duration_days"` // working days; summaries: span
 	// DurationEstimated: the item has no duration_days, 1 day was assumed.
 	DurationEstimated bool     `json:"duration_estimated,omitempty"`
 	StartDate         string   `json:"start_date"`  // = early start

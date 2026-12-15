@@ -110,7 +110,7 @@ func NewHandler(d Deps) http.Handler {
 		}
 		for _, p := range []string{"/api/v1/auth/", "/api/v1/projects", "/api/v1/projects/", "/api/v1/work-items/",
 			"/api/v1/dependencies/", "/api/v1/users", "/api/v1/users/", "/api/v1/baselines/",
-			"/api/v1/resources", "/api/v1/resources/", "/api/v1/rate-cards", "/api/v1/rate-cards/"} {
+			"/api/v1/resources", "/api/v1/resources/", "/api/v1/rate-cards", "/api/v1/rate-cards/", "/api/v1/gantt"} {
 			mux.HandleFunc(p, noDB)
 		}
 	}

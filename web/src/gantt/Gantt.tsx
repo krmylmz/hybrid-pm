@@ -25,7 +25,18 @@ type Drag =
   | { kind: 'move' | 'resize'; row: Row; x0: number; dx: number }
   | { kind: 'link'; row: Row; x0: number; y0: number; x: number; y: number }
 
-export default function Gantt({ projectKey, canWrite, canManage }: { projectKey: string; canWrite: boolean; canManage: boolean }) {
+// MultiGantt is the multi-project plan (FR-410): projects under summary rows.
+type MultiGanttResult = Omit<ScheduleResult, 'saved' | 'changed' | 'warnings'> & {
+  projects: { key: string; name: string; finish_date: string; warnings?: string[] }[]
+  dependencies: Dependency[]
+  warnings?: string[]
+}
+
+// With projects set the view is the read-only multi-project Gantt (FR-410):
+// those projects' current plans, each under a project row, links between them drawn.
+export default function Gantt({ projectKey = '', projects, canWrite, canManage }: { projectKey?: string; projects?: string[]; canWrite: boolean; canManage: boolean }) {
+  const multi = projects !== undefined
+  const projectList = (projects ?? []).join(',')
   const [sched, setSched] = useState<ScheduleResult | null>(null)
   const [deps, setDeps] = useState<Dependency[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -44,6 +55,17 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
   const scroller = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => {
+    if (multi) {
+      api<MultiGanttResult>('GET', `/gantt?projects=${encodeURIComponent(projectList)}`)
+        .then((g) => {
+          const warnings = g.projects.flatMap((p) => (p.warnings ?? []).map((w) => `${p.key}: ${w}`))
+          setSched({ ...g, saved: false, changed: 0, warnings: [...(g.warnings ?? []), ...warnings] })
+          setDeps(g.dependencies)
+          setError(null)
+        })
+        .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+      return
+    }
     Promise.all([
       api<ScheduleResult>('GET', `/projects/${projectKey}/schedule`),
       api<{ items: Dependency[] }>('GET', `/projects/${projectKey}/dependencies`),
@@ -57,10 +79,11 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
         if (err instanceof ApiError && err.field === 'start_date') setError('Gantt için önce projenin başlangıç tarihini girin.')
         else setError(err instanceof Error ? err.message : String(err))
       })
-  }, [projectKey])
+  }, [projectKey, multi, projectList])
   useEffect(load, [load])
 
   const loadBaselines = useCallback(() => {
+    if (!projectKey) return
     api<{ items: Baseline[] }>('GET', `/projects/${projectKey}/baselines`)
       .then((r) => setBaselines(r.items))
       .catch(() => setBaselines([]))
@@ -255,9 +278,10 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
   // Links to or from other projects (FR-208) end in a stub with the other side's key.
   type Stub = { d: Dependency; x1: number; x2: number; y: number; label: string; anchor: 'start' | 'end' }
   const stubs = deps.flatMap((d): Stub[] => {
-    if (!d.external) return []
     const inc = rowOf.get(d.successor_id)
     const out = rowOf.get(d.predecessor_id)
+    // Both ends shown (multi-project Gantt): drawn as an ordinary link.
+    if (!d.external || (inc !== undefined && out !== undefined)) return []
     const i = inc ?? out
     if (i === undefined || i < first || i > last) return []
     const r = rows[i]
@@ -283,6 +307,7 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
         <button className="chip" onClick={scrollToToday}>
           Bugün
         </button>
+        {!multi && (
         <select aria-label="Baseline" value={baselineID} onChange={(e) => setBaselineID(e.target.value)}>
           <option value="">Baseline yok</option>
           {baselines.map((b) => (
@@ -291,6 +316,7 @@ export default function Gantt({ projectKey, canWrite, canManage }: { projectKey:
             </option>
           ))}
         </select>
+        )}
         {canManage && baselineID && (
           <button className="chip" onClick={() => void deleteBaseline()}>
             Baseline'ı sil

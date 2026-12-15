@@ -173,6 +173,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/projects/{key}/costs", a.projectCosts)
 	// Earned value against a costed baseline (FR-607, FR-805).
 	h("GET /api/v1/projects/{key}/earned-value", a.earnedValue)
+	// Multi-project Gantt (FR-410): ?projects=A,B or ?portfolio=<id>.
+	h("GET /api/v1/gantt", a.multiGantt)
 	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
 	h("POST /api/v1/projects/{key}/schedule", a.schedule(true))
 }
@@ -958,4 +960,21 @@ func (a *api) earnedValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ev)
+}
+
+func (a *api) multiGantt(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var f project.MultiGanttFilter
+	for _, k := range strings.Split(q.Get("projects"), ",") {
+		if k = strings.ToUpper(strings.TrimSpace(k)); k != "" {
+			f.Keys = append(f.Keys, k)
+		}
+	}
+	f.PortfolioID = q.Get("portfolio")
+	g, err := a.projects.MultiGantt(r.Context(), actor(r), f)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, g)
 }
