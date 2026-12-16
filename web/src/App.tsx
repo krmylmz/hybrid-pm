@@ -89,10 +89,10 @@ export default function App() {
     )
   if (me === undefined) return null
   if (me === null) return <Login key={notice} onSignedIn={(m) => setMe(adoptLang(m))} notice={notice} />
-  return <Shell me={me} onSignedOut={() => setMe(null)} />
+  return <Shell me={me} onMe={setMe} onSignedOut={() => setMe(null)} />
 }
 
-function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
+function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSignedOut: () => void }) {
   const [active, setActive] = useState<NavId>('projects')
   const [myTab, setMyTab] = useState<{ tab: MyWorkTab; n: number } | null>(null)
   const [pending, setPending] = useState(0)
@@ -216,7 +216,7 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
         ) : active === 'reports' && me.user.id ? (
           <Reports />
         ) : active === 'settings' && me.user.id ? (
-          <Settings me={me} />
+          <Settings me={me} onMe={onMe} />
         ) : (
           <section className="placeholder">
             <p>{t('Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.')}</p>

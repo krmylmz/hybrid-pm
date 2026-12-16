@@ -578,15 +578,24 @@ func (a *api) me(w http.ResponseWriter, r *http.Request) {
 // updateMe changes the caller's own settings; for now the language.
 func (a *api) updateMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Locale string `json:"locale"`
+		Locale      *string `json:"locale"`
+		DisplayName *string `json:"display_name"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
-	if err := a.auth.SetLocale(r.Context(), p, in.Locale); err != nil {
-		a.fail(w, r, err)
-		return
+	if in.Locale != nil {
+		if err := a.auth.SetLocale(r.Context(), p, *in.Locale); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	if in.DisplayName != nil {
+		if err := a.auth.SetDisplayName(r.Context(), p, *in.DisplayName); err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	a.writeMe(w, r, http.StatusOK, p)
 }

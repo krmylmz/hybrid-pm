@@ -31,8 +31,7 @@ export default function Language({ signedIn }: { signedIn: boolean }) {
       </p>
     )
   return (
-    <div className="card settings-card">
-      <h2>{t('Dil')}</h2>
+    <div className="settings-panel settings-form">
       <label>
         {t('Arayüz ve e-posta dili')}
         <select value={lang} onChange={(e) => void pick(e.target.value as Lang)}>

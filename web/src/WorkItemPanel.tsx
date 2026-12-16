@@ -96,8 +96,8 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
         <p className="muted">{t('Yükleniyor…')}</p>
       ) : (
         <>
-          <RaiseHand itemId={item.id} canWrite={canWrite} />
           <input className="wp-title" aria-label={t('Başlık')} defaultValue={item.title} key={`t-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== item.title && void patch({ title: e.target.value })} />
+          <RaiseHand itemId={item.id} canWrite={canWrite} />
           <div className="tabs compact" role="tablist">
             {(
               [

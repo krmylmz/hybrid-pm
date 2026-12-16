@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -280,6 +281,19 @@ func (s *Service) SetLocale(ctx context.Context, p Principal, locale string) err
 	}
 	return db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE app_user SET locale = $2 WHERE id = $1`, p.UserID, locale)
+		return err
+	})
+}
+
+// SetDisplayName changes the caller's own name (Settings > Profile).
+// Service accounts are renamed by their owner's admin, not this way.
+func (s *Service) SetDisplayName(ctx context.Context, p Principal, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 200 {
+		return apperr.Invalid("display_name", "required, at most 200 characters")
+	}
+	return db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE app_user SET display_name = $2 WHERE id = $1 AND kind = 'human'`, p.UserID, name)
 		return err
 	})
 }

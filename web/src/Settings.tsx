@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, type Me } from './api'
 import FXRates from './FXRates'
 import NotificationPrefs from './NotificationPrefs'
@@ -7,8 +7,152 @@ import Users from './Users'
 import Language from './Language'
 import { t } from './i18n'
 
-// Account settings: own password (FR-101); notification channels (FR-902); exchange rates (FR-606); user administration for admins (FR-105).
-export default function Settings({ me }: { me: Me }) {
+// Settings (FR-101, FR-105, FR-606, FR-902, FR-1002, FR-1102): a left-hand
+// menu of sections, personal ones first, then the organisation's. The open
+// section is remembered per browser.
+
+type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'fx'
+type Section = { id: SectionId; group: 'me' | 'org'; label: string; title: string; desc: string; icon: string; show?: (me: Me) => boolean }
+
+const SECTIONS: Section[] = [
+  { id: 'profile', group: 'me', icon: '👤', label: t('Profil'), title: t('Profil'), desc: t('Adınız, hesabınız ve arayüz dili.') },
+  { id: 'security', group: 'me', icon: '🔒', label: t('Güvenlik'), title: t('Güvenlik'), desc: t('Parolanızı değiştirin. Değişiklikten sonra diğer cihazlardaki oturumlar kapanır.') },
+  { id: 'notifications', group: 'me', icon: '🔔', label: t('Bildirimler'), title: t('Bildirim tercihleri'), desc: t('Hangi olaylardan uygulama içinde ve e-postayla haberdar olacağınızı seçin.') },
+  { id: 'api', group: 'me', icon: '🔑', label: t('API erişimi'), title: t('API token\'ları'), desc: t('Betikler ve entegrasyonlar için kişisel erişim anahtarları.') },
+  { id: 'organization', group: 'org', icon: '🏢', label: t('Organizasyon'), title: t('Organizasyon'), desc: t('Kiracı bilgileri ve para birimleri.') },
+  { id: 'users', group: 'org', icon: '👥', label: t('Kullanıcılar'), title: t('Kullanıcılar'), desc: t('Davet, rol ve durum yönetimi. Son aktif yönetici korunur.'), show: (me) => me.user.role === 'admin' },
+  { id: 'fx', group: 'org', icon: '💱', label: t('Döviz kurları'), title: t('Döviz kurları'), desc: t('Maliyet ve bütçe çevrimlerinde kullanılan elle girilen kurlar.') },
+]
+
+const ROLE: Record<string, string> = { admin: t('Yönetici'), pmo: 'PMO', pm: t('Proje yöneticisi'), member: t('Üye'), viewer: t('İzleyici'), guest: t('Misafir') }
+const KEY = 'hpm.settings.section'
+
+function initial(me: Me): SectionId {
+  try {
+    const v = localStorage.getItem(KEY)
+    const s = SECTIONS.find((x) => x.id === v)
+    if (s && (!s.show || s.show(me))) return s.id
+  } catch {
+    // storage blocked
+  }
+  return 'profile'
+}
+
+export default function Settings({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
+  const [active, setActive] = useState<SectionId>(() => initial(me))
+  const visible = SECTIONS.filter((s) => !s.show || s.show(me))
+  const current = visible.find((s) => s.id === active) ?? visible[0]
+  const pick = (id: SectionId) => {
+    setActive(id)
+    try {
+      localStorage.setItem(KEY, id)
+    } catch {
+      // storage blocked
+    }
+  }
+  const group = (g: Section['group'], title: string) => (
+    <>
+      <div className="settings-group">{title}</div>
+      {visible
+        .filter((s) => s.group === g)
+        .map((s) => (
+          <button key={s.id} className={s.id === current.id ? 'settings-link active' : 'settings-link'} aria-current={s.id === current.id ? 'page' : undefined} onClick={() => pick(s.id)}>
+            <span aria-hidden>{s.icon}</span>
+            {s.label}
+          </button>
+        ))}
+    </>
+  )
+  let body: ReactNode
+  switch (current.id) {
+    case 'profile':
+      body = <Profile me={me} onMe={onMe} />
+      break
+    case 'security':
+      body = <Password />
+      break
+    case 'notifications':
+      body = <NotificationPrefs />
+      break
+    case 'api':
+      body = <ApiTokens me={me} />
+      break
+    case 'organization':
+      body = <Organization me={me} />
+      break
+    case 'users':
+      body = <Users meId={me.user.id} />
+      break
+    case 'fx':
+      body = <FXRates me={me} />
+      break
+  }
+  return (
+    <section className="page settings">
+      <nav className="settings-nav" aria-label={t('Ayar bölümleri')}>
+        {group('me', t('Hesabım'))}
+        {group('org', t('Organizasyon'))}
+      </nav>
+      <div className="settings-body">
+        <header className="settings-head">
+          <h2>{current.title}</h2>
+          <p className="muted">{current.desc}</p>
+        </header>
+        {body}
+      </div>
+    </section>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="settings-field">
+      <div className="settings-field-label">{label}</div>
+      <div>{children}</div>
+    </div>
+  )
+}
+
+function Profile({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
+  const [name, setName] = useState(me.user.display_name)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setMsg(null)
+    try {
+      onMe(await api<Me>('PATCH', '/auth/me', { display_name: name }))
+      setMsg({ ok: true, text: t('Kaydedildi.') })
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  return (
+    <div className="settings-stack">
+      <form className="settings-panel settings-form" onSubmit={save}>
+        <label>
+          {t('Görünen ad')}
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
+        </label>
+        <Field label={t('E-posta')}>{me.user.email}</Field>
+        <Field label={t('Sistem rolü')}>{ROLE[me.user.role] ?? me.user.role}</Field>
+        {msg && (
+          <p className={msg.ok ? 'info' : 'error'} role={msg.ok ? 'status' : 'alert'}>
+            {msg.text}
+          </p>
+        )}
+        <div>
+          <button className="primary" disabled={name.trim() === '' || name === me.user.display_name}>
+            {t('Kaydet')}
+          </button>
+        </div>
+      </form>
+      <h3 className="settings-sub">{t('Dil')}</h3>
+      <Language signedIn />
+    </div>
+  )
+}
+
+function Password() {
   const [form, setForm] = useState({ current: '', next: '', repeat: '' })
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -37,35 +181,44 @@ export default function Settings({ me }: { me: Me }) {
   }
 
   return (
-    <section className="page">
-      <form className="card settings-card" onSubmit={submit}>
-        <h2>{t('Parola değiştir')}</h2>
-        <label>
-          {t('Mevcut parola')}
-          <input type="password" value={form.current} onChange={set('current')} required autoComplete="current-password" />
-        </label>
-        <label>
-          {t('Yeni parola')}
-          <input type="password" value={form.next} onChange={set('next')} required minLength={10} autoComplete="new-password" />
-        </label>
-        <label>
-          {t('Yeni parola (tekrar)')}
-          <input type="password" value={form.repeat} onChange={set('repeat')} required minLength={10} autoComplete="new-password" />
-        </label>
-        {msg && (
-          <p className={msg.ok ? 'info' : 'error'} role={msg.ok ? 'status' : 'alert'}>
-            {msg.text}
-          </p>
-        )}
+    <form className="settings-panel settings-form" onSubmit={submit}>
+      <label>
+        {t('Mevcut parola')}
+        <input type="password" value={form.current} onChange={set('current')} required autoComplete="current-password" />
+      </label>
+      <label>
+        {t('Yeni parola')}
+        <input type="password" value={form.next} onChange={set('next')} required minLength={10} autoComplete="new-password" />
+      </label>
+      <label>
+        {t('Yeni parola (tekrar)')}
+        <input type="password" value={form.repeat} onChange={set('repeat')} required minLength={10} autoComplete="new-password" />
+      </label>
+      <p className="muted small">{t('En az 10 karakter. Uzun bir parola cümlesi kısa ve karmaşık bir paroladan daha güvenlidir.')}</p>
+      {msg && (
+        <p className={msg.ok ? 'info' : 'error'} role={msg.ok ? 'status' : 'alert'}>
+          {msg.text}
+        </p>
+      )}
+      <div>
         <button className="primary" disabled={busy}>
-          {t('Kaydet')}
+          {t('Parolayı değiştir')}
         </button>
-      </form>
-      <Language signedIn />
-      <NotificationPrefs />
-      <FXRates me={me} />
-      <ApiTokens me={me} />
-      {me.user.role === 'admin' && <Users meId={me.user.id} />}
-    </section>
+      </div>
+    </form>
+  )
+}
+
+function Organization({ me }: { me: Me }) {
+  return (
+    <div className="settings-panel settings-form">
+      <Field label={t('Ad')}>{me.tenant.name}</Field>
+      <Field label={t('Kısa ad (giriş için)')}>
+        <code>{me.tenant.slug}</code>
+      </Field>
+      <Field label={t('Ana para birimi')}>{me.tenant.base_currency}</Field>
+      <Field label={t('Raporlama para birimi')}>{me.tenant.reporting_currency}</Field>
+      <p className="muted small">{t('Projeler kendi para birimini Künye sekmesinden seçer; tutarlar döviz kurlarıyla çevrilir.')}</p>
+    </div>
   )
 }

@@ -520,3 +520,29 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .help-mine input { flex: none !important; min-width: 0 !important; }
 .help-count { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: var(--bg-muted); border: 1px solid var(--border); color: var(--text-muted); font-size: 11px; line-height: 16px; text-align: center; font-weight: 500; }
 .help-actions .chip { padding: 6px 12px; }
+
+/* Settings (FR-1102): section menu on the left, content on the right. */
+.settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: start; }
+.settings-nav { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; }
+.settings-group { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); margin: 14px 10px 6px; }
+.settings-group:first-child { margin-top: 0; }
+.settings-link { all: unset; cursor: pointer; display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 6px; color: var(--text); }
+.settings-link:hover { background: var(--bg-muted); }
+.settings-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.settings-link:focus-visible { outline: 2px solid var(--accent); }
+.settings-body { min-width: 0; max-width: 920px; }
+.settings-head { border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 20px; }
+.settings-head h2 { margin: 0 0 4px; font-size: 20px; }
+.settings-head p { margin: 0; }
+.settings-panel { display: flex; flex-direction: column; gap: 12px; }
+.settings-form { max-width: 440px; }
+.settings-form label { display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: 13px; }
+.settings-field { display: grid; grid-template-columns: 160px 1fr; gap: 12px; font-size: 14px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.settings-field-label { color: var(--text-muted); font-size: 13px; }
+.settings-stack { display: flex; flex-direction: column; gap: 8px; }
+.settings-sub { font-size: 15px; margin: 24px 0 4px; }
+@media (max-width: 860px) {
+  .settings { grid-template-columns: 1fr; }
+  .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .settings-group { width: 100%; }
+}

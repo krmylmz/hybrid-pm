@@ -214,16 +214,16 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
     patch:
       operationId: updateMe
-      summary: Change the caller's own settings; for now the language of the web client and e-mails
+      summary: Change the caller's own settings - language of the web client and e-mails, display name
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [locale]
               properties:
                 locale: { type: string, enum: [tr, en] }
+                display_name: { type: string, maxLength: 200 }
       responses:
         "200":
           description: OK

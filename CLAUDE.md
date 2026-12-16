@@ -116,6 +116,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/help.go` — raise your hand (ADR 0039): `help_request` open → in_progress → resolved/cancelled,
   pool `GET /help-requests` (everyone who sees the project), take / resolve / cancel, notifications
   `help_raised` / `help_taken` / `help_resolved`. Web `Help.tsx` (pool, nav badge), `RaiseHand.tsx` (item panel).
+- Settings (ADR 0040): `Settings.tsx` = left section menu ("Hesabım": profile, security, notifications, API;
+  "Organizasyon": organization, users (admin), FX); new org settings become new sections. `PATCH /auth/me {display_name, locale}`.
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert

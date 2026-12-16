@@ -59,8 +59,7 @@ export default function Users({ meId }: { meId: string }) {
   }
 
   return (
-    <>
-      <h2>{t('Kullanıcılar')}</h2>
+    <div className="settings-panel">
       <form className="inline-form" onSubmit={invite}>
         <input type="email" placeholder={t('E-posta')} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
         <input placeholder={t('Ad soyad')} value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} required />
@@ -124,6 +123,6 @@ export default function Users({ meId }: { meId: string }) {
           ))}
         </tbody>
       </table>
-    </>
+    </div>
   )
 }
