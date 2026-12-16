@@ -574,3 +574,22 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .tp-overtime .tp-check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
 .tp-overtime p { grid-column: 1 / -1; margin: 0; }
 @media (prefers-color-scheme: dark) { .ts-ot-badge { background: #3a2a10; color: #f2b45c; } }
+
+/* Progress billing / hakediş (ADR 0045) */
+.billing-contract { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin: 8px 0 4px; }
+.billing-contract h3 { margin: 0 0 8px; font-size: 15px; }
+.billing-contract-head { display: flex; align-items: center; justify-content: space-between; }
+.billing-dl { display: grid; grid-template-columns: repeat(4, auto 1fr); gap: 6px 14px; margin: 0; font-size: 14px; }
+.billing-dl dt { color: var(--text-muted); font-size: 13px; }
+.billing-dl dd { margin: 0; font-weight: 500; }
+.billing-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; align-items: end; }
+.billing-form h3, .billing-form p, .billing-form .row-actions { grid-column: 1 / -1; }
+.billing-form p { margin: 0; }
+.billing-form label { display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: 13px; }
+.billing-grid td, .billing-grid th { white-space: nowrap; }
+.billing-approved td { background: var(--bg-muted); }
+.billing-bad { color: #d9483b; }
+.billing-pct { width: 90px; }
+.billing-plan-form { margin-top: 10px; flex-wrap: wrap; }
+.billing-warn { margin: 12px 0 0; padding-left: 18px; }
+@media (max-width: 1100px) { .billing-dl { grid-template-columns: auto 1fr; } .billing-form { grid-template-columns: 1fr 1fr; } }

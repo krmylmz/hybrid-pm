@@ -100,6 +100,11 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   Overtime (ADR 0044, `overtime.go`): `splitOvertime` after every entry write re-splits the person-day (locked entries
   first) into `time_entry.overtime_hours`; normal day = policy hours else resource capacity; cost x `overtime_rate`;
   `overtime_approval = admin_pmo` → only admin/PMO approve overtime.
+- `internal/project/billing.go` — progress billing / hakediş (ADR 0045): `project_contract`, `billing` plan (advance /
+  progress / final, % of contract), `cost_entry` (other actual costs); pure `figuresAt` = billed vs earned, man-days and
+  cost vs plan (linear over the contract period), avg cost per man-day vs target, margin, forecast; `GET /projects/{key}/billing`
+  (managers). Approval (admin/PMO, in order) freezes `snapshot` and closes time + costs up to its date (`checkUnbilled`,
+  trigger `HP002` → 409 `billing_closed`), never reopened. Web project tab "Hakediş" (`Billing.tsx`).
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.

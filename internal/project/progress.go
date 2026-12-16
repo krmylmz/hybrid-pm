@@ -77,43 +77,11 @@ func (s *Service) ProjectProgressHistory(ctx context.Context, a Actor, key strin
 			return err
 		}
 		out.ProjectKey = p.Key
-		items, err := loadTree(ctx, tx, p.ID)
+		leaves, weighting, hist, err := progressInputs(ctx, tx, p.ID)
 		if err != nil {
 			return err
 		}
-		parent := map[string]bool{}
-		for _, w := range items {
-			if w.ParentID != nil {
-				parent[*w.ParentID] = true
-			}
-		}
-		var leaves []progLeaf
-		hours := 0.0
-		for _, w := range items {
-			if parent[w.ID] {
-				continue
-			}
-			l := progLeaf{id: w.ID, weight: 1, current: percentOf(w.PercentComplete, w.Status)}
-			if w.EstimateHours != nil {
-				l.weight = *w.EstimateHours
-				hours += l.weight
-			} else {
-				l.weight = 0
-			}
-			leaves = append(leaves, l)
-		}
-		out.Weighting = "hours"
-		if hours == 0 {
-			out.Weighting = "count"
-			for i := range leaves {
-				leaves[i].weight = 1
-			}
-		}
-		out.Leaves = len(leaves)
-		hist, err := loadProgressHistory(ctx, tx, p.ID)
-		if err != nil {
-			return err
-		}
+		out.Weighting, out.Leaves = weighting, len(leaves)
 		today := schedule.Day(time.Now().UTC().Unix() / 86400)
 		first := today
 		for _, h := range hist {
@@ -130,4 +98,60 @@ func (s *Service) ProjectProgressHistory(ctx context.Context, a Actor, key strin
 		return nil
 	})
 	return out, err
+}
+
+// progressInputs reads a project's leaves (weights, current percent) and
+// their daily percent snapshots.
+func progressInputs(ctx context.Context, tx pgx.Tx, projectID string) ([]progLeaf, string, map[string][]progSnap, error) {
+	items, err := loadTree(ctx, tx, projectID)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	parent := map[string]bool{}
+	for _, w := range items {
+		if w.ParentID != nil {
+			parent[*w.ParentID] = true
+		}
+	}
+	var leaves []progLeaf
+	hours := 0.0
+	for _, w := range items {
+		if parent[w.ID] {
+			continue
+		}
+		l := progLeaf{id: w.ID, current: percentOf(w.PercentComplete, w.Status)}
+		if w.EstimateHours != nil {
+			l.weight = *w.EstimateHours
+			hours += l.weight
+		}
+		leaves = append(leaves, l)
+	}
+	weighting := "hours"
+	if hours == 0 {
+		weighting = "count"
+		for i := range leaves {
+			leaves[i].weight = 1
+		}
+	}
+	hist, err := loadProgressHistory(ctx, tx, projectID)
+	return leaves, weighting, hist, err
+}
+
+// progressOn is a project's percent complete (0..1) on day t: snapshots
+// before today, current values from today on. Nil without leaves.
+func progressOn(leaves []progLeaf, hist map[string][]progSnap, t, today schedule.Day) *float64 {
+	total, sum := 0.0, 0.0
+	for _, l := range leaves {
+		p := l.current
+		if t < today {
+			p = percentAt(hist[l.id], t)
+		}
+		total += l.weight
+		sum += l.weight * p
+	}
+	if total == 0 {
+		return nil
+	}
+	v := sum / total
+	return &v
 }

@@ -347,7 +347,7 @@ export type TimeEntry = {
   rejected_note: string | null
   overtime_hours: number // part of hours above the normal day (ADR 0044)
 }
-export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[] }
+export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[]; billed_until?: string | null }
 export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number; approvers: ProjectApprovers[]; closed: boolean[]; day_overtime: number[]; overtime: number }
 // Who approves time of a project: its managers, else (fallback) admins and the PMO.
 export type ProjectApprovers = { project_key: string; project_name: string; names: string[]; fallback: boolean }
@@ -710,3 +710,12 @@ export type HelpRequest = {
 
 // Percent complete over time (ADR 0041).
 export type ProgressHistory = { project_key: string; weighting: 'hours' | 'count'; leaves: number; points: { date: string; percent: number; done: number }[] }
+
+// Progress billing / hakediş (ADR 0045).
+export type Contract = { contract_value: number; currency: string; man_days: number | null; target_day_rate: number | null; other_costs: number; hours_per_day: number; start_date: string | null; end_date: string | null; note: string | null; planned_labor: number | null; planned_cost: number | null; planned_margin: number | null; planned_margin_pct: number | null }
+export type BillingFigures = { cutoff: string; billed: number; billed_pct: number; complete_pct: number | null; earned: number | null; over_billed: number | null; planned_man_days: number | null; actual_man_days: number; pending_man_days: number; labor_cost: number; other_cost: number; cost: number; planned_cost: number | null; cost_variance: number | null; avg_day_rate: number | null; margin: number; forecast_cost: number | null; forecast_margin: number | null; warnings: string[] }
+export type BillingKind = 'advance' | 'progress' | 'final'
+export type Billing = { id: string; seq: number; name: string; kind: BillingKind; percent: number; amount: number; due_date: string; milestone_id: string | null; milestone: string | null; note: string | null; status: 'planned' | 'approved'; approved_at: string | null; approved_by: string | null; figures: BillingFigures | null }
+export type CostCategory = 'license' | 'hardware' | 'travel' | 'subcontract' | 'other'
+export type CostEntry = { id: string; date: string; category: CostCategory; description: string; amount: number; currency: string; created_by: string | null; created_at: string; locked: boolean }
+export type ProjectBilling = { project_key: string; contract: Contract | null; billings: Billing[]; today: BillingFigures | null; billed_until: string | null; percent_sum: number; costs: CostEntry[]; can_manage: boolean; can_approve: boolean }
