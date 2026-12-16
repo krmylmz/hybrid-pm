@@ -21,7 +21,7 @@ import Board from './Board'
 import SprintReports from './SprintReports'
 import WorkItemPanel from './WorkItemPanel'
 import ItemList from './ItemList'
-import FileImport from './FileImport'
+import ImportWizard from './ImportWizard'
 import Budget from './Budget'
 import Dashboard from './Dashboard'
 import Costs from './Costs'
@@ -30,7 +30,7 @@ import ProjectInfo, { CurrencyInput } from './ProjectInfo'
 import Gantt from './gantt/Gantt'
 import { t, dmy } from './i18n'
 
-const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), ev: t('Kazanılmış değer'), team: t('Ekip') }
+const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), ev: t('Kazanılmış değer'), team: t('Ekip'), import: t('İçe aktar') }
 
 const TYPE_LABEL: Record<ItemType, string> = {
   phase: t('Faz'),
@@ -152,7 +152,7 @@ export default function Projects({ me }: { me: Me }) {
 const METHOD_LABEL: Record<Project['methodology'], string> = { hybrid: t('Hibrit'), waterfall: t('Waterfall'), agile: t('Agile') }
 const STATUS_LABEL: Record<Project['status'], string> = { planned: t('Planlandı'), active: t('Aktif'), on_hold: t('Beklemede'), closed: t('Kapandı') }
 
-const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'team'] as const
+const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'team', 'import'] as const
 type Tab = (typeof TABS)[number]
 
 // Work item tree (FR-301..303): rows come back in tree order with WBS codes.
@@ -223,7 +223,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
         {project && <span className="muted"> · {project.name}</span>}
       </h2>
       <div className="tabs" role="tablist">
-        {TABS.map((k) => (
+        {TABS.filter((k) => k !== 'import' || canManage).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {TAB_LABEL[k]}
           </button>
@@ -259,22 +259,29 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
       {tab === 'sprints' && <SprintReports projectKey={projectKey} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
+      {tab === 'import' && canManage && (
+        <ImportWizard
+          projectKey={projectKey}
+          onDone={(next) => {
+            load()
+            setStamp((n) => n + 1)
+            setTab(next)
+          }}
+        />
+      )}
       {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} canResources={me.user.role === 'admin' || me.user.role === 'pmo'} />}
       {tab === 'list' && (
         <>
         <p className="small">
           <a href={`/api/v1/projects/${projectKey}/work-items/export?format=xlsx`}>{t('Excel\'e aktar')}</a> · <a href={`/api/v1/projects/${projectKey}/work-items/export?format=csv`}>{t('CSV')}</a>
-          {canManage ? (
+          {' · '}
+          <a href={`/api/v1/projects/${projectKey}/export/msproject`}>{t('MS Project XML')}</a>
+          {canManage && (
             <>
               {' · '}
-              <FileImport kind="msproject" projectKey={projectKey} onDone={load} />
-              {' · '}
-              <FileImport kind="jira" projectKey={projectKey} onDone={load} />
-            </>
-          ) : (
-            <>
-              {' · '}
-              <a href={`/api/v1/projects/${projectKey}/export/msproject`}>{t('MS Project XML')}</a>
+              <button className="link" onClick={() => setTab('import')}>
+                {t('İçe aktar (MS Project / Jira)…')}
+              </button>
             </>
           )}
         </p>

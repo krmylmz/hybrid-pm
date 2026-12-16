@@ -405,3 +405,25 @@ button.danger { background: #d92d20; color: #fff; border-color: #d92d20; }
 .picker-list li.active, .picker-list li:hover { background: var(--accent-soft); }
 .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: #d33; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 .wp-resource { display: block; margin-top: 2px; }
+
+/* Import screen (ADR 0037) */
+.imp h3 { margin: 18px 0 8px; font-size: 15px; }
+.imp-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.imp-source h3 { margin-top: 0; }
+.imp-source label.button { display: inline-block; cursor: pointer; }
+.imp-cards { display: flex; flex-wrap: wrap; gap: 10px; }
+.imp-cards .stat { display: flex; flex-direction: column; min-width: 130px; padding: 10px 12px; }
+.imp-cards .stat b { font-size: 22px; }
+.imp-cards .stat.warn b { color: var(--warn, #b45309); }
+.imp-people select { max-width: 340px; }
+.imp-people tr.imp-skip td:first-child { color: var(--warn, #b45309); }
+.imp-log { margin-top: 4px; }
+.imp-group { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+.imp-group.imp-warning { border-left: 4px solid var(--warn, #d97706); }
+.imp-group.imp-info { border-left: 4px solid var(--accent, #2563eb); }
+.imp-group summary { cursor: pointer; font-weight: 600; }
+.imp-group ul { margin: 6px 0 2px; padding-left: 20px; max-height: 320px; overflow-y: auto; }
+.imp-group li { margin: 2px 0; font-size: 13px; }
+.imp-actions { margin-top: 16px; }
+.imp-done { border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+.imp-box { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: var(--bg); }
