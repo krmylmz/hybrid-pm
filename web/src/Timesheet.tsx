@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type Me, type ProjectApprovers, type TimeEntry, type Timesheet as Sheet, type TimesheetRow } from './api'
+import { api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type Me, type ProjectApprovers, type TimeEntry, type TimePolicy, type Timesheet as Sheet, type TimesheetRow } from './api'
 import ItemPicker from './ItemPicker'
 import { t, locale, dmy } from './i18n'
 
@@ -225,13 +225,25 @@ export default function Timesheet() {
               <tr>
                 <th>{t('Günlük toplam')}</th>
                 {sheet.day_totals.map((dt, i) => (
-                  <th key={i} className={dt > 8 ? 'num ts-over' : 'num'}>
+                  <th key={i} className={sheet.day_overtime[i] > 0 ? 'num ts-over' : 'num'}>
                     {dt ? hours(dt) : ''}
                   </th>
                 ))}
                 <th className="num">{hours(sheet.total)}</th>
                 <th colSpan={2} />
               </tr>
+              {sheet.overtime > 0 && (
+                <tr className="ts-ot-row">
+                  <th title={t('Normal günü aşan saatler ve tatil / hafta sonu saatleri (zaman politikası)')}>{t('Fazla mesai')}</th>
+                  {sheet.day_overtime.map((o, i) => (
+                    <th key={i} className="num">
+                      {o ? hours(o) : ''}
+                    </th>
+                  ))}
+                  <th className="num">{hours(sheet.overtime)}</th>
+                  <th colSpan={2} />
+                </tr>
+              )}
             </tfoot>
           </table>
         </div>
@@ -263,7 +275,7 @@ function Cell({ row, day, entries, closed, approver, onCommit }: { row: Timeshee
   const e = entries[0]
   const locked = closed || !row.can_write || entries.length > 1 || (e && (e.status === 'submitted' || e.status === 'approved'))
   const status = e ? (e.status === 'submitted' && approver ? t('Onayda, bekleyen: {names}', { names: who(approver) }) : e.status === 'approved' && e.approved_by ? t('{who} onayladı', { who: e.approved_by }) : TIME_STATUS_LABELS[e.status]) : ''
-  const title = e ? `${status}${e.rejected_note ? ': ' + e.rejected_note : ''}${e.cost_amount != null ? ' · ' + money(e.cost_amount, e.currency ?? undefined) : ''}` : undefined
+  const title = e ? `${status}${e.overtime_hours > 0 ? ' · ' + t('{h} saat fazla mesai', { h: hours(e.overtime_hours) }) : ''}${e.rejected_note ? ': ' + e.rejected_note : ''}${e.cost_amount != null ? ' · ' + money(e.cost_amount, e.currency ?? undefined) : ''}` : undefined
   if (locked && entries.length > 0) {
     const sum = entries.reduce((s, x) => s + x.hours, 0)
     return (
@@ -299,6 +311,12 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [note, setNote] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [policy, setPolicy] = useState<TimePolicy | null>(null)
+  useEffect(() => {
+    api<TimePolicy>('GET', '/time-policy')
+      .then(setPolicy)
+      .catch(() => undefined)
+  }, [])
 
   const load = useCallback(() => {
     api<{ items: TimeEntry[] }>('GET', '/time-approvals')
@@ -333,6 +351,9 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
   }
   const people = [...new Set(items.map((e) => e.resource))]
   const total = items.filter((e) => picked.has(e.id)).reduce((s, e) => s + e.hours, 0)
+  // Overtime approved by admins / PMO only (policy, ADR 0044).
+  const otLocked = (e: TimeEntry) => e.overtime_hours > 0 && policy?.overtime_approval === 'admin_pmo' && !manager
+  const pickedLocked = items.some((e) => picked.has(e.id) && otLocked(e))
 
   return (
     <section className="panel">
@@ -347,7 +368,7 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
       ) : (
         <>
           <div className="inline-form">
-            <button className="primary" disabled={picked.size === 0} onClick={() => void decide('approve')}>
+            <button className="primary" disabled={picked.size === 0 || pickedLocked} title={pickedLocked ? t('Fazla mesaili kayıtları yalnızca yönetici ya da PMO onaylar.') : undefined} onClick={() => void decide('approve')}>
               {t('Seçilenleri onayla')}
             </button>
             <input aria-label={t('Ret gerekçesi')} placeholder={t('Ret gerekçesi')} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -355,6 +376,7 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
               {t('Reddet')}
             </button>
             <span className="muted small">{picked.size ? t('{size} kayıt, {total} saat seçili', { size: picked.size, total: hours(total) }) : ''}</span>
+            {pickedLocked && <span className="small ts-ot-text">{t('Fazla mesaili kayıtları yalnızca yönetici ya da PMO onaylar; bunları reddedebilir ya da seçimden çıkarabilirsiniz.')}</span>}
           </div>
           <table className="grid">
             <thead>
@@ -399,7 +421,14 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
                         {e.activity_type}
                         {e.billable ? '' : t(' · faturalanmaz')}
                       </td>
-                      <td className="num">{hours(e.hours)}</td>
+                      <td className="num">
+                        {hours(e.hours)}
+                        {e.overtime_hours > 0 && (
+                          <span className="ts-ot-badge" title={t('{h} saat fazla mesai', { h: hours(e.overtime_hours) })}>
+                            {t('FM {h}', { h: hours(e.overtime_hours) })}
+                          </span>
+                        )}
+                      </td>
                       <td className="num">{e.cost_amount != null ? money(e.cost_amount, e.currency ?? undefined) : <span className="muted" title={t('Bu gün için maliyet oranı yok')}>—</span>}</td>
                       <td>{e.note ?? ''}</td>
                     </tr>

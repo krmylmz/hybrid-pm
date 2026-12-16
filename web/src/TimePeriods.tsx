@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, type Me, type TimePeriod, type TimePeriods as Periods } from './api'
+import { api, ApiError, type Me, type TimePeriod, type TimePeriods as Periods, type TimePolicy } from './api'
 import { t, locale, num } from './i18n'
 
 // Month-end close of time entry (FR-506, ADR 0043): admins and the PMO close
@@ -24,6 +24,8 @@ function explain(err: unknown): string {
     if (err.field === 'reason') return t('Ayı neden yeniden açtığınızı yazın.')
     if (err.field === 'month') return t('Yalnızca bitmiş bir ay kapatılabilir.')
     if (err.field === 'auto_close_day') return t('Gün 1 ile 28 arasında olmalı.')
+    if (err.field === 'overtime_daily_hours') return t('Normal gün 0’dan büyük ve en fazla 24 saat olmalı.')
+    if (err.field === 'overtime_rate') return t('Çarpan 1 ile 5 arasında olmalı.')
     if (err.status === 403) return t('Bu işlem için yetkiniz yok.')
   }
   return err instanceof Error ? err.message : String(err)
@@ -117,6 +119,8 @@ export default function TimePeriods({ me }: { me: Me }) {
         <p className="muted small">{t('Otomatik kapanış onaylanmamış kayıtları olduğu gibi kilitler. Elle kapatılan ya da yeniden açılan aya dokunmaz.')}</p>
       </form>
 
+      {data && <OvertimeRules key={JSON.stringify(data.policy)} policy={data.policy} onSaved={load} onMsg={setMsg} />}
+
       <div className="tp-head">
         <h3 className="settings-sub">{t('Aylar')}</h3>
         <div className="tp-year">
@@ -178,6 +182,7 @@ export default function TimePeriods({ me }: { me: Me }) {
               <th className="num">{t('Reddedildi')}</th>
               <th className="num">{t('Onaylandı')}</th>
               <th className="num">{t('Saat')}</th>
+              <th className="num">{t('Fazla mesai')}</th>
               <th />
             </tr>
           </thead>
@@ -193,6 +198,7 @@ export default function TimePeriods({ me }: { me: Me }) {
                 <td className={p.ended && !p.closed && p.rejected > 0 ? 'num tp-warn' : 'num'}>{p.rejected || ''}</td>
                 <td className="num">{p.approved || ''}</td>
                 <td className="num">{p.hours ? num(p.hours) : ''}</td>
+                <td className="num">{p.overtime ? num(p.overtime) : ''}</td>
                 <td className="tp-action">
                   {p.ended && !p.closed && (
                     <button className="chip" disabled={busy} onClick={() => void close(p, false)}>
@@ -232,4 +238,65 @@ function State({ p }: { p: TimePeriod }) {
     )
   }
   return <span className="tp-state">{p.ended ? t('Açık') : t('Sürüyor')}</span>
+}
+
+// Overtime rules (FR-508, ADR 0044): which hours count as overtime, what
+// they cost and who approves them.
+function OvertimeRules({ policy, onSaved, onMsg }: { policy: TimePolicy; onSaved: () => void; onMsg: (m: { ok: boolean; text: string }) => void }) {
+  const [daily, setDaily] = useState(policy.overtime_daily_hours != null ? String(policy.overtime_daily_hours) : '')
+  const [nonWorking, setNonWorking] = useState(policy.overtime_non_working)
+  const [rate, setRate] = useState(String(policy.overtime_rate))
+  const [approval, setApproval] = useState(policy.overtime_approval)
+  const dirty = daily !== (policy.overtime_daily_hours != null ? String(policy.overtime_daily_hours) : '') || nonWorking !== policy.overtime_non_working || Number(rate.replace(',', '.')) !== policy.overtime_rate || approval !== policy.overtime_approval
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    try {
+      await api('PUT', '/time-policy', {
+        overtime_daily_hours: daily.trim() === '' ? null : Number(daily.replace(',', '.')),
+        overtime_non_working: nonWorking,
+        overtime_rate: Number(rate.replace(',', '.')),
+        overtime_approval: approval,
+      })
+      onMsg({ ok: true, text: t('Fazla mesai kuralları kaydedildi. Bundan sonra girilen ya da değiştirilen kayıtlara uygulanır.') })
+      onSaved()
+    } catch (err) {
+      onMsg({ ok: false, text: explain(err) })
+    }
+  }
+
+  return (
+    <>
+      <h3 className="settings-sub">{t('Fazla mesai kuralları')}</h3>
+      <form className="settings-panel tp-overtime" onSubmit={save}>
+        <label>
+          {t('Normal gün (saat)')}
+          <input inputMode="decimal" value={daily} placeholder={t('Kişinin günlük kapasitesi')} onChange={(e) => setDaily(e.target.value)} />
+        </label>
+        <label>
+          {t('Maliyet çarpanı')}
+          <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
+        </label>
+        <label>
+          {t('Fazla mesaiyi kim onaylar')}
+          <select value={approval} onChange={(e) => setApproval(e.target.value as TimePolicy['overtime_approval'])}>
+            <option value="pm">{t('Proje yöneticisi (diğer kayıtlar gibi)')}</option>
+            <option value="admin_pmo">{t('Yalnızca yönetici ya da PMO')}</option>
+          </select>
+        </label>
+        <label className="tp-check">
+          <input type="checkbox" checked={nonWorking} onChange={(e) => setNonWorking(e.target.checked)} />
+          {t('Hafta sonu ve tatil günlerindeki tüm saatler fazla mesaidir')}
+        </label>
+        <div>
+          <button className="primary" disabled={!dirty}>
+            {t('Kaydet')}
+          </button>
+        </div>
+        <p className="muted small">
+          {t('Bir kişinin gününde normal günü aşan saatler fazla mesai sayılır; normal gün boşsa kişinin günlük kapasitesi, takvimdeki kısa günlerde o günün saati kullanılır. Fazla mesai saatlerinin maliyeti çarpanla hesaplanır (ör. 1,5). Onaydaki ve onaylanmış kayıtlar değişmez.')}
+        </p>
+      </form>
+    </>
+  )
 }

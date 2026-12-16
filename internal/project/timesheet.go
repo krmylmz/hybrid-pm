@@ -49,6 +49,9 @@ type TimeEntry struct {
 	ApprovedAt    *time.Time `json:"approved_at"`
 	ApprovedBy    *string    `json:"approved_by"` // display name
 	RejectedNote  *string    `json:"rejected_note"`
+	// OvertimeHours: the part of Hours above the person's normal hours
+	// that day (ADR 0044); its cost carries the policy's multiplier.
+	OvertimeHours float64 `json:"overtime_hours"`
 }
 
 type TimeEntryCreate struct {
@@ -88,6 +91,9 @@ type Timesheet struct {
 	Rows       []TimesheetRow `json:"rows"`
 	DayTotals  []float64      `json:"day_totals"` // Monday first
 	Total      float64        `json:"total"`
+	// Overtime hours per day (Monday first) and in all (ADR 0044).
+	DayOvertime []float64 `json:"day_overtime"`
+	Overtime    float64   `json:"overtime"`
 	// Counts by entry status.
 	Draft     int `json:"draft"`
 	Submitted int `json:"submitted"`
@@ -173,7 +179,7 @@ var activityTypes = map[string]bool{"analysis": true, "development": true, "test
 
 const entryCols = `t.id, t.work_item_id, p.key || '-' || w.seq, w.title, p.key, t.resource_id, r.display_name,
 	to_char(t.entry_date, 'YYYY-MM-DD'), t.hours::float8, t.note, t.activity_type, t.billable, t.status,
-	t.cost_rate::float8, t.cost_amount::float8, t.currency, t.submitted_at, t.approved_at, au.display_name, t.rejected_note`
+	t.cost_rate::float8, t.cost_amount::float8, t.currency, t.submitted_at, t.approved_at, au.display_name, t.rejected_note, t.overtime_hours::float8`
 
 const entryFrom = ` FROM time_entry t JOIN work_item w ON w.id = t.work_item_id JOIN project p ON p.id = w.project_id
 	JOIN resource r ON r.id = t.resource_id LEFT JOIN app_user au ON au.id = t.approved_by`
@@ -182,7 +188,7 @@ func scanEntry(row pgx.Row, extra ...any) (TimeEntry, error) {
 	var e TimeEntry
 	err := row.Scan(append([]any{&e.ID, &e.WorkItemID, &e.WorkItemKey, &e.WorkItemTitle, &e.ProjectKey, &e.ResourceID, &e.Resource,
 		&e.Date, &e.Hours, &e.Note, &e.ActivityType, &e.Billable, &e.Status,
-		&e.CostRate, &e.CostAmount, &e.Currency, &e.SubmittedAt, &e.ApprovedAt, &e.ApprovedBy, &e.RejectedNote}, extra...)...)
+		&e.CostRate, &e.CostAmount, &e.Currency, &e.SubmittedAt, &e.ApprovedAt, &e.ApprovedBy, &e.RejectedNote, &e.OvertimeHours}, extra...)...)
 	return e, err
 }
 
@@ -352,6 +358,9 @@ func (s *Service) CreateTimeEntry(ctx context.Context, a Actor, in TimeEntryCrea
 			RETURNING id`, res, w.ID, in.Date, *in.Hours, in.ActivityType, billable, in.Note, rate, cur).Scan(&id); err != nil {
 			return mapDBError(err)
 		}
+		if err := splitOvertime(ctx, tx, res, in.Date); err != nil {
+			return err
+		}
 		if e, err = entryByID(ctx, tx, id); err != nil {
 			return err
 		}
@@ -408,6 +417,9 @@ func (s *Service) UpdateTimeEntry(ctx context.Context, a Actor, id string, in Ti
 		if _, err := tx.Exec(ctx, `UPDATE time_entry SET `+u.clause()+` WHERE id = `+u.bind(before.ID), u.args...); err != nil {
 			return mapDBError(err)
 		}
+		if err := splitOvertime(ctx, tx, before.ResourceID, before.Date); err != nil {
+			return err
+		}
 		if e, err = entryByID(ctx, tx, before.ID); err != nil {
 			return err
 		}
@@ -424,6 +436,9 @@ func (s *Service) DeleteTimeEntry(ctx context.Context, a Actor, id string) error
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM time_entry WHERE id = $1`, e.ID); err != nil {
+			return err
+		}
+		if err := splitOvertime(ctx, tx, e.ResourceID, e.Date); err != nil {
 			return err
 		}
 		return audit(ctx, tx, a, "time_entry", e.ID, "delete", e, nil)
@@ -515,7 +530,7 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 		return Timesheet{}, err
 	}
 	ws, we := start.Format(time.DateOnly), start.AddDate(0, 0, 6).Format(time.DateOnly)
-	out := Timesheet{WeekStart: ws, WeekEnd: we, Rows: []TimesheetRow{}, DayTotals: make([]float64, 7), Closed: make([]bool, 7)}
+	out := Timesheet{WeekStart: ws, WeekEnd: we, Rows: []TimesheetRow{}, DayTotals: make([]float64, 7), DayOvertime: make([]float64, 7), Closed: make([]bool, 7)}
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		var err error
 		if out.Closed, err = closedDays(ctx, tx, start, 7); err != nil {
@@ -626,8 +641,10 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 			i := int(d.Sub(start).Hours() / 24)
 			if i >= 0 && i < 7 {
 				out.DayTotals[i] = round2(out.DayTotals[i] + l.e.Hours)
+				out.DayOvertime[i] = round2(out.DayOvertime[i] + l.e.OvertimeHours)
 			}
 			out.Total = round2(out.Total + l.e.Hours)
+			out.Overtime = round2(out.Overtime + l.e.OvertimeHours)
 			switch l.e.Status {
 			case "draft":
 				out.Draft++
@@ -706,6 +723,10 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 	}
 	n := 0
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		pol, err := loadPolicy(ctx, tx)
+		if err != nil {
+			return err
+		}
 		// Approvals are told once per owner and project, not per entry.
 		type key struct{ owner, projectID, projectKey string }
 		approved := map[key][2]float64{} // entries, hours
@@ -726,6 +747,9 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 			}
 			if owner != nil && *owner == a.UserID && a.Role != "admin" {
 				return apperr.Forbidden("you cannot approve your own time")
+			}
+			if in.Action == "approve" && e.OvertimeHours > 0 && pol.OvertimeApproval == "admin_pmo" && !tenantWide[a.Role] {
+				return apperr.Forbidden("entry " + e.WorkItemKey + " " + e.Date + " has overtime: admins or PMO approve it")
 			}
 			if in.Action == "approve" {
 				_, err = tx.Exec(ctx, `UPDATE time_entry SET status = 'approved', approved_at = now(), approved_by = $2, updated_at = now() WHERE id = $1`, e.ID, nilIfEmpty(a.UserID))

@@ -565,3 +565,12 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .tp-confirm p { margin: 0; }
 .tp-confirm label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .ts-closed .ts-input:disabled { background: transparent; border-color: transparent; }
+/* Overtime (ADR 0044) */
+.ts-ot-row th { color: #b26a00; font-weight: 500; }
+.ts-ot-badge { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #fff1dc; color: #8a5200; font-size: 11px; line-height: 16px; }
+.ts-ot-text { color: #b26a00; }
+.tp-overtime { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 12px 16px; align-items: end; }
+.tp-overtime label { display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: 13px; }
+.tp-overtime .tp-check { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+.tp-overtime p { grid-column: 1 / -1; margin: 0; }
+@media (prefers-color-scheme: dark) { .ts-ot-badge { background: #3a2a10; color: #f2b45c; } }
