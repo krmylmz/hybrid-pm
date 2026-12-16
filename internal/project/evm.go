@@ -20,17 +20,19 @@ import (
 //   - BAC: the baseline's planned cost (sum of each item's own cost).
 //   - PV(t): each item's own baselined cost spread evenly over the working
 //     days of its baselined dates (project calendar); a milestone's at its date.
-//   - EV(t): each baselined item's own cost x its percent complete now
+//   - EV(t): each baselined item's own cost x its percent complete on day t
 //     (percent_complete, else 100 % when the status is done, else 0 %).
+//     Today and later use the item's current values; earlier days use the
+//     progress history (progress_snapshot, ADR 0041): the last snapshot on
+//     or before t, 0 % when there is none yet.
 //     Work added after the baseline has no budget, so it earns nothing.
 //   - AC(t): approved time entries up to t, at the cost recorded on them
 //     (snapshot), converted to the project currency with the manual FX table.
 //   - SV = EV - PV, CV = EV - AC, SPI = EV/PV, CPI = EV/AC,
 //     EAC = BAC/CPI, ETC = EAC - AC, VAC = BAC - EAC, TCPI = (BAC-EV)/(BAC-AC).
 //
-// EV is known only for the status date: percent complete has no history yet,
-// so the S-curve (FR-805) has PV over the whole plan, AC up to the status
-// date and EV as one point.
+// The S-curve (FR-805) has PV over the whole plan and AC and EV up to the
+// status date.
 
 // EVItem is one work item's earned value figures.
 type EVItem struct {
@@ -53,7 +55,7 @@ type EVPoint struct {
 	Date string   `json:"date"`
 	PV   float64  `json:"pv"`
 	AC   *float64 `json:"ac"` // up to the status date
-	EV   *float64 `json:"ev"` // only at the status date
+	EV   *float64 `json:"ev"` // up to the status date
 }
 
 // EarnedValue is a project's earned value analysis on a status date.
@@ -98,6 +100,24 @@ type evProgress struct {
 	percent         float64 // 0..1
 }
 
+// progSnap is an item's percent complete (0..1) at the end of a day.
+type progSnap struct {
+	day     schedule.Day
+	percent float64
+}
+
+// percentAt is the last snapshot on or before t (hist sorted by day).
+func percentAt(hist []progSnap, t schedule.Day) float64 {
+	v := 0.0
+	for _, h := range hist {
+		if h.day > t {
+			break
+		}
+		v = h.percent
+	}
+	return v
+}
+
 // acEntry is the cost of approved time on one item and day, project currency.
 type acEntry struct {
 	itemID string
@@ -134,8 +154,15 @@ func math4(v float64) float64 { return math.Round(v*10000) / 10000 }
 // computeEV is the pure part of earned value. items holds the current
 // progress of every work item of the project (deleted ones too) by id;
 // order is the current tree order for rows not in the baseline.
-func computeEV(cal *schedule.Calendar, status schedule.Day, base []evBase, items map[string]evProgress, order []string, acs []acEntry) EarnedValue {
+func computeEV(cal *schedule.Calendar, status, today schedule.Day, base []evBase, items map[string]evProgress, order []string, acs []acEntry, hist map[string][]progSnap) EarnedValue {
 	out := EarnedValue{StatusDate: status.String(), Items: []EVItem{}, Series: []EVPoint{}}
+	// pctOn: an item's percent complete on day t.
+	pctOn := func(id string, t schedule.Day) float64 {
+		if t >= today {
+			return items[id].percent
+		}
+		return percentAt(hist[id], t)
+	}
 	acBy := map[string]float64{}
 	for _, e := range acs {
 		if e.day <= status {
@@ -152,10 +179,11 @@ func computeEV(cal *schedule.Calendar, status schedule.Day, base []evBase, items
 		last = max(last, b.finish)
 		pr := items[b.id]
 		bs, bf := b.start.String(), b.finish.String()
+		pc := pctOn(b.id, status)
 		it := EVItem{ID: b.id, Key: pr.key, WBS: b.wbs, Title: b.title, InBaseline: true,
-			BaselineStart: &bs, BaselineFinish: &bf, PercentComplete: round2(pr.percent * 100),
+			BaselineStart: &bs, BaselineFinish: &bf, PercentComplete: round2(pc * 100),
 			BAC: b.cost, PV: round2(b.cost * plannedShare(cal, b.start, b.finish, status)),
-			EV: round2(b.cost * pr.percent), AC: round2(acBy[b.id])}
+			EV: round2(b.cost * pc), AC: round2(acBy[b.id])}
 		out.BAC += it.BAC
 		out.PV += it.PV
 		out.EV += it.EV
@@ -236,13 +264,23 @@ func computeEV(cal *schedule.Calendar, status schedule.Day, base []evBase, items
 		days = append(days, status)
 		slices.Sort(days)
 	}
-	for _, t := range days {
-		p := EVPoint{Date: t.String(), PV: pvAt(t), AC: acAt(t)}
-		if t == status {
-			ev := out.EV
-			p.EV = &ev
+	evAt := func(t schedule.Day) *float64 {
+		if t > status {
+			return nil
 		}
-		out.Series = append(out.Series, p)
+		if t == status {
+			v := out.EV
+			return &v
+		}
+		v := 0.0
+		for _, b := range base {
+			v += round2(b.cost * pctOn(b.id, t))
+		}
+		v = round2(v)
+		return &v
+	}
+	for _, t := range days {
+		out.Series = append(out.Series, EVPoint{Date: t.String(), PV: pvAt(t), AC: acAt(t), EV: evAt(t)})
 	}
 	return out
 }
@@ -315,7 +353,12 @@ func (s *Service) EarnedValue(ctx context.Context, a Actor, projectKey, baseline
 		if err != nil {
 			return err
 		}
-		out = computeEV(cal, status, base, items, order, acs)
+		hist, err := loadProgressHistory(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		today := schedule.Day(time.Now().UTC().Unix() / 86400)
+		out = computeEV(cal, status, today, base, items, order, acs, hist)
 		out.ProjectKey, out.Currency, out.Baseline = p.Key, p.Currency, b
 		out.Warnings = append(out.Warnings, warn...)
 		if fxWarn != "" {
@@ -380,6 +423,32 @@ func loadProgress(ctx context.Context, tx pgx.Tx, projectID string) (map[string]
 		out[id] = evProgress{title: title, percent: percentOf(pct, status)}
 	}
 	return out, order, rows.Err()
+}
+
+// loadProgressHistory reads the project's progress snapshots by item,
+// oldest first (ADR 0041).
+func loadProgressHistory(ctx context.Context, tx pgx.Tx, projectID string) (map[string][]progSnap, error) {
+	rows, err := tx.Query(ctx, `SELECT s.work_item_id, to_char(s.day, 'YYYY-MM-DD'), s.percent_complete, s.status
+		FROM progress_snapshot s JOIN work_item w ON w.id = s.work_item_id
+		WHERE w.project_id = $1 ORDER BY s.day`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]progSnap{}
+	for rows.Next() {
+		var id, day, status string
+		var pct *int
+		if err := rows.Scan(&id, &day, &pct, &status); err != nil {
+			return nil, err
+		}
+		d, err := schedule.ParseDay(day)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], progSnap{day: d, percent: percentOf(pct, status)})
+	}
+	return out, rows.Err()
 }
 
 // percentOf: the reported percent, else 100 % when done, else 0.

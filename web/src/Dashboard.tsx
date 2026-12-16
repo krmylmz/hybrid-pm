@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api, money, type DashboardItem, type ProjectDashboard } from './api'
+import { api, money, type DashboardItem, type ProgressHistory, type ProjectDashboard } from './api'
 import { t, locale, pct, dmy } from './i18n'
+import { ColumnChart } from './charts'
 
 // Project dashboard (FR-801, ADR 0026): progress, milestones, budget vs
 // actual, late and soon-due items, effort and the active sprint.
@@ -59,6 +60,12 @@ function Items({ items, onOpen, empty, late }: { items: DashboardItem[]; onOpen:
 export default function Dashboard({ projectKey, onOpen }: { projectKey: string; onOpen: (key: string) => void }) {
   const [d, setD] = useState<ProjectDashboard | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [hist, setHist] = useState<ProgressHistory | null>(null)
+  useEffect(() => {
+    api<ProgressHistory>('GET', `/projects/${projectKey}/progress-history`)
+      .then(setHist)
+      .catch(() => setHist(null))
+  }, [projectKey])
   useEffect(() => {
     api<ProjectDashboard>('GET', `/projects/${projectKey}/dashboard?today=${localToday()}`)
       .then(setD)
@@ -123,6 +130,23 @@ export default function Dashboard({ projectKey, onOpen }: { projectKey: string; 
           )}
         </div>
       </div>
+      {hist && hist.points.length > 1 && (
+        <div className="viz viz-card" style={{ marginBottom: 16 }}>
+          <h3>{t('Tamamlanma geçmişi')}</h3>
+          <p className="muted small" style={{ margin: '0 0 6px' }}>
+            {hist.weighting === 'hours' ? t('Yaprak işlerin tamamlanma yüzdesi, tahmini saate göre ağırlıklı; haftalık.') : t('Yaprak işlerin ortalama tamamlanma yüzdesi; haftalık.')}
+          </p>
+          <ColumnChart
+            label={t('Tamamlanma geçmişi')}
+            categories={hist.points.map((x) => x.date)}
+            catLabel={(c) => dmy(c).slice(0, 5)}
+            series={[{ key: 'pct', label: t('Tamamlanma'), color: 'var(--series-3)' }]}
+            values={[hist.points.map((x) => x.percent)]}
+            format={(v) => pct(Math.round(v))}
+            height={180}
+          />
+        </div>
+      )}
       <div className="dash-grid">
         <div>
           <h3>{t('Milestone\'lar')}</h3>

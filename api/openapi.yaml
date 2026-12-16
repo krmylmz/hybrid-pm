@@ -3697,6 +3697,50 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /projects/{key}/progress-history:
+    get:
+      tags:
+      - Reports
+      operationId: progressHistory
+      summary: Project percent complete per week from the daily progress snapshots (ADR 0041)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project_key:
+                    type: string
+                  weighting:
+                    type: string
+                    enum:
+                    - hours
+                    - count
+                  leaves:
+                    type: integer
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date:
+                          type: string
+                        percent:
+                          type: number
+                        done:
+                          type: integer
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: hpm_session }
