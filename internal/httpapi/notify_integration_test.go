@@ -6,13 +6,14 @@ import (
 )
 
 type notif struct {
-	ID          string  `json:"id"`
-	Kind        string  `json:"kind"`
-	Title       string  `json:"title"`
-	Body        *string `json:"body"`
-	WorkItemKey *string `json:"work_item_key"`
-	Actor       *string `json:"actor"`
-	ReadAt      *string `json:"read_at"`
+	ID          string         `json:"id"`
+	Kind        string         `json:"kind"`
+	Title       string         `json:"title"`
+	Body        *string        `json:"body"`
+	Params      map[string]any `json:"params"`
+	WorkItemKey *string        `json:"work_item_key"`
+	Actor       *string        `json:"actor"`
+	ReadAt      *string        `json:"read_at"`
 }
 
 type notifPage struct {

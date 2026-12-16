@@ -27,16 +27,19 @@ var emailByDefault = map[string]bool{"mention": true, "assigned": true, "time_re
 
 // Notification is one entry of a user's notification center.
 type Notification struct {
-	ID          string     `json:"id"`
-	Kind        string     `json:"kind"`
-	Title       string     `json:"title"` // subject, e.g. "HPM-42 Login page"
-	Body        *string    `json:"body"`  // detail: comment excerpt, status change, note
-	ProjectKey  *string    `json:"project_key"`
-	WorkItemKey *string    `json:"work_item_key"`
-	ActorID     *string    `json:"actor_id"`
-	Actor       *string    `json:"actor"` // display name
-	CreatedAt   time.Time  `json:"created_at"`
-	ReadAt      *time.Time `json:"read_at"`
+	ID    string  `json:"id"`
+	Kind  string  `json:"kind"`
+	Title string  `json:"title"` // subject, e.g. "HPM-42 Login page"
+	Body  *string `json:"body"`  // detail: comment excerpt, status change, note (Turkish fallback)
+	// Params: data of a system-worded notification (ADR 0042), for the
+	// client to word in its language; nil for user-written ones.
+	Params      map[string]any `json:"params"`
+	ProjectKey  *string        `json:"project_key"`
+	WorkItemKey *string        `json:"work_item_key"`
+	ActorID     *string        `json:"actor_id"`
+	Actor       *string        `json:"actor"` // display name
+	CreatedAt   time.Time      `json:"created_at"`
+	ReadAt      *time.Time     `json:"read_at"`
 }
 
 // NotificationPage is the list plus the unread badge count.
@@ -75,6 +78,7 @@ type note struct {
 	kind      string
 	title     string
 	body      *string
+	params    map[string]any // ADR 0042
 	projectID string
 	itemID    string
 	dedupe    string // optional: one notification per user and key
@@ -114,10 +118,10 @@ func notify(ctx context.Context, tx pgx.Tx, a Actor, users []string, n note) err
 	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO notification (tenant_id, user_id, kind, title, body, project_id, work_item_id, actor_id,
-			in_app, email_state, dedupe_key)
+			in_app, email_state, dedupe_key, params)
 		SELECT app.current_tenant(), u.id, $2, $3, $4, $5, $6, $7,
 			coalesce(p.in_app, true),
-			CASE WHEN coalesce(p.email, $8) THEN 'pending' ELSE 'none' END, $9
+			CASE WHEN coalesce(p.email, $8) THEN 'pending' ELSE 'none' END, $9, $10
 		FROM app_user u
 		LEFT JOIN notification_pref p ON p.user_id = u.id AND p.kind = $2
 		WHERE u.id = ANY($1::uuid[]) AND u.status = 'active' AND u.kind = 'human'
@@ -126,7 +130,7 @@ func notify(ctx context.Context, tx pgx.Tx, a Actor, users []string, n note) err
 				OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = $5 AND m.user_id = u.id))
 		ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
 		users, n.kind, n.title, n.body, nilIfEmpty(n.projectID), nilIfEmpty(n.itemID), nilIfEmpty(a.UserID),
-		emailByDefault[n.kind], nilIfEmpty(n.dedupe))
+		emailByDefault[n.kind], nilIfEmpty(n.dedupe), n.params)
 	return err
 }
 
@@ -202,6 +206,7 @@ func onItemChanged(ctx context.Context, tx pgx.Tx, a Actor, before, after WorkIt
 	n := itemNote("status", after)
 	change := name(before.Status) + " → " + name(after.Status)
 	n.body = &change
+	n.params = map[string]any{"from": name(before.Status), "to": name(after.Status)}
 	return notify(ctx, tx, a, to, n)
 }
 
@@ -232,7 +237,8 @@ func onTimeRejected(ctx context.Context, tx pgx.Tx, a Actor, e TimeEntry, projec
 		return nil
 	}
 	n := note{kind: "time_rejected", title: clip(e.WorkItemKey+" "+e.WorkItemTitle+" · "+e.Date, 300),
-		body: &reason, projectID: projectID, itemID: e.WorkItemID}
+		body: &reason, projectID: projectID, itemID: e.WorkItemID,
+		params: map[string]any{"item": clip(e.WorkItemKey+" "+e.WorkItemTitle, 280), "date": e.Date}}
 	return notify(ctx, tx, a, []string{*owner}, n)
 }
 
@@ -248,7 +254,7 @@ func (s *Service) ListNotifications(ctx context.Context, a Actor, unreadOnly boo
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT n.id, n.kind, n.title, n.body, p.key, p.key || '-' || w.seq, n.actor_id, u.display_name, n.created_at, n.read_at
+			SELECT n.id, n.kind, n.title, n.body, p.key, p.key || '-' || w.seq, n.actor_id, u.display_name, n.created_at, n.read_at, n.params
 			FROM notification n
 			LEFT JOIN project p ON p.id = n.project_id
 			LEFT JOIN work_item w ON w.id = n.work_item_id
@@ -262,7 +268,7 @@ func (s *Service) ListNotifications(ctx context.Context, a Actor, unreadOnly boo
 		for rows.Next() {
 			var n Notification
 			if err := rows.Scan(&n.ID, &n.Kind, &n.Title, &n.Body, &n.ProjectKey, &n.WorkItemKey, &n.ActorID, &n.Actor,
-				&n.CreatedAt, &n.ReadAt); err != nil {
+				&n.CreatedAt, &n.ReadAt, &n.Params); err != nil {
 				return err
 			}
 			page.Items = append(page.Items, n)

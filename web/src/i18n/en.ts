@@ -1093,6 +1093,9 @@ const en: Record<string, string> = {
   'Tamamlanma geçmişi': 'Completion history',
   'Yaprak işlerin tamamlanma yüzdesi, tahmini saate göre ağırlıklı; haftalık.': 'Percent complete of the leaf items, weighted by estimated hours; weekly.',
   'Yaprak işlerin ortalama tamamlanma yüzdesi; haftalık.': 'Average percent complete of the leaf items; weekly.',
+  'Son tarih: {date}': 'Due: {date}',
+  'Tarih: {date}': 'Date: {date}',
+  '{level}: bütçenin {pct} kadarı kullanıldı (eşik {threshold})': '{level}: {pct} of the budget used (threshold {threshold})',
 }
 
 export default en

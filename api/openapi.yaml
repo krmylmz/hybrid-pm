@@ -5440,7 +5440,12 @@ components:
           type:
           - string
           - 'null'
-          description: 'detail: comment excerpt, status change, note'
+          description: 'detail: comment excerpt, status change, note (Turkish fallback when params is set)'
+        params:
+          type:
+          - object
+          - 'null'
+          description: 'data of a system-worded notification for the client to word in its language (ADR 0042): status {from,to}, deadline_soon / milestone_soon {date}, budget_threshold {level,pct,threshold}, time_submitted {who,project,from,to,entries,hours}, time_approved {entries,hours}, time_rejected {item,date}'
         project_key:
           type:
           - string

@@ -57,7 +57,7 @@ func TestRemindersAndEmail(t *testing.T) {
 		t.Fatalf("dev reminders (%d new): %+v", n, p)
 	}
 	for _, x := range p.Items {
-		if x.Kind == "deadline_soon" && (*x.WorkItemKey != soon.Key || x.Body == nil || *x.Body != "2027-03-03") {
+		if x.Kind == "deadline_soon" && (*x.WorkItemKey != soon.Key || x.Body == nil || *x.Body != "2027-03-03" || x.Params["date"] != "2027-03-03") {
 			t.Fatalf("deadline reminder: %+v", x)
 		}
 	}
@@ -66,7 +66,7 @@ func TestRemindersAndEmail(t *testing.T) {
 		t.Fatalf("pm reminders: %+v", p)
 	}
 	for _, x := range p.Items {
-		if x.Kind == "budget_threshold" && (x.Body == nil || !strings.HasPrefix(*x.Body, "red: 200 %")) {
+		if x.Kind == "budget_threshold" && (x.Body == nil || !strings.HasPrefix(*x.Body, "red: 200 %") || x.Params["level"] != "red") {
 			t.Fatalf("budget alert: %+v", x)
 		}
 	}
