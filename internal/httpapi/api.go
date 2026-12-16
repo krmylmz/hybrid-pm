@@ -256,6 +256,14 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/projects/{key}/dashboard", a.projectDashboard)
 	// Effort report (FR-804) and downloads (FR-807): ?format=csv|xlsx.
 	h("GET /api/v1/reports/effort", a.effortReport)
+	h("GET /api/v1/reports/projects", a.projectStatusReport)
+	// Raise your hand (ADR 0039): the help pool everyone in a project sees.
+	h("GET /api/v1/help-requests", a.listHelpRequests)
+	h("GET /api/v1/help-requests/count", a.helpRequestCount)
+	h("POST /api/v1/work-items/{ref}/help-requests", a.raiseHand)
+	h("POST /api/v1/help-requests/{id}/take", a.takeHelpRequest)
+	h("POST /api/v1/help-requests/{id}/resolve", a.closeHelpRequest(true))
+	h("POST /api/v1/help-requests/{id}/cancel", a.closeHelpRequest(false))
 	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
 	// MS Project XML (FR-1004): import {xml, dry_run} (managers), export as a file.
 	h("POST /api/v1/projects/{key}/import/msproject", a.importMSProject)

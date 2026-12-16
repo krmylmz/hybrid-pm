@@ -110,6 +110,12 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   up to 3 of person/project/item/activity/week/month; scope all (admin/pmo), managed (pm), own.
   `internal/export` — dependency-free CSV (BOM, formula-safe) and minimal XLSX writer (FR-807);
   `?format=csv|xlsx` on the report and `GET /projects/{key}/work-items/export`. Web `Reports.tsx`.
+- Reports (ADR 0038): `Reports.tsx` = tabs (`web/src/reports/`): Proje durumu (`GET /reports/projects`,
+  `project/statusreport.go`, per-project dashboard figures), Efor, Kaynak kullanımı (capacity), Yardım talepleri.
+  Charts in `web/src/charts.tsx` (SVG, no deps: `ColumnChart`, `BarList`, `Donut`, `Tiles`), palette on `.viz`.
+- `internal/project/help.go` — raise your hand (ADR 0039): `help_request` open → in_progress → resolved/cancelled,
+  pool `GET /help-requests` (everyone who sees the project), take / resolve / cancel, notifications
+  `help_raised` / `help_taken` / `help_resolved`. Web `Help.tsx` (pool, nav badge), `RaiseHand.tsx` (item panel).
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
   ADR 0018): lines on the project or a work item add up through the tree; planned = planned
   labor cost (ADR 0013), actual = approved time cost snapshot; per-project warn/alert

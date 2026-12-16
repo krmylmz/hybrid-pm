@@ -18,12 +18,12 @@ import (
 
 // NotificationKinds lists every kind in display order.
 var NotificationKinds = []string{"mention", "assigned", "comment", "status", "time_submitted", "time_approved", "time_rejected",
-	"deadline_soon", "milestone_soon", "budget_threshold"}
+	"deadline_soon", "milestone_soon", "budget_threshold", "help_raised", "help_taken", "help_resolved"}
 
 // emailByDefault: kinds that go out by e-mail when the user has no
 // preference row. Chatty kinds (comment, status) stay in the app.
 var emailByDefault = map[string]bool{"mention": true, "assigned": true, "time_rejected": true, "time_submitted": true,
-	"deadline_soon": true, "milestone_soon": true, "budget_threshold": true}
+	"deadline_soon": true, "milestone_soon": true, "budget_threshold": true, "help_raised": true}
 
 // Notification is one entry of a user's notification center.
 type Notification struct {
