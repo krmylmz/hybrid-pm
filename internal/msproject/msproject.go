@@ -36,7 +36,7 @@ type Task struct {
 	WorkHours       float64 // 0 = none
 	PercentComplete int
 	Deadline        string
-	ConstraintType  string // asap, must_start_on, start_no_earlier_than, finish_no_later_than
+	ConstraintType  string // asap, alap, must_start_on, must_finish_on, start/finish_no_earlier/later_than
 	ConstraintDate  string
 	Notes           string
 	Links           []Link // predecessors of this task
@@ -96,11 +96,11 @@ type xmlLink struct {
 var linkTypes = map[int]string{0: "FF", 1: "FS", 2: "SF", 3: "SS"}
 var linkCodes = map[string]int{"FF": 0, "FS": 1, "SF": 2, "SS": 3}
 
-// MS Project constraint codes; the four we schedule with map, the rest
-// become ASAP with a warning.
-var constraintNames = map[int]string{0: "asap", 2: "must_start_on", 4: "start_no_earlier_than", 7: "finish_no_later_than"}
-var constraintCodes = map[string]int{"asap": 0, "must_start_on": 2, "start_no_earlier_than": 4, "finish_no_later_than": 7}
-var constraintLabels = map[int]string{1: "As Late As Possible", 3: "Must Finish On", 5: "Start No Later Than", 6: "Finish No Earlier Than"}
+// MS Project constraint codes (ConstraintType).
+var constraintNames = map[int]string{0: "asap", 1: "alap", 2: "must_start_on", 3: "must_finish_on",
+	4: "start_no_earlier_than", 5: "start_no_later_than", 6: "finish_no_earlier_than", 7: "finish_no_later_than"}
+var constraintCodes = map[string]int{"asap": 0, "alap": 1, "must_start_on": 2, "must_finish_on": 3,
+	"start_no_earlier_than": 4, "start_no_later_than": 5, "finish_no_earlier_than": 6, "finish_no_later_than": 7}
 
 var durRe = regexp.MustCompile(`^-?PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$`)
 
@@ -182,15 +182,15 @@ func Parse(data []byte) (File, error) {
 		if x.ConstraintType != nil {
 			if name, ok := constraintNames[*x.ConstraintType]; ok {
 				t.ConstraintType = name
-				if name != "asap" {
+				if name != "asap" && name != "alap" {
 					t.ConstraintDate = day(x.ConstraintDate)
 					if t.ConstraintDate == "" {
+						f.Warnings = append(f.Warnings, fmt.Sprintf("%q: constraint %s has no date, imported as ASAP", t.Name, name))
 						t.ConstraintType = "asap"
 					}
 				}
 			} else {
-				f.Warnings = append(f.Warnings, fmt.Sprintf("%q: constraint %q is not supported, imported as ASAP",
-					t.Name, constraintLabels[*x.ConstraintType]))
+				f.Warnings = append(f.Warnings, fmt.Sprintf("%q: unknown constraint code %d, imported as ASAP", t.Name, *x.ConstraintType))
 			}
 		}
 		for _, l := range x.Links {
@@ -295,7 +295,7 @@ func Write(name, start string, tasks []Task) ([]byte, error) {
 			x.Summary = 1
 		}
 		x.ConstraintType = constraintCodes[t.ConstraintType]
-		if x.ConstraintType != 0 {
+		if t.ConstraintDate != "" {
 			x.ConstraintDate = at(t.ConstraintDate, false)
 		}
 		for _, l := range t.Links {

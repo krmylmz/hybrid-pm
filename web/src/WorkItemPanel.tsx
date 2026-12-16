@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { api, upload, type Activity, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
+import { api, upload, CONSTRAINT_TYPES, type Activity, type ConstraintType, type Dependency, type WorkItem, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
 import { t, locale, colName } from './i18n'
+import { CONSTRAINT_LABEL, DEP_LABEL } from './constraints'
 
 type Tab = 'details' | 'comments' | 'activity'
 
@@ -152,6 +153,10 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
                   {item.start_date ?? '—'} – {item.finish_date ?? '—'}
                   {item.duration_days !== null && t(' · {duration_days} gün', { duration_days: item.duration_days })}
                 </dd>
+                <dt>{t('Kısıt')}</dt>
+                <dd>
+                  <ConstraintField key={item.updated_at} item={item} disabled={!canWrite} onSave={(b) => void patch(b)} />
+                </dd>
                 {(
                   [
                     ['estimate_hours', t('Tahmin (sa)'), item.estimate_hours],
@@ -163,6 +168,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
                   <NumField key={f} label={label} value={v} stamp={item.updated_at} disabled={!canWrite} onSave={(s) => void patch({ [f]: num(s) })} />
                 ))}
               </dl>
+              <Links item={item} projectKey={projectKey} canWrite={canWrite} onChanged={onChanged} />
               <h4>{t('Açıklama')}</h4>
               <textarea className="wp-desc" aria-label={t('Açıklama')} rows={5} defaultValue={item.description ?? ''} key={`x-${item.updated_at}`} disabled={!canWrite} placeholder={canWrite ? t('Açıklama ekleyin…') : ''} onBlur={(e) => e.target.value !== (item.description ?? '') && void patch({ description: e.target.value || null })} />
               <Checklist itemRef={itemRef} canWrite={canWrite} />
@@ -174,6 +180,152 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
         </>
       )}
     </aside>
+  )
+}
+
+// ConstraintField edits the scheduling constraint: the type, and the date
+// for every type but ASAP/ALAP. A dated type waits for its date.
+function ConstraintField({ item, disabled, onSave }: { item: WorkItemDetail; disabled: boolean; onSave: (b: Record<string, unknown>) => void }) {
+  const [typ, setTyp] = useState<ConstraintType>(item.constraint_type)
+  const dated = typ !== 'asap' && typ !== 'alap'
+  return (
+    <span className="wp-constraint">
+      <select aria-label={t('Kısıt')} value={typ} disabled={disabled} onChange={(e) => {
+        const v = e.target.value as ConstraintType
+        setTyp(v)
+        if (v === 'asap' || v === 'alap') onSave({ constraint_type: v, constraint_date: null })
+        else if (item.constraint_date) onSave({ constraint_type: v, constraint_date: item.constraint_date })
+      }}>
+        {CONSTRAINT_TYPES.map((c) => (
+          <option key={c} value={c}>
+            {CONSTRAINT_LABEL[c]}
+          </option>
+        ))}
+      </select>
+      {dated && (
+        <input type="date" aria-label={t('Kısıt tarihi')} defaultValue={item.constraint_date ?? ''} key={`c-${item.updated_at}-${typ}`} disabled={disabled} required onBlur={(e) => e.target.value && (e.target.value !== item.constraint_date || typ !== item.constraint_type) && onSave({ constraint_type: typ, constraint_date: e.target.value })} />
+      )}
+    </span>
+  )
+}
+
+// Links lists the item's predecessors and successors (FR-207): type and lag
+// are edited in place, new links pick an item of the project by key or title.
+function Links({ item, projectKey, canWrite, onChanged }: { item: WorkItemDetail; projectKey: string; canWrite: boolean; onChanged: () => void }) {
+  const [deps, setDeps] = useState<Dependency[] | null>(null)
+  const [items, setItems] = useState<WorkItem[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [adding, setAdding] = useState<{ side: 'pred' | 'succ'; ref: string; type: Dependency['type']; lag: string } | null>(null)
+  const load = useCallback(() => {
+    api<{ items: Dependency[] }>('GET', `/projects/${projectKey}/dependencies`)
+      .then((r) => setDeps(r.items.filter((d) => d.predecessor_id === item.id || d.successor_id === item.id)))
+      .catch((e: Error) => setError(e.message))
+  }, [projectKey, item.id])
+  useEffect(load, [load])
+  useEffect(() => {
+    if (!adding || items.length) return
+    api<{ items: WorkItem[] }>('GET', `/projects/${projectKey}/work-items`)
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]))
+  }, [adding, items.length, projectKey])
+  const title = new Map(items.map((w) => [w.id, w.title]))
+
+  async function run(fn: () => Promise<unknown>) {
+    setError(null)
+    try {
+      await fn()
+      load()
+      onChanged()
+      return true
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      return false
+    }
+  }
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    if (!adding) return
+    const ref = adding.ref.split(' ')[0].trim().toUpperCase()
+    const body = { predecessor: adding.side === 'pred' ? ref : item.id, successor: adding.side === 'pred' ? item.id : ref, type: adding.type, lag_days: Number(adding.lag) || 0 }
+    if (await run(() => api('POST', `/projects/${projectKey}/dependencies`, body))) setAdding(null)
+  }
+
+  const side = (kind: 'pred' | 'succ') => {
+    const rows = (deps ?? []).filter((d) => (kind === 'pred' ? d.successor_id === item.id : d.predecessor_id === item.id))
+    return (
+      <div className="wp-links">
+        <h5>{kind === 'pred' ? t('Öncüller') : t('Ardıllar')}</h5>
+        {rows.length === 0 && <p className="muted small">{t('Yok')}</p>}
+        {rows.map((d) => {
+          const other = kind === 'pred' ? { id: d.predecessor_id, key: d.predecessor_key, project: d.predecessor_project } : { id: d.successor_id, key: d.successor_key, project: d.successor_project }
+          return (
+            <div key={d.id} className="wp-link">
+              <span className="bl-key" title={title.get(other.id) ?? ''}>
+                {other.key}
+                {d.external && <span className="muted"> · {other.project}</span>}
+              </span>
+              <select aria-label={t('Bağlantı türü')} value={d.type} disabled={!canWrite || d.external} onChange={(e) => void run(() => api('PATCH', `/dependencies/${d.id}`, { type: e.target.value }))}>
+                {(['FS', 'SS', 'FF', 'SF'] as const).map((x) => (
+                  <option key={x} value={x}>
+                    {DEP_LABEL[x]}
+                  </option>
+                ))}
+              </select>
+              <input type="number" step="1" size={4} aria-label={t('Gecikme (iş günü)')} title={t('Gecikme (iş günü); eksi değer öne çeker')} defaultValue={d.lag_days} key={`${d.id}-${d.lag_days}`} disabled={!canWrite} onBlur={(e) => Number(e.target.value) !== d.lag_days && void run(() => api('PATCH', `/dependencies/${d.id}`, { lag_days: Number(e.target.value) || 0 }))} />
+              {canWrite && (
+                <button className="link" aria-label={t('Bağlantıyı sil')} onClick={() => void run(() => api('DELETE', `/dependencies/${d.id}`))}>
+                  ✕
+                </button>
+              )}
+            </div>
+          )
+        })}
+        {canWrite && adding?.side !== kind && (
+          <button className="link" onClick={() => setAdding({ side: kind, ref: '', type: 'FS', lag: '0' })}>
+            {kind === 'pred' ? t('+ Öncül ekle') : t('+ Ardıl ekle')}
+          </button>
+        )}
+        {adding?.side === kind && (
+          <form className="wp-link" onSubmit={(e) => void add(e)}>
+            <input list={`wp-items-${kind}`} aria-label={t('İş')} placeholder={t('Anahtar veya başlık')} value={adding.ref} autoFocus required onChange={(e) => setAdding({ ...adding, ref: e.target.value })} />
+            <datalist id={`wp-items-${kind}`}>
+              {items
+                .filter((w) => w.id !== item.id)
+                .map((w) => (
+                  <option key={w.id} value={`${w.key} ${w.title}`} />
+                ))}
+            </datalist>
+            <select aria-label={t('Bağlantı türü')} value={adding.type} onChange={(e) => setAdding({ ...adding, type: e.target.value as Dependency['type'] })}>
+              {(['FS', 'SS', 'FF', 'SF'] as const).map((x) => (
+                <option key={x} value={x}>
+                  {DEP_LABEL[x]}
+                </option>
+              ))}
+            </select>
+            <input type="number" step="1" size={4} aria-label={t('Gecikme (iş günü)')} value={adding.lag} onChange={(e) => setAdding({ ...adding, lag: e.target.value })} />
+            <button type="submit">{t('Ekle')}</button>
+            <button type="button" className="link" onClick={() => setAdding(null)}>
+              {t('Vazgeç')}
+            </button>
+          </form>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <section className="wp-deps">
+      <h4>{t('Bağımlılıklar')}</h4>
+      {error && <p className="error" role="alert">{error}</p>}
+      {deps === null ? (
+        <p className="muted">{t('Yükleniyor…')}</p>
+      ) : (
+        <>
+          {side('pred')}
+          {side('succ')}
+        </>
+      )}
+    </section>
   )
 }
 

@@ -108,6 +108,43 @@ func TestComputeScheduleConstraintsAndCycles(t *testing.T) {
 	}
 }
 
+func TestComputeScheduleMoreConstraints(t *testing.T) {
+	start, _ := schedule.ParseDay("2027-01-04") // Monday
+	items := []WorkItem{
+		{ID: "a", Key: "HPM-1", WBS: "1", Type: "task", DurationDays: ip(5), ConstraintType: "asap"},
+		// Finish no earlier than Wed 6th: 2 days -> Tue..Wed.
+		{ID: "f", Key: "HPM-2", WBS: "2", Type: "task", DurationDays: ip(2), ConstraintType: "finish_no_earlier_than", ConstraintDate: sp("2027-01-06")},
+		// Must finish on Thu 7th after A (ends Fri 8th): missed, negative float.
+		{ID: "m", Key: "HPM-3", WBS: "3", Type: "task", DurationDays: ip(1), ConstraintType: "must_finish_on", ConstraintDate: sp("2027-01-07")},
+		// As late as possible: slides to the project's last day.
+		{ID: "l", Key: "HPM-4", WBS: "4", Type: "task", DurationDays: ip(1), ConstraintType: "alap"},
+		// Start no later than Mon 4th with no links: met.
+		{ID: "s", Key: "HPM-5", WBS: "5", Type: "task", DurationDays: ip(1), ConstraintType: "start_no_later_than", ConstraintDate: sp("2027-01-04")},
+	}
+	deps := []Dependency{{PredecessorID: "a", SuccessorID: "m", Type: "FF"}}
+	res, err := computeSchedule(Project{Key: "HPM"}, start, schedule.StandardCalendar(), items, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]ScheduledItem{}
+	for _, it := range res.Items {
+		got[it.Key] = it
+	}
+	check := func(k, s, f string, warn int) {
+		t.Helper()
+		if g := got[k]; g.StartDate != s || g.FinishDate != f || len(g.Warnings) != warn {
+			t.Errorf("%s: %s..%s %v, want %s..%s with %d warnings", k, g.StartDate, g.FinishDate, g.Warnings, s, f, warn)
+		}
+	}
+	check("HPM-2", "2027-01-05", "2027-01-06", 0)
+	check("HPM-3", "2027-01-08", "2027-01-08", 1)
+	check("HPM-4", "2027-01-08", "2027-01-08", 0)
+	check("HPM-5", "2027-01-04", "2027-01-04", 0)
+	if got["HPM-3"].TotalFloat != -1 || !got["HPM-1"].Critical {
+		t.Errorf("must finish on float: %+v", got["HPM-3"])
+	}
+}
+
 // 50 phases x 100 tasks, chained inside each phase plus phase-to-phase
 // links: about 5k items and 10k leaf links after summary expansion.
 func BenchmarkComputeSchedule5k(b *testing.B) {

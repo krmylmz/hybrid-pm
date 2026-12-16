@@ -106,8 +106,10 @@ type WorkItemPatch struct {
 var (
 	itemTypes = map[string]bool{"phase": true, "epic": true, "feature": true, "story": true,
 		"task": true, "subtask": true, "bug": true, "milestone": true}
-	constraintTypes = map[string]bool{"asap": true, "start_no_earlier_than": true,
-		"finish_no_later_than": true, "must_start_on": true}
+	// Scheduling constraints, as in MS Project (FR-1004). asap and alap
+	// carry no date; the others need one.
+	constraintTypes = map[string]bool{"asap": true, "alap": true, "must_start_on": true, "must_finish_on": true,
+		"start_no_earlier_than": true, "start_no_later_than": true, "finish_no_earlier_than": true, "finish_no_later_than": true}
 	statusRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	itemRefRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,9})-([1-9][0-9]{0,17})$`)
 )
@@ -256,17 +258,22 @@ func getItem(ctx context.Context, tx pgx.Tx, ref string, forUpdate bool) (WorkIt
 	return w, err
 }
 
-// checkConstraint validates a scheduling constraint: asap has no date,
-// every other type needs one.
+const constraintList = "one of asap, alap, must_start_on, must_finish_on, start_no_earlier_than, start_no_later_than, finish_no_earlier_than, finish_no_later_than"
+
+// undatedConstraint reports constraint types that carry no date.
+func undatedConstraint(typ string) bool { return typ == "asap" || typ == "alap" }
+
+// checkConstraint validates a scheduling constraint: asap and alap have no
+// date, every other type needs one.
 func checkConstraint(typ string, date *string) error {
 	if !constraintTypes[typ] {
-		return apperr.Invalid("constraint_type", "one of asap, start_no_earlier_than, finish_no_later_than, must_start_on")
+		return apperr.Invalid("constraint_type", constraintList)
 	}
 	if err := checkDate("constraint_date", date); err != nil {
 		return err
 	}
-	if (typ == "asap") != (date == nil) {
-		return apperr.Invalid("constraint_date", "required with every constraint_type except asap, and not allowed with asap")
+	if undatedConstraint(typ) != (date == nil) {
+		return apperr.Invalid("constraint_date", "required with every constraint_type except asap and alap, and not allowed with them")
 	}
 	return nil
 }
@@ -497,15 +504,15 @@ func patchSets(in WorkItemPatch) (update, error) {
 	}
 	if in.ConstraintType.Set || in.ConstraintDate.Set {
 		if in.ConstraintType.Set && (!in.ConstraintType.Valid || !constraintTypes[in.ConstraintType.V]) {
-			return u, apperr.Invalid("constraint_type", "one of asap, start_no_earlier_than, finish_no_later_than, must_start_on")
+			return u, apperr.Invalid("constraint_type", constraintList)
 		}
 		if err := checkOptDate("constraint_date", in.ConstraintDate); err != nil {
 			return u, err
 		}
 		if in.ConstraintType.Set {
 			u.set("constraint_type", "", in.ConstraintType.V)
-			if in.ConstraintType.V == "asap" && !in.ConstraintDate.Set {
-				u.set("constraint_date", "::date", nil) // asap carries no date
+			if undatedConstraint(in.ConstraintType.V) && !in.ConstraintDate.Set {
+				u.set("constraint_date", "::date", nil) // asap and alap carry no date
 			}
 		}
 		if in.ConstraintDate.Set {

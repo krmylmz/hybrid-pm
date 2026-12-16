@@ -277,6 +277,13 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .wp-desc, .wp-new-comment textarea, .wp-comments textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .wp-panel h4 { margin: 16px 0 6px; font-size: 13px; }
 .wp-check, .wp-files, .wp-comments, .wp-history { list-style: none; padding: 0; margin: 0 0 8px; }
+.wp-constraint { display: flex; gap: 6px; flex-wrap: wrap; }
+.wp-constraint select { max-width: 100%; }
+.wp-links h5 { margin: 8px 0 4px; font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.wp-link { display: flex; gap: 6px; align-items: center; margin: 3px 0; flex-wrap: wrap; }
+.wp-link .bl-key { min-width: 72px; }
+.wp-link input[list] { flex: 1; min-width: 160px; }
+.small { font-size: 12px; }
 .wp-check li, .wp-files li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
 .wp-check .done { text-decoration: line-through; color: var(--text-muted); }
 .wp-comments li, .wp-history > li { padding: 8px 0; border-bottom: 1px solid var(--border); }

@@ -20,7 +20,8 @@ import (
 // Leaves of the work breakdown are the scheduled tasks. A summary item
 // (one with children) spans its children: its dates roll up (earliest
 // start, latest finish), a link to or from a summary applies to all of its
-// leaves, and a start constraint on a summary applies to all of its leaves.
+// leaves, and start-no-earlier, finish caps and alap on a summary apply to
+// all of its leaves.
 
 // ScheduledItem is one row of a computed schedule.
 type ScheduledItem struct {
@@ -342,34 +343,64 @@ func computeSchedule(p Project, start schedule.Day, cal *schedule.Calendar, item
 	}
 	n := buildNetwork(items, deps)
 
-	// Start constraints: an item's own, or the latest of its ancestors'.
-	// must_start_on is scheduled as start-no-earlier-than and flagged when
-	// the network pushes it later; finish_no_later_than and deadline are
-	// checked after the run (the engine does not schedule backwards).
-	notBefore := map[string]schedule.Day{}
-	for _, w := range items { // tree order: parents first
-		var nb *schedule.Day
-		if w.ParentID != nil {
-			if d, ok := notBefore[*w.ParentID]; ok {
-				nb = &d
-			}
+	// Constraints (as in MS Project). Start-no-earlier (snet, mso), the
+	// finish cap (fnlt, mfo) and alap also apply to all leaves under a
+	// summary; finish-no-earlier and the start cap only to the item's own
+	// bar. Must-start/finish-on are a floor plus a cap: when the network
+	// pushes them later the item gets negative float and a warning.
+	type bounds struct {
+		notBefore, finishNotBefore, startNotAfter, finishNotAfter *schedule.Day
+		alap                                                       bool
+	}
+	cons := map[string]bounds{}
+	later := func(a *schedule.Day, b schedule.Day) *schedule.Day {
+		if a == nil || b > *a {
+			return &b
 		}
-		if w.ConstraintDate != nil && (w.ConstraintType == "start_no_earlier_than" || w.ConstraintType == "must_start_on") {
+		return a
+	}
+	earlier := func(a *schedule.Day, b schedule.Day) *schedule.Day {
+		if a == nil || b < *a {
+			return &b
+		}
+		return a
+	}
+	for _, w := range items { // tree order: parents first
+		var b bounds
+		if w.ParentID != nil {
+			pb := cons[*w.ParentID]
+			b.notBefore, b.finishNotAfter, b.alap = pb.notBefore, pb.finishNotAfter, pb.alap
+		}
+		if w.ConstraintType == "alap" {
+			b.alap = true
+		}
+		if w.ConstraintDate != nil {
 			d, err := schedule.ParseDay(*w.ConstraintDate)
 			if err != nil {
 				return out, err
 			}
-			if nb == nil || d > *nb {
-				nb = &d
+			switch w.ConstraintType {
+			case "start_no_earlier_than":
+				b.notBefore = later(b.notBefore, d)
+			case "must_start_on":
+				b.notBefore, b.startNotAfter = later(b.notBefore, d), earlier(b.startNotAfter, d)
+			case "start_no_later_than":
+				b.startNotAfter = earlier(b.startNotAfter, d)
+			case "finish_no_earlier_than":
+				b.finishNotBefore = later(b.finishNotBefore, d)
+			case "must_finish_on":
+				b.finishNotBefore, b.finishNotAfter = later(b.finishNotBefore, d), earlier(b.finishNotAfter, d)
+			case "finish_no_later_than":
+				b.finishNotAfter = earlier(b.finishNotAfter, d)
 			}
 		}
-		if nb != nil {
-			notBefore[w.ID] = *nb
-		}
+		cons[w.ID] = b
 	}
 	for i := range n.tasks {
-		if d, ok := notBefore[n.tasks[i].ID]; ok {
-			n.tasks[i].NotBefore = &d
+		if b, ok := cons[n.tasks[i].ID]; ok {
+			n.tasks[i].NotBefore, n.tasks[i].FinishNotBefore = b.notBefore, b.finishNotBefore
+			n.tasks[i].StartNotAfter, n.tasks[i].FinishNotAfter = b.startNotAfter, b.finishNotAfter
+			n.tasks[i].ALAP = b.alap
 		}
 	}
 
@@ -460,6 +491,18 @@ func computeSchedule(p Project, start schedule.Day, cal *schedule.Calendar, item
 			case "must_start_on":
 				if it.StartDate != *w.ConstraintDate {
 					it.Warnings = append(it.Warnings, "must_start_on "+*w.ConstraintDate+" not met: dependencies push the start to "+it.StartDate)
+				}
+			case "must_finish_on":
+				if it.FinishDate != *w.ConstraintDate {
+					it.Warnings = append(it.Warnings, "must_finish_on "+*w.ConstraintDate+" not met: the finish is "+it.FinishDate)
+				}
+			case "start_no_later_than":
+				if it.StartDate > *w.ConstraintDate {
+					it.Warnings = append(it.Warnings, "start_no_later_than "+*w.ConstraintDate+" missed: the start is "+it.StartDate)
+				}
+			case "finish_no_earlier_than":
+				if it.FinishDate < *w.ConstraintDate {
+					it.Warnings = append(it.Warnings, "finish_no_earlier_than "+*w.ConstraintDate+" not met: the finish is "+it.FinishDate)
 				}
 			case "finish_no_later_than":
 				if it.FinishDate > *w.ConstraintDate {

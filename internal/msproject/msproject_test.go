@@ -21,9 +21,10 @@ const sample = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
       <Work>PT60H0M0S</Work><PercentComplete>50</PercentComplete><Notes>With key users</Notes>
       <ConstraintType>4</ConstraintType><ConstraintDate>2027-01-04T08:00:00</ConstraintDate></Task>
     <Task><UID>3</UID><ID>3</ID><Name>Spec</Name><OutlineLevel>2</OutlineLevel><Duration>PT36H0M0S</Duration>
-      <ConstraintType>6</ConstraintType><Deadline>2027-01-20T17:00:00</Deadline>
+      <ConstraintType>6</ConstraintType><ConstraintDate>2027-01-15T17:00:00</ConstraintDate><Deadline>2027-01-20T17:00:00</Deadline>
       <PredecessorLink><PredecessorUID>2</PredecessorUID><Type>1</Type><LinkLag>9600</LinkLag><LagFormat>7</LagFormat></PredecessorLink></Task>
     <Task><UID>4</UID><ID>4</ID><Name>Sign-off</Name><OutlineLevel>1</OutlineLevel><Milestone>1</Milestone><Duration>PT0H0M0S</Duration>
+      <ConstraintType>3</ConstraintType>
       <PredecessorLink><PredecessorUID>1</PredecessorUID><Type>3</Type></PredecessorLink></Task>
     <Task><UID>5</UID><ID>5</ID><IsNull>1</IsNull></Task>
   </Tasks>
@@ -42,15 +43,16 @@ func TestParse(t *testing.T) {
 		ws.ConstraintType != "start_no_earlier_than" || ws.ConstraintDate != "2027-01-04" || ws.Notes != "With key users" {
 		t.Fatalf("workshops: %+v", ws)
 	}
-	// 36 h = 4.5 days -> 5; unsupported constraint -> ASAP + warning; lag 9600 tenths of a minute = 2 days.
-	if spec.DurationDays != 5 || spec.ConstraintType != "asap" || spec.Deadline != "2027-01-20" ||
+	// 36 h = 4.5 days -> 5; finish no earlier than kept; lag 9600 tenths of a minute = 2 days.
+	if spec.DurationDays != 5 || spec.ConstraintType != "finish_no_earlier_than" || spec.ConstraintDate != "2027-01-15" || spec.Deadline != "2027-01-20" ||
 		len(spec.Links) != 1 || spec.Links[0] != (Link{Pred: 2, Type: "FS", LagDays: 2}) {
 		t.Fatalf("spec: %+v", spec)
 	}
-	if !ms.Milestone || ms.DurationDays != 0 || ms.Links[0].Type != "SS" {
+	// Must finish on without a date -> ASAP + warning.
+	if !ms.Milestone || ms.DurationDays != 0 || ms.Links[0].Type != "SS" || ms.ConstraintType != "asap" {
 		t.Fatalf("milestone: %+v", ms)
 	}
-	if len(f.Warnings) != 1 || !strings.Contains(f.Warnings[0], "Finish No Earlier Than") {
+	if len(f.Warnings) != 1 || !strings.Contains(f.Warnings[0], "must_finish_on has no date") {
 		t.Fatalf("warnings: %v", f.Warnings)
 	}
 }

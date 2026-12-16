@@ -3638,7 +3638,7 @@ components:
       enum: [phase, epic, feature, story, task, subtask, bug, milestone]
     ConstraintType:
       type: string
-      enum: [asap, start_no_earlier_than, finish_no_later_than, must_start_on]
+      enum: [asap, alap, must_start_on, must_finish_on, start_no_earlier_than, start_no_later_than, finish_no_earlier_than, finish_no_later_than]
       default: asap
     DepType: { type: string, enum: [FS, SS, FF, SF], default: FS }
     Dependency:
@@ -3674,7 +3674,7 @@ components:
         critical: { type: boolean }
         parent_id: { type: [string, "null"], format: uuid }
         deadline: { type: [string, "null"], format: date }
-        warnings: { type: array, items: { type: string }, description: "must_start_on not met, finish_no_later_than or deadline missed" }
+        warnings: { type: array, items: { type: string }, description: "a constraint not met (must start/finish on, start/finish no earlier/later than) or deadline missed" }
     ScheduleResult:
       type: object
       properties:
