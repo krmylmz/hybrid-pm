@@ -81,6 +81,8 @@ type TimesheetRow struct {
 	RemainingHours *float64    `json:"remaining_hours"`
 	CanWrite       bool        `json:"can_write"`
 	Entries        []TimeEntry `json:"entries"`
+	// BilledUntil: the project's time up to this day is billed (ADR 0045).
+	BilledUntil *string `json:"billed_until"`
 }
 
 // Timesheet is the caller's week, Monday to Sunday.
@@ -279,7 +281,7 @@ func getEntry(ctx context.Context, tx pgx.Tx, id string, forUpdate bool) (TimeEn
 // ownEntry loads one of the caller's own entries for a change; only
 // draft and rejected entries change.
 func ownEntry(ctx context.Context, tx pgx.Tx, a Actor, id string) (TimeEntry, error) {
-	e, _, owner, err := getEntry(ctx, tx, id, true)
+	e, projectID, owner, err := getEntry(ctx, tx, id, true)
 	if err != nil {
 		return e, err
 	}
@@ -292,7 +294,10 @@ func ownEntry(ctx context.Context, tx pgx.Tx, a Actor, id string) (TimeEntry, er
 	case "approved":
 		return e, apperr.Conflict("time_approved", "approved time is locked")
 	}
-	return e, checkOpenDay(ctx, tx, e.Date)
+	if err := checkOpenDay(ctx, tx, e.Date); err != nil {
+		return e, err
+	}
+	return e, checkUnbilled(ctx, tx, projectID, e.Date)
 }
 
 func entryByID(ctx context.Context, tx pgx.Tx, id string) (TimeEntry, error) {
@@ -337,6 +342,9 @@ func (s *Service) CreateTimeEntry(ctx context.Context, a Actor, in TimeEntryCrea
 			return err
 		}
 		if err := checkOpenDay(ctx, tx, in.Date); err != nil {
+			return err
+		}
+		if err := checkUnbilled(ctx, tx, w.projectID, in.Date); err != nil {
 			return err
 		}
 		res, err := myResource(ctx, tx, a, true)
@@ -461,7 +469,8 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitR
 		}
 		tag, err := tx.Exec(ctx, `UPDATE time_entry SET status = 'submitted', submitted_at = now(), rejected_note = NULL, updated_at = now()
 			WHERE resource_id = $1 AND entry_date BETWEEN $2::date AND $2::date + 6 AND status IN ('draft', 'rejected')
-			  AND NOT EXISTS (SELECT 1 FROM time_period p WHERE p.closed AND p.month = date_trunc('month', entry_date)::date)`,
+			  AND NOT EXISTS (SELECT 1 FROM time_period p WHERE p.closed AND p.month = date_trunc('month', entry_date)::date)
+			  AND NOT EXISTS (SELECT 1 FROM work_item w WHERE w.id = time_entry.work_item_id AND entry_date <= app.billed_until(w.project_id))`,
 			res, start.Format(time.DateOnly))
 		if err != nil {
 			return err
@@ -665,9 +674,18 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 		})
 		pids := map[string]bool{}
 		out.Approvers = []ProjectApprovers{}
+		billed := map[string]*string{}
 		for _, id := range order {
-			out.Rows = append(out.Rows, *rows[id])
 			pid := projectOf[id]
+			b, ok := billed[pid]
+			if !ok {
+				if err := tx.QueryRow(ctx, `SELECT to_char(app.billed_until($1), 'YYYY-MM-DD')`, pid).Scan(&b); err != nil {
+					return err
+				}
+				billed[pid] = b
+			}
+			rows[id].BilledUntil = b
+			out.Rows = append(out.Rows, *rows[id])
 			if pids[pid] {
 				continue
 			}
@@ -740,6 +758,9 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 				return err
 			}
 			if err := checkOpenDay(ctx, tx, e.Date); err != nil {
+				return err
+			}
+			if err := checkUnbilled(ctx, tx, projectID, e.Date); err != nil {
 				return err
 			}
 			if e.Status != "submitted" {

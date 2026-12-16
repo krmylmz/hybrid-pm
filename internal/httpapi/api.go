@@ -271,6 +271,15 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/time-periods/{month}/reopen", a.reopenTimePeriod)
 	h("GET /api/v1/time-policy", a.getTimePolicy)
 	h("PUT /api/v1/time-policy", a.updateTimePolicy)
+	// Progress billing / hakediş (ADR 0045).
+	h("GET /api/v1/projects/{key}/billing", a.projectBilling)
+	h("PUT /api/v1/projects/{key}/contract", a.setContract)
+	h("POST /api/v1/projects/{key}/billings", a.createBilling)
+	h("PATCH /api/v1/billings/{id}", a.updateBilling)
+	h("DELETE /api/v1/billings/{id}", a.deleteBilling)
+	h("POST /api/v1/billings/{id}/approve", a.approveBilling)
+	h("POST /api/v1/projects/{key}/cost-entries", a.createCostEntry)
+	h("DELETE /api/v1/cost-entries/{id}", a.deleteCostEntry)
 	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
 	// MS Project XML (FR-1004): import {xml, dry_run} (managers), export as a file.
 	h("POST /api/v1/projects/{key}/import/msproject", a.importMSProject)

@@ -3870,6 +3870,251 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /projects/{key}/billing:
+    get:
+      tags:
+      - Billing
+      operationId: projectBilling
+      summary: Contract, billing plan with planned vs actual figures, today, other costs (project managers; ADR 0045)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectBilling'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/contract:
+    put:
+      tags:
+      - Billing
+      operationId: setContract
+      summary: Create or replace the project contract (project managers)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Contract'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/billings:
+    post:
+      tags:
+      - Billing
+      operationId: createBilling
+      summary: Add a billing (advance / progress / final) to the plan
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingInput'
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /billings/{id}:
+    patch:
+      tags:
+      - Billing
+      operationId: updateBilling
+      summary: Change a planned billing (merge patch)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Billing
+      operationId: deleteBilling
+      summary: Remove a planned billing
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /billings/{id}/approve:
+    post:
+      tags:
+      - Billing
+      operationId: approveBilling
+      summary: Approve a billing (admin / PMO, earliest first); freezes its figures and closes time and costs up to its date; 409 billing_has_open_time unless force
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/cost-entries:
+    post:
+      tags:
+      - Billing
+      operationId: createCostEntry
+      summary: Record another actual cost (licence, hardware, travel, subcontract, other)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CostEntryInput'
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostEntry'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /cost-entries/{id}:
+    delete:
+      tags:
+      - Billing
+      operationId: deleteCostEntry
+      summary: Remove a cost entry that is not billed yet
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: hpm_session }
@@ -3890,6 +4135,115 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    ContractInput:
+      type: object
+      required: [contract_value]
+      properties:
+        contract_value: { type: number }
+        currency: { type: string, description: default the project currency }
+        man_days: { type: [number, "null"] }
+        target_day_rate: { type: [number, "null"], description: target resource cost per man-day }
+        other_costs: { type: number, description: planned licences and other costs }
+        hours_per_day: { type: number, description: default 8 }
+        start_date: { type: [string, "null"] }
+        end_date: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+    Contract:
+      allOf:
+      - $ref: '#/components/schemas/ContractInput'
+      - type: object
+        properties:
+          planned_labor: { type: [number, "null"] }
+          planned_cost: { type: [number, "null"] }
+          planned_margin: { type: [number, "null"] }
+          planned_margin_pct: { type: [number, "null"] }
+    BillingFigures:
+      type: object
+      properties:
+        cutoff: { type: string }
+        billed: { type: number }
+        billed_pct: { type: number }
+        complete_pct: { type: [number, "null"] }
+        earned: { type: [number, "null"] }
+        over_billed: { type: [number, "null"] }
+        planned_man_days: { type: [number, "null"] }
+        actual_man_days: { type: number }
+        pending_man_days: { type: number }
+        labor_cost: { type: number }
+        other_cost: { type: number }
+        cost: { type: number }
+        planned_cost: { type: [number, "null"] }
+        cost_variance: { type: [number, "null"] }
+        avg_day_rate: { type: [number, "null"] }
+        margin: { type: number }
+        forecast_cost: { type: [number, "null"] }
+        forecast_margin: { type: [number, "null"] }
+        warnings: { type: array, items: { type: string } }
+    BillingInput:
+      type: object
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [advance, progress, final] }
+        percent: { type: number, description: share of the contract value }
+        due_date: { type: string }
+        milestone: { type: [string, "null"], description: work item id or key }
+        note: { type: [string, "null"] }
+    Billing:
+      type: object
+      properties:
+        id: { type: string }
+        seq: { type: integer }
+        name: { type: string }
+        kind: { type: string, enum: [advance, progress, final] }
+        percent: { type: number }
+        amount: { type: number }
+        due_date: { type: string }
+        milestone_id: { type: [string, "null"] }
+        milestone: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+        status: { type: string, enum: [planned, approved] }
+        approved_at: { type: [string, "null"], format: date-time }
+        approved_by: { type: [string, "null"] }
+        figures:
+          oneOf:
+          - $ref: '#/components/schemas/BillingFigures'
+          - type: "null"
+    CostEntryInput:
+      type: object
+      required: [date, category, description, amount]
+      properties:
+        date: { type: string }
+        category: { type: string, enum: [license, hardware, travel, subcontract, other] }
+        description: { type: string }
+        amount: { type: number }
+        currency: { type: string }
+    CostEntry:
+      allOf:
+      - $ref: '#/components/schemas/CostEntryInput'
+      - type: object
+        properties:
+          id: { type: string }
+          created_by: { type: [string, "null"] }
+          created_at: { type: string, format: date-time }
+          locked: { type: boolean }
+    ProjectBilling:
+      type: object
+      properties:
+        project_key: { type: string }
+        contract:
+          oneOf:
+          - $ref: '#/components/schemas/Contract'
+          - type: "null"
+        billings: { type: array, items: { $ref: "#/components/schemas/Billing" } }
+        today:
+          oneOf:
+          - $ref: '#/components/schemas/BillingFigures'
+          - type: "null"
+        billed_until: { type: [string, "null"] }
+        percent_sum: { type: number }
+        costs: { type: array, items: { $ref: "#/components/schemas/CostEntry" } }
+        can_manage: { type: boolean }
+        can_approve: { type: boolean }
     TimePolicy:
       type: object
       properties:
@@ -6317,6 +6671,9 @@ components:
     TimesheetRow:
       type: object
       properties:
+        billed_until:
+          type: [string, "null"]
+          description: the project's time up to this day is billed (ADR 0045)
         work_item_id:
           type: string
         key:

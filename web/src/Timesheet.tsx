@@ -28,6 +28,7 @@ function explain(err: unknown): string {
     if (err.field === 'note') return t('Reddetmek için bir gerekçe yazın.')
     if (err.code === 'time_submitted') return t('Bu kayıt onay bekliyor; değiştirilemez.')
     if (err.code === 'time_approved') return t('Onaylanmış zaman kilitlidir.')
+    if (err.code === 'billing_closed') return t('Bu gün projenin onaylanmış bir hakediş dönemine ait; zaman artık değiştirilemez.')
     if (err.code === 'period_closed') return t('Bu ayın zaman girişi kapatıldı; kayıt eklenemez, değiştirilemez ya da onaylanamaz.')
     if (err.status === 403) return t('Bu işlem için yetkiniz yok (kendi zamanınızı onaylayamazsınız).')
   }
@@ -199,7 +200,7 @@ export default function Timesheet() {
                       const es = row.entries.filter((e) => e.date === d)
                       return (
                         <td key={d} className={sheet.closed[i] ? 'num ts-closed' : 'num'}>
-                          <Cell row={row} day={d} entries={es} closed={sheet.closed[i]} approver={approvers.get(row.project_key)} onCommit={(entry, v) => setCell(row, d, entry, v)} />
+                          <Cell row={row} day={d} entries={es} closed={sheet.closed[i] || (!!row.billed_until && d <= row.billed_until)} approver={approvers.get(row.project_key)} onCommit={(entry, v) => setCell(row, d, entry, v)} />
                         </td>
                       )
                     })}

@@ -445,6 +445,8 @@ func mapDBError(err error) error {
 			return apperr.Invalid(pg.ConstraintName, "violates a rule: %s", pg.ConstraintName)
 		case "HP001": // closed time period (migration 0023)
 			return apperr.Conflict("period_closed", pg.Message)
+		case "HP002": // billed time / costs, approved billing (migration 0025)
+			return apperr.Conflict("billing_closed", pg.Message)
 		case "23503": // foreign_key_violation
 			return apperr.Invalid(pg.ConstraintName, "refers to a row that does not exist")
 		}
