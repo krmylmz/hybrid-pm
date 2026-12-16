@@ -45,7 +45,7 @@ type Issue struct {
 
 // File is a parsed export.
 type File struct {
-	Issues   []Issue
+	Issues  []Issue
 	Ignored []string // header names that were not used
 	Notes   []importlog.Note
 }
