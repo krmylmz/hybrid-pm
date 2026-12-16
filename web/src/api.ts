@@ -615,7 +615,7 @@ export type EffortReport = {
 }
 
 // Notifications (FR-901..FR-903).
-export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold'
+export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold' | 'help_raised' | 'help_taken' | 'help_resolved'
 export type AppNotification = {
   id: string
   kind: NotificationKind
@@ -643,6 +643,9 @@ export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   deadline_soon: t('Son tarih yaklaşıyor'),
   milestone_soon: t('Kilometre taşı yaklaşıyor'),
   budget_threshold: t('Bütçe eşiği aşıldı'),
+  help_raised: t('Yardım istendi'),
+  help_taken: t('Yardım talebiniz üstlenildi'),
+  help_resolved: t('Yardım talebi çözüldü'),
 }
 
 // API tokens and service accounts (FR-1002).
@@ -658,4 +661,43 @@ export type ApiToken = {
   expires_at: string
   last_used_at: string | null
   revoked_at: string | null
+}
+
+// Project status report (FR-802, ADR 0038).
+export type ProjectStatusRow = {
+  project: Project & { health: 'green' | 'amber' | 'red' | null }
+  currency: string
+  progress: ProjectDashboard['progress']
+  late_count: number
+  at_risk_count: number
+  budget: (NonNullable<ProjectDashboard['budget']> & { level: string }) | null
+  next_milestone: DashboardItem | null
+  open_help_requests: number
+}
+export type ProjectStatusReport = { today: string; projects: ProjectStatusRow[]; truncated: boolean }
+
+// Raise your hand (ADR 0039).
+export type HelpUrgency = 'normal' | 'high' | 'blocker'
+export type HelpRequest = {
+  id: string
+  project_key: string
+  project_name: string
+  work_item_id: string
+  work_item_key: string
+  work_item_title: string
+  requested_by: string
+  requester: string
+  message: string
+  urgency: HelpUrgency
+  status: 'open' | 'in_progress' | 'resolved' | 'cancelled'
+  helper_id: string | null
+  helper: string | null
+  taken_at: string | null
+  closed_by: string | null
+  closed_at: string | null
+  resolution: string | null
+  created_at: string
+  mine: boolean
+  can_take: boolean
+  can_close: boolean
 }

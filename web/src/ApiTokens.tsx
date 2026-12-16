@@ -63,8 +63,7 @@ export default function ApiTokens({ me }: { me: Me }) {
   }
 
   return (
-    <div className="card wide-card">
-      <h2>{t('API token\'ları')}</h2>
+    <div className="settings-panel">
       <p className="muted">
         {t('Betikler ve entegrasyonlar')}{' '}<code>{'Authorization: Bearer <token>'}</code>{' '}{t('başlığıyla API\'yi kullanır. Token, sahibinin yetkileriyle çalışır; "okuma" kapsamı yalnızca veri okur.')}
       </p>

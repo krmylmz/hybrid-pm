@@ -256,6 +256,14 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/projects/{key}/dashboard", a.projectDashboard)
 	// Effort report (FR-804) and downloads (FR-807): ?format=csv|xlsx.
 	h("GET /api/v1/reports/effort", a.effortReport)
+	h("GET /api/v1/reports/projects", a.projectStatusReport)
+	// Raise your hand (ADR 0039): the help pool everyone in a project sees.
+	h("GET /api/v1/help-requests", a.listHelpRequests)
+	h("GET /api/v1/help-requests/count", a.helpRequestCount)
+	h("POST /api/v1/work-items/{ref}/help-requests", a.raiseHand)
+	h("POST /api/v1/help-requests/{id}/take", a.takeHelpRequest)
+	h("POST /api/v1/help-requests/{id}/resolve", a.closeHelpRequest(true))
+	h("POST /api/v1/help-requests/{id}/cancel", a.closeHelpRequest(false))
 	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
 	// MS Project XML (FR-1004): import {xml, dry_run} (managers), export as a file.
 	h("POST /api/v1/projects/{key}/import/msproject", a.importMSProject)
@@ -570,15 +578,24 @@ func (a *api) me(w http.ResponseWriter, r *http.Request) {
 // updateMe changes the caller's own settings; for now the language.
 func (a *api) updateMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Locale string `json:"locale"`
+		Locale      *string `json:"locale"`
+		DisplayName *string `json:"display_name"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
-	if err := a.auth.SetLocale(r.Context(), p, in.Locale); err != nil {
-		a.fail(w, r, err)
-		return
+	if in.Locale != nil {
+		if err := a.auth.SetLocale(r.Context(), p, *in.Locale); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	if in.DisplayName != nil {
+		if err := a.auth.SetDisplayName(r.Context(), p, *in.DisplayName); err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	a.writeMe(w, r, http.StatusOK, p)
 }

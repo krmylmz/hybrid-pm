@@ -5,6 +5,7 @@ import AcceptInvite from './AcceptInvite'
 import Projects from './Projects'
 import Portfolio from './Portfolio'
 import Reports from './Reports'
+import HelpPool from './Help'
 import ResourceHub from './ResourceHub'
 import ResetPassword from './ResetPassword'
 import Settings from './Settings'
@@ -20,6 +21,7 @@ const NAV = [
   { id: 'my-work', label: t('İşlerim') },
   { id: 'projects', label: t('Projeler') },
   { id: 'portfolio', label: t('Portföy') },
+  { id: 'help', label: t('Yardım havuzu') },
   { id: 'resources', label: t('Kaynaklar') },
   { id: 'reports', label: t('Raporlar') },
   { id: 'settings', label: t('Ayarlar') },
@@ -87,13 +89,31 @@ export default function App() {
     )
   if (me === undefined) return null
   if (me === null) return <Login key={notice} onSignedIn={(m) => setMe(adoptLang(m))} notice={notice} />
-  return <Shell me={me} onSignedOut={() => setMe(null)} />
+  return <Shell me={me} onMe={setMe} onSignedOut={() => setMe(null)} />
 }
 
-function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
+function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSignedOut: () => void }) {
   const [active, setActive] = useState<NavId>('projects')
   const [myTab, setMyTab] = useState<{ tab: MyWorkTab; n: number } | null>(null)
   const [pending, setPending] = useState(0)
+  const [hands, setHands] = useState(0)
+
+  // Hands up in the caller's projects: a badge on Yardım havuzu (ADR 0039).
+  const loadHands = useCallback(() => {
+    if (!me.user.id) return
+    api<{ active: number }>('GET', '/help-requests/count')
+      .then((r) => setHands(r.active))
+      .catch(() => undefined)
+  }, [me.user.id])
+  useEffect(() => {
+    loadHands()
+    const timer = window.setInterval(loadHands, 60_000)
+    window.addEventListener('hpm:help', loadHands)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('hpm:help', loadHands)
+    }
+  }, [loadHands])
 
   // Time waiting for the caller's approval: a badge on İşlerim (pilot feedback).
   const loadPending = useCallback(() => {
@@ -153,6 +173,11 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
                   {pending}
                 </span>
               )}
+              {n.id === 'help' && hands > 0 && (
+                <span className="badge" title={t('{n} açık yardım talebi', { n: hands })}>
+                  {hands}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -186,10 +211,12 @@ function Shell({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
           <Portfolio me={me} />
         ) : active === 'resources' && me.user.id ? (
           <ResourceHub me={me} />
+        ) : active === 'help' && me.user.id ? (
+          <HelpPool onCount={loadHands} />
         ) : active === 'reports' && me.user.id ? (
           <Reports />
         ) : active === 'settings' && me.user.id ? (
-          <Settings me={me} />
+          <Settings me={me} onMe={onMe} />
         ) : (
           <section className="placeholder">
             <p>{t('Bu ekran henüz geliştirilmedi. Kapsam ve öncelik için gereksinim dokümanına bakın.')}</p>

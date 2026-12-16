@@ -24,9 +24,7 @@ export default function NotificationPrefs() {
   }
 
   return (
-    <div className="card">
-      <h2>{t('Bildirim tercihleri')}</h2>
-      <p className="muted">{t('Hangi olaylardan uygulama içinde ve e-postayla haberdar olacağınızı seçin.')}</p>
+    <div className="settings-panel">
       {error && <p className="error" role="alert">{error}</p>}
       <table className="grid prefs">
         <thead>

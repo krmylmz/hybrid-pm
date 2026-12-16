@@ -53,8 +53,7 @@ export default function FXRates({ me }: { me: Me }) {
   }
 
   return (
-    <div className="card wide-card">
-      <h2>{t('Döviz kurları')}</h2>
+    <div className="settings-panel">
       <p className="muted small">
         {t('Ana para birimi {base}, raporlama para birimi {reporting_currency}. Maliyet hesapları ilgili günde ya da ondan önceki en yakın kuru kullanır; ters yöndeki kur da geçerlidir (1 EUR = 36 TRY girildiyse TRY → EUR için de kullanılır). Kur yoksa tutar çevrilmez ve uyarı verilir.', { base, reporting_currency: me.tenant.reporting_currency })}
       </p>

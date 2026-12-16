@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEv
 import { api, upload, CONSTRAINT_TYPES, type Activity, type ConstraintType, type Dependency, type WorkItem, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
 import { t, locale, colName } from './i18n'
 import { CONSTRAINT_LABEL, DEP_LABEL } from './constraints'
+import { RaiseHand } from './RaiseHand'
 
 type Tab = 'details' | 'comments' | 'activity'
 
@@ -11,8 +12,8 @@ const FIELD_LABEL: Record<string, string> = {
   remaining_hours: t('Kalan (sa)'), story_points: 'SP', percent_complete: t('Tamamlanma %'), sprint_id: t('Sprint'), parent_id: t('Üst öğe'),
   sort_order: t('Sıra'), constraint_type: t('Kısıt'), constraint_date: t('Kısıt tarihi'),
 }
-const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: t('kontrol maddesi'), assignment: 'atama', time_entry: t('zaman girişi'), work_item: t('iş') }
-const ACTION_LABEL: Record<string, string> = { create: 'ekledi', update: t('değiştirdi'), delete: 'sildi', plan: t('sprint planladı') }
+const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: t('kontrol maddesi'), assignment: 'atama', time_entry: t('zaman girişi'), work_item: t('iş'), help_request: t('yardım talebi') }
+const ACTION_LABEL: Record<string, string> = { create: 'ekledi', update: t('değiştirdi'), delete: 'sildi', plan: t('sprint planladı'), take: t('üstlendi'), resolved: t('çözdü'), cancelled: t('geri çekti') }
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v))
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? t('{v} KB', { v: (n / 1024).toFixed(1) }) : t('{v} MB', { v: (n / (1 << 20)).toFixed(1) }))
 const when = (s: string) => new Date(s).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })
@@ -96,6 +97,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
       ) : (
         <>
           <input className="wp-title" aria-label={t('Başlık')} defaultValue={item.title} key={`t-${item.updated_at}`} disabled={!canWrite} onBlur={(e) => e.target.value !== item.title && void patch({ title: e.target.value })} />
+          <RaiseHand itemId={item.id} canWrite={canWrite} />
           <div className="tabs compact" role="tablist">
             {(
               [

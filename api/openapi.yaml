@@ -214,16 +214,16 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
     patch:
       operationId: updateMe
-      summary: Change the caller's own settings; for now the language of the web client and e-mails
+      summary: Change the caller's own settings - language of the web client and e-mails, display name
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [locale]
               properties:
                 locale: { type: string, enum: [tr, en] }
+                display_name: { type: string, maxLength: 200 }
       responses:
         "200":
           description: OK
@@ -3459,6 +3459,244 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /reports/projects:
+    get:
+      tags:
+      - Reports
+      operationId: projectStatusReport
+      summary: Status of every visible project (FR-802) - progress, late items, budget, next milestone, open help requests
+      parameters:
+      - name: portfolio
+        in: query
+        schema:
+          type: string
+        description: portfolio id
+      - name: today
+        in: query
+        schema:
+          type: string
+        description: date, default today (UTC)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectStatusReport'
+        '401':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /help-requests:
+    get:
+      tags:
+      - Help
+      operationId: listHelpRequests
+      summary: The help pool - requests in every project the caller can see (ADR 0039)
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+        description: active (default), closed or all
+      - name: project
+        in: query
+        schema:
+          type: string
+        description: project key
+      - name: since
+        in: query
+        schema:
+          type: string
+        description: created on or after (date)
+      - name: mine
+        in: query
+        schema:
+          type: boolean
+        description: only requests raised or taken by the caller
+      - name: item
+        in: query
+        schema:
+          type: string
+        description: work item id
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /help-requests/count:
+    get:
+      tags:
+      - Help
+      operationId: helpRequestCount
+      summary: Number of active help requests the caller can see
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Error'
+  /work-items/{ref}/help-requests:
+    post:
+      tags:
+      - Help
+      operationId: raiseHand
+      summary: Raise your hand on a work item (write access); notifies the project's managers and the item's watchers
+      parameters:
+      - name: ref
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - message
+              properties:
+                message:
+                  type: string
+                urgency:
+                  type: string
+                  enum:
+                  - normal
+                  - high
+                  - blocker
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /help-requests/{id}/take:
+    post:
+      tags:
+      - Help
+      operationId: takeHelpRequest
+      summary: Take an active request ("I'll help"); not your own
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /help-requests/{id}/resolve:
+    post:
+      tags:
+      - Help
+      operationId: resolveHelpRequest
+      summary: Close as resolved (requester, helper or project manager)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelpClose'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /help-requests/{id}/cancel:
+    post:
+      tags:
+      - Help
+      operationId: cancelHelpRequest
+      summary: Withdraw (requester, helper or project manager)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelpClose'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpRequest'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: hpm_session }
@@ -3479,6 +3717,104 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    HelpRequest:
+      type: object
+      properties:
+        id:
+          type: string
+        project_key:
+          type: string
+        project_name:
+          type: string
+        work_item_id:
+          type: string
+        work_item_key:
+          type: string
+        work_item_title:
+          type: string
+        requested_by:
+          type: string
+        requester:
+          type: string
+        message:
+          type: string
+        urgency:
+          type: string
+          enum:
+          - normal
+          - high
+          - blocker
+        status:
+          type: string
+          enum:
+          - open
+          - in_progress
+          - resolved
+          - cancelled
+        helper_id:
+          type: string
+          nullable: true
+        helper:
+          type: string
+          nullable: true
+        taken_at:
+          type: string
+          format: date-time
+          nullable: true
+        closed_by:
+          type: string
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolution:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        mine:
+          type: boolean
+        can_take:
+          type: boolean
+        can_close:
+          type: boolean
+    HelpClose:
+      type: object
+      properties:
+        resolution:
+          type: string
+    ProjectStatusReport:
+      type: object
+      properties:
+        today:
+          type: string
+        truncated:
+          type: boolean
+        projects:
+          type: array
+          items:
+            type: object
+            properties:
+              project:
+                $ref: '#/components/schemas/Project'
+              currency:
+                type: string
+              progress:
+                type: object
+              late_count:
+                type: integer
+              at_risk_count:
+                type: integer
+              budget:
+                type: object
+                nullable: true
+              next_milestone:
+                type: object
+                nullable: true
+              open_help_requests:
+                type: integer
     Error:
       type: object
       required: [error]
