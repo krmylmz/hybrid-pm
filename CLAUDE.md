@@ -86,7 +86,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/evm.go` — earned value (ADR 0014) against a costed baseline:
   PV spreads each item's `direct_cost` over its baselined working days, EV =
   direct_cost x `percent_complete` (else 100 % if status `done`), AC = approved
-  `time_entry.cost_amount` (snapshot) via FX. EV has no history (one point).
+  `time_entry.cost_amount` (snapshot) via FX. EV(t) reads `progress_snapshot` (ADR 0041: trigger on work_item
+  writes one row per item and UTC day) for days before today; `GET /projects/{key}/progress-history` = weekly % (Özet chart).
 - `internal/project/timesheet.go` — timesheet (ADR 0017): own entries on the caller's
   resource (auto-created), cost snapshot on entry, <= 24 h/day, weekly submit, approval by
   project pm (admin/pmo all; only admin self-approves). Approved rows locked by trigger.
@@ -200,5 +201,4 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
 - FX rates: `internal/project/fx.go`, `GET/PUT /fx-rates`, Settings screen (admin/pmo write).
 - Portfolios/programs: `internal/project/portfolio.go` (ADR 0016), admin/pmo define; Portföy screen.
-- Deferred by RAYS until after phase 1 and 2 testing: percent-complete history (EV curve).
 - Portfolio-level roles and custom permission matrix (FR-107) later.

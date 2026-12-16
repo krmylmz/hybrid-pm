@@ -319,7 +319,6 @@ const en: Record<string, string> = {
   'Tamamlanma yüzdesi girilmemiş öğe, durumu "done" ise %100, değilse %0 sayılır. Baseline\'dan sonra eklenen işin bütçesi olmadığı için kazanılmış değeri de yoktur.': 'An item without a percent complete counts as 100% if its status is "done", else 0%. Work added after the baseline has no budget, so it has no earned value either.',
   'PV planlanan': 'PV planned',
   'AC gerçekleşen': 'AC actual',
-  'EV kazanılmış (durum tarihi)': 'EV earned (status date)',
   'S-eğrisi, {currency}': 'S-curve, {currency}',
   'Karşı para birimi geçerli bir kod olmalı ve ana para biriminden farklı olmalı.': 'The quote currency must be a valid code and differ from the base currency.',
   'Para birimi 3 harfli ISO kodu olmalı (ör. EUR).': 'Currency must be a 3-letter ISO code (e.g. EUR).',
@@ -1090,6 +1089,10 @@ const en: Record<string, string> = {
   'Kısa ad (giriş için)': 'Short name (for sign-in)',
   'Ana para birimi': 'Base currency',
   'Projeler kendi para birimini Künye sekmesinden seçer; tutarlar döviz kurlarıyla çevrilir.': 'Projects pick their own currency on the Project info tab; amounts convert with the exchange rates.',
+  'EV kazanılmış': 'EV earned',
+  'Tamamlanma geçmişi': 'Completion history',
+  'Yaprak işlerin tamamlanma yüzdesi, tahmini saate göre ağırlıklı; haftalık.': 'Percent complete of the leaf items, weighted by estimated hours; weekly.',
+  'Yaprak işlerin ortalama tamamlanma yüzdesi; haftalık.': 'Average percent complete of the leaf items; weekly.',
 }
 
 export default en

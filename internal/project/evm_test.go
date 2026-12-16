@@ -49,7 +49,12 @@ func TestComputeEV(t *testing.T) {
 		{itemID: "b", day: day("2027-01-20"), amount: 999}, // after the status date
 	}
 	// Status: Tue 12 January. PV = 1000 + 2000 x 2/5 = 1800. EV = 1000 + 400 = 1400. AC = 1600.
-	ev := computeEV(cal, day("2027-01-12"), base, items, []string{"a", "b", "new"}, acs)
+	// History: A reported 50 % on the 6th and done on the 8th; B 10 % on the 11th.
+	hist := map[string][]progSnap{
+		"a": {{day: day("2027-01-06"), percent: 0.5}, {day: day("2027-01-08"), percent: 1}},
+		"b": {{day: day("2027-01-11"), percent: 0.1}},
+	}
+	ev := computeEV(cal, day("2027-01-12"), day("2027-01-12"), base, items, []string{"a", "b", "new"}, acs, hist)
 	if ev.BAC != 3000 || ev.PV != 1800 || ev.EV != 1400 || ev.AC != 1600 {
 		t.Fatalf("totals: %+v", ev)
 	}
@@ -71,6 +76,10 @@ func TestComputeEV(t *testing.T) {
 		if p.EV != nil {
 			evAt = p.Date
 		}
+		// EV from the history: 0 on the 3rd, A done = 1000 on the 10th.
+		if (p.Date == "2027-01-03" && (p.EV == nil || *p.EV != 0)) || (p.Date == "2027-01-10" && (p.EV == nil || *p.EV != 1000)) {
+			t.Fatalf("EV history at %s: %v", p.Date, p.EV)
+		}
 		if p.Date > "2027-01-12" && p.AC != nil {
 			t.Fatalf("AC after the status date: %+v", p)
 		}
@@ -84,7 +93,33 @@ func TestComputeEV(t *testing.T) {
 			t.Fatalf("series dates %v", dates)
 		}
 	}
-	if last := ev.Series[len(ev.Series)-1]; last.PV != 3000 {
+	if last := ev.Series[len(ev.Series)-1]; last.PV != 3000 || last.EV != nil {
 		t.Fatalf("PV at finish: %+v", last)
+	}
+
+	// A past status date reads progress from the history: on the 11th A is
+	// done (1000) and B at 10 % (200).
+	past := computeEV(cal, day("2027-01-11"), day("2027-01-12"), base, items, []string{"a", "b", "new"}, acs, hist)
+	if past.EV != 1200 {
+		t.Fatalf("EV on a past status date: %v", past.EV)
+	}
+}
+
+func TestComputeProgress(t *testing.T) {
+	leaves := []progLeaf{{id: "a", weight: 10, current: 1}, {id: "b", weight: 30, current: 0.5}}
+	hist := map[string][]progSnap{
+		"a": {{day: day("2027-01-05"), percent: 0.5}, {day: day("2027-01-12"), percent: 1}},
+		"b": {{day: day("2027-01-12"), percent: 0.2}},
+	}
+	pts := computeProgress(leaves, hist, day("2027-01-04"), day("2027-01-20"))
+	// 4th: nothing yet; 11th: a 50 % = 5/40; 18th: a done, b 20 % = 16/40; 20th (today): current 25/40.
+	want := []ProgressPoint{{"2027-01-04", 0, 0}, {"2027-01-11", 12.5, 0}, {"2027-01-18", 40, 1}, {"2027-01-20", 62.5, 1}}
+	if len(pts) != len(want) {
+		t.Fatalf("points: %+v", pts)
+	}
+	for i := range want {
+		if pts[i] != want[i] {
+			t.Fatalf("point %d: %+v want %+v", i, pts[i], want[i])
+		}
 	}
 }

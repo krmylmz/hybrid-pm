@@ -19,6 +19,16 @@ func (a *api) projectDashboard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// Percent complete over time (ADR 0041).
+func (a *api) progressHistory(w http.ResponseWriter, r *http.Request) {
+	out, err := a.projects.ProjectProgressHistory(r.Context(), actor(r), r.PathValue("key"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 var activityLabel = map[string]string{"analysis": "Analiz", "development": "Geliştirme", "test": "Test", "meeting": "Toplantı", "support": "Destek", "other": "Diğer"}
 
 var dimHeader = map[string]string{"person": "Kişi", "project": "Proje", "item": "İş", "activity": "Etkinlik", "week": "Hafta", "month": "Ay"}

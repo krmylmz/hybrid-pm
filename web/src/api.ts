@@ -701,3 +701,6 @@ export type HelpRequest = {
   can_take: boolean
   can_close: boolean
 }
+
+// Percent complete over time (ADR 0041).
+export type ProgressHistory = { project_key: string; weighting: 'hours' | 'count'; leaves: number; points: { date: string; percent: number; done: number }[] }

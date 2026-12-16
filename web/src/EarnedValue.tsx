@@ -6,8 +6,8 @@ const today = () => new Date().toISOString().slice(0, 10)
 const idx = (v: number | null) => (v === null ? '—' : v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
 // Earned value against a costed baseline (FR-607) with its S-curve (FR-805).
-// Percent complete is edited here; EV has no history yet, so the curve shows
-// PV over the plan, AC up to the status date and EV as one point.
+// Percent complete is edited here and kept per day (ADR 0041), so the curve
+// shows PV over the plan and AC and EV up to the status date.
 export default function EarnedValue({ projectKey, canWrite }: { projectKey: string; canWrite: boolean }) {
   const [baselines, setBaselines] = useState<Baseline[]>([])
   const [baselineID, setBaselineID] = useState('')
@@ -172,7 +172,8 @@ const W = 760
 const H = 260
 const M = { l: 72, r: 48, t: 12, b: 28 }
 
-// S-curve: PV and AC as lines, EV as one marker at the status date.
+// S-curve: PV, AC and EV as lines; EV comes from the progress history
+// (ADR 0041) and ends with a marker at the status date.
 function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
   const [hover, setHover] = useState<number | null>(null)
   const geo = useMemo(() => {
@@ -187,9 +188,11 @@ function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
     const pv = path(series.map((p) => [x(p.date), y(p.pv)]))
     const acPts = series.filter((p) => p.ac !== null)
     const ac = acPts.length > 1 ? path(acPts.map((p) => [x(p.date), y(p.ac!)])) : ''
-    const evPt = series.find((p) => p.ev !== null)
+    const evPts = series.filter((p) => p.ev !== null)
+    const evPt = evPts[evPts.length - 1]
+    const ev = evPts.length > 1 ? path(evPts.map((p) => [x(p.date), y(p.ev!)])) : ''
     const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * top)
-    return { x, y, pv, ac, acLast: acPts[acPts.length - 1], evPt, ticks, last: series[series.length - 1] }
+    return { x, y, pv, ac, ev, acLast: acPts[acPts.length - 1], evPt, ticks, last: series[series.length - 1] }
   }, [series])
   if (!geo) return null
 
@@ -216,8 +219,8 @@ function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
           {t('AC gerçekleşen')}
         </span>
         <span>
-          <i style={{ background: 'var(--series-3)', height: 8, width: 8, borderRadius: 4 }} />
-          {t('EV kazanılmış (durum tarihi)')}
+          <i style={{ background: 'var(--series-3)' }} />
+          {t('EV kazanılmış')}
         </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t('S-eğrisi, {currency}', { currency })} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
@@ -245,6 +248,7 @@ function SCurve({ series, currency }: { series: EVPoint[]; currency: string }) {
             {t('AC')}
           </text>
         )}
+        {geo.ev && <path d={geo.ev} fill="none" stroke="var(--series-3)" strokeWidth={2} strokeLinejoin="round" />}
         {geo.evPt && geo.evPt.ev !== null && (
           <circle cx={geo.x(geo.evPt.date)} cy={geo.y(geo.evPt.ev)} r={5} fill="var(--series-3)" stroke="var(--bg)" strokeWidth={2} />
         )}
