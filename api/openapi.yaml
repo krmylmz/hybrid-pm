@@ -3896,6 +3896,18 @@ components:
         auto_close_day:
           type: [integer, "null"]
           description: on this day (1-28) the previous month closes by itself; null = never
+        overtime_daily_hours:
+          type: [number, "null"]
+          description: normal hours of a working day; null = each person's daily capacity
+        overtime_non_working:
+          type: boolean
+          description: all hours on non-working days are overtime
+        overtime_rate:
+          type: number
+          description: cost multiplier for overtime hours (1-5)
+        overtime_approval:
+          type: string
+          enum: [pm, admin_pmo]
     TimePeriod:
       type: object
       properties:
@@ -3913,6 +3925,7 @@ components:
         approved: { type: integer }
         rejected: { type: integer }
         hours: { type: number }
+        overtime: { type: number }
     TimePeriods:
       type: object
       properties:
@@ -6145,6 +6158,9 @@ components:
     TimeEntry:
       type: object
       properties:
+        overtime_hours:
+          type: number
+          description: part of hours above the normal day (ADR 0044)
         id:
           type: string
         work_item_id:
@@ -6259,6 +6275,11 @@ components:
     Timesheet:
       type: object
       properties:
+        day_overtime:
+          type: array
+          items: { type: number }
+        overtime:
+          type: number
         closed:
           type: array
           items: { type: boolean }

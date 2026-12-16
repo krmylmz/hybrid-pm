@@ -35,6 +35,7 @@ type TimePeriod struct {
 	Approved  int     `json:"approved"`
 	Rejected  int     `json:"rejected"`
 	Hours     float64 `json:"hours"`
+	Overtime  float64 `json:"overtime"` // overtime hours (ADR 0044)
 }
 
 // TimePeriods is a year of months with the tenant's policy.
@@ -47,10 +48,25 @@ type TimePeriods struct {
 // TimePolicy holds the tenant's time entry rules.
 type TimePolicy struct {
 	AutoCloseDay *int `json:"auto_close_day"` // 1-28, null = no automatic close
+	// Overtime (ADR 0044): normal hours of a working day (null = the
+	// resource's daily capacity), non-working days all overtime, cost
+	// multiplier, and who approves entries with overtime.
+	OvertimeDailyHours *float64 `json:"overtime_daily_hours"`
+	OvertimeNonWorking bool     `json:"overtime_non_working"`
+	OvertimeRate       float64  `json:"overtime_rate"`
+	OvertimeApproval   string   `json:"overtime_approval"` // pm, admin_pmo
+}
+
+func defaultPolicy() TimePolicy {
+	return TimePolicy{OvertimeNonWorking: true, OvertimeRate: 1, OvertimeApproval: "pm"}
 }
 
 type TimePolicyPatch struct {
-	AutoCloseDay Opt[int] `json:"auto_close_day"`
+	AutoCloseDay       Opt[int]     `json:"auto_close_day"`
+	OvertimeDailyHours Opt[float64] `json:"overtime_daily_hours"`
+	OvertimeNonWorking Opt[bool]    `json:"overtime_non_working"`
+	OvertimeRate       Opt[float64] `json:"overtime_rate"`
+	OvertimeApproval   Opt[string]  `json:"overtime_approval"`
 }
 
 type PeriodClose struct {
@@ -114,10 +130,11 @@ func closedDays(ctx context.Context, tx pgx.Tx, start time.Time, n int) ([]bool,
 }
 
 func loadPolicy(ctx context.Context, tx pgx.Tx) (TimePolicy, error) {
-	var p TimePolicy
-	err := tx.QueryRow(ctx, `SELECT auto_close_day FROM time_policy`).Scan(&p.AutoCloseDay)
+	p := defaultPolicy()
+	err := tx.QueryRow(ctx, `SELECT auto_close_day, overtime_daily_hours::float8, overtime_non_working, overtime_rate::float8, overtime_approval
+		FROM time_policy`).Scan(&p.AutoCloseDay, &p.OvertimeDailyHours, &p.OvertimeNonWorking, &p.OvertimeRate, &p.OvertimeApproval)
 	if err == pgx.ErrNoRows {
-		return TimePolicy{}, nil
+		return defaultPolicy(), nil
 	}
 	return p, err
 }
@@ -148,11 +165,11 @@ func (s *Service) TimePeriodsOf(ctx context.Context, a Actor, year int, now time
 			e AS (SELECT date_trunc('month', entry_date)::date AS month,
 			        count(*) FILTER (WHERE status = 'draft') AS draft, count(*) FILTER (WHERE status = 'submitted') AS submitted,
 			        count(*) FILTER (WHERE status = 'approved') AS approved, count(*) FILTER (WHERE status = 'rejected') AS rejected,
-			        coalesce(sum(hours), 0)::float8 AS hours
+			        coalesce(sum(hours), 0)::float8 AS hours, coalesce(sum(overtime_hours), 0)::float8 AS overtime
 			      FROM time_entry WHERE entry_date >= make_date($1, 1, 1) AND entry_date < make_date($1 + 1, 1, 1) GROUP BY 1)
 			SELECT to_char(m.month, 'YYYY-MM'), coalesce(p.closed, false), p.closed_at, cu.display_name, coalesce(p.auto, false),
 			       p.reopened_at, ru.display_name, p.reopen_reason,
-			       coalesce(e.draft, 0), coalesce(e.submitted, 0), coalesce(e.approved, 0), coalesce(e.rejected, 0), coalesce(e.hours, 0)
+			       coalesce(e.draft, 0), coalesce(e.submitted, 0), coalesce(e.approved, 0), coalesce(e.rejected, 0), coalesce(e.hours, 0), coalesce(e.overtime, 0)
 			FROM m LEFT JOIN time_period p ON p.month = m.month LEFT JOIN e ON e.month = m.month
 			LEFT JOIN app_user cu ON cu.id = p.closed_by LEFT JOIN app_user ru ON ru.id = p.reopened_by
 			ORDER BY m.month`, year)
@@ -164,10 +181,10 @@ func (s *Service) TimePeriodsOf(ctx context.Context, a Actor, year int, now time
 		for rows.Next() {
 			var p TimePeriod
 			if err := rows.Scan(&p.Month, &p.Closed, &p.ClosedAt, &p.ClosedBy, &p.Auto, &p.ReopenedAt, &p.ReopenedBy, &p.ReopenReason,
-				&p.Draft, &p.Submitted, &p.Approved, &p.Rejected, &p.Hours); err != nil {
+				&p.Draft, &p.Submitted, &p.Approved, &p.Rejected, &p.Hours, &p.Overtime); err != nil {
 				return err
 			}
-			p.Hours = round2(p.Hours)
+			p.Hours, p.Overtime = round2(p.Hours), round2(p.Overtime)
 			p.Ended = p.Month < cur
 			out.Months = append(out.Months, p)
 		}
@@ -275,10 +292,36 @@ func (s *Service) UpdateTimePolicy(ctx context.Context, a Actor, in TimePolicyPa
 			}
 			p.AutoCloseDay = ptrOf(in.AutoCloseDay)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO time_policy (tenant_id, auto_close_day, updated_at, updated_by)
-			VALUES (app.current_tenant(), $1, now(), $2)
-			ON CONFLICT (tenant_id) DO UPDATE SET auto_close_day = $1, updated_at = now(), updated_by = $2`,
-			p.AutoCloseDay, nilIfEmpty(a.UserID)); err != nil {
+		if in.OvertimeDailyHours.Set {
+			if in.OvertimeDailyHours.Valid && (in.OvertimeDailyHours.V <= 0 || in.OvertimeDailyHours.V > 24) {
+				return apperr.Invalid("overtime_daily_hours", "more than 0 and at most 24 hours, or null for each person's daily capacity")
+			}
+			p.OvertimeDailyHours = ptrOf(in.OvertimeDailyHours)
+		}
+		if in.OvertimeNonWorking.Set {
+			if !in.OvertimeNonWorking.Valid {
+				return apperr.Invalid("overtime_non_working", "true or false")
+			}
+			p.OvertimeNonWorking = in.OvertimeNonWorking.V
+		}
+		if in.OvertimeRate.Set {
+			if !in.OvertimeRate.Valid || in.OvertimeRate.V < 1 || in.OvertimeRate.V > 5 {
+				return apperr.Invalid("overtime_rate", "a multiplier from 1 to 5")
+			}
+			p.OvertimeRate = round2(in.OvertimeRate.V)
+		}
+		if in.OvertimeApproval.Set {
+			if !in.OvertimeApproval.Valid || (in.OvertimeApproval.V != "pm" && in.OvertimeApproval.V != "admin_pmo") {
+				return apperr.Invalid("overtime_approval", "pm or admin_pmo")
+			}
+			p.OvertimeApproval = in.OvertimeApproval.V
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO time_policy (tenant_id, auto_close_day, overtime_daily_hours, overtime_non_working,
+				overtime_rate, overtime_approval, updated_at, updated_by)
+			VALUES (app.current_tenant(), $1, $3, $4, $5, $6, now(), $2)
+			ON CONFLICT (tenant_id) DO UPDATE SET auto_close_day = $1, overtime_daily_hours = $3, overtime_non_working = $4,
+				overtime_rate = $5, overtime_approval = $6, updated_at = now(), updated_by = $2`,
+			p.AutoCloseDay, nilIfEmpty(a.UserID), p.OvertimeDailyHours, p.OvertimeNonWorking, p.OvertimeRate, p.OvertimeApproval); err != nil {
 			return err
 		}
 		return audit(ctx, tx, a, "time_policy", "", "update", before, p)
