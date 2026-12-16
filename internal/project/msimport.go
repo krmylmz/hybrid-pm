@@ -39,6 +39,7 @@ func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey strin
 		return res, apperr.Invalid("xml", "the file has no tasks")
 	}
 	res.Warnings = append(res.Warnings, f.Warnings...)
+	ctx = bulk(ctx)
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		p, err := projectFor(ctx, tx, a, projectKey, AccessManage)
 		if err != nil {
@@ -110,6 +111,9 @@ func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey strin
 			}
 		}
 		if err := checkAcyclic(ctx, tx, p.ID); err != nil {
+			return err
+		}
+		if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
 			return err
 		}
 		if dryRun {
