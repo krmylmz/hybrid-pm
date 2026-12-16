@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { api, type Board, type ItemType, type ProjectMember, type Sprint, type WorkItem } from './api'
-import { t, locale, colName } from './i18n'
+import { t, locale, colName, dmy } from './i18n'
 
 const ROW = 34 // px, fixed so the list can be virtualised
 const OVERSCAN = 12
-const COLS = '24px 60px 80px 70px minmax(180px, 1fr) 110px 120px 34px 86px 86px 54px 36px'
+const COLS = '24px 60px 80px 70px minmax(180px, 1fr) 110px 120px 34px 46px 96px 96px 54px 36px'
+
+// Cells that can be edited in place (double-click, or F2 / Enter on the
+// row under the cursor for the title); Tab moves to the next one.
+type Field = 'title' | 'status' | 'assignee_id' | 'priority' | 'duration_days' | 'start_date' | 'finish_date' | 'estimate_hours' | 'story_points'
+const FIELDS: Field[] = ['title', 'status', 'assignee_id', 'priority', 'duration_days', 'start_date', 'finish_date', 'estimate_hours', 'story_points']
 
 // Fast work item list (FR-310): virtualised rows, multi-select (click,
-// Shift range, Ctrl/Cmd toggle, keyboard) and a bulk edit bar that sends
-// one all-or-nothing request.
+// Shift range, Ctrl/Cmd toggle, keyboard), a bulk edit bar that sends one
+// all-or-nothing request, and in-place cell editing (pilot feedback).
 export default function ItemList({
   projectKey,
   items,
@@ -40,6 +45,7 @@ export default function ItemList({
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [editing, setEditing] = useState<{ id: string; field: Field } | null>(null)
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -61,6 +67,31 @@ export default function ItemList({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  // Summaries roll their dates and duration up from their children.
+  const parents = useMemo(() => new Set(items.map((w) => w.parent_id).filter((x): x is string => !!x)), [items])
+  const editable = (w: WorkItem, f: Field) => canWrite && !((f === 'duration_days' || f === 'start_date' || f === 'finish_date') && parents.has(w.id)) && !(f === 'duration_days' && w.type === 'milestone')
+
+  async function save(w: WorkItem, f: Field, raw: string) {
+    const cur = f === 'assignee_id' ? (w.assignee_id ?? '') : String(w[f] ?? '')
+    if (raw === cur) return
+    let v: unknown = raw === '' ? null : raw
+    if (f === 'priority' || f === 'duration_days') v = raw === '' ? null : Math.round(Number(raw))
+    if (f === 'estimate_hours' || f === 'story_points') v = raw === '' ? null : Number(raw.replace(',', '.'))
+    if (f === 'title' && !raw.trim()) return
+    setMsg(null)
+    try {
+      await api('PATCH', `/work-items/${w.id}`, { [f]: v })
+      onChanged()
+    } catch (err) {
+      setMsg({ ok: false, text: `${w.key}: ${err instanceof Error ? err.message : String(err)}` })
+    }
+  }
+  function nextField(w: WorkItem, f: Field, back: boolean): Field | null {
+    const order = back ? [...FIELDS].reverse() : FIELDS
+    for (const x of order.slice(order.indexOf(f) + 1)) if (editable(w, x)) return x
+    return null
+  }
 
   const statusName = useMemo(() => new Map(statuses.map((s) => [s.status, s.name])), [statuses])
   const rows = useMemo(() => {
@@ -126,6 +157,9 @@ export default function ItemList({
     } else if (e.key === ' ') {
       e.preventDefault()
       toggle(cursor)
+    } else if (e.key === 'F2' && canWrite) {
+      e.preventDefault()
+      setEditing({ id: rows[cursor].id, field: 'title' })
     } else if (e.key === 'Enter') {
       onOpen(rows[cursor].id)
     } else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
@@ -161,9 +195,10 @@ export default function ItemList({
       <div className="il-tools">
         <input type="search" size={28} aria-label={t('Listede ara')} placeholder={t('Ara: anahtar, başlık, sorumlu, durum')} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <span className="muted small">
-          {rows.length}{' '}{t('öğe')}{visibleSel.size > 0 ? t(' · {size} seçili', { size: visibleSel.size }) : ''}{' '}{t('· ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü')}
+          {rows.length}{' '}{t('öğe')}{visibleSel.size > 0 ? t(' · {size} seçili', { size: visibleSel.size }) : ''}{' '}{canWrite ? t('· ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü · hücreye çift tıkla (ya da F2) düzenle, Tab sonraki hücre') : t('· ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü')}
         </span>
       </div>
+      {canWrite && visibleSel.size === 0 && <div className="il-bulk il-bulk-empty muted">{t('Toplu düzenleme için satır seçin.')}</div>}
       {canWrite && visibleSel.size > 0 && (
         <div className="il-bulk" role="toolbar" aria-label={t('Toplu düzenleme')}>
           <strong>{visibleSel.size}{' '}{t('seçili')}</strong>
@@ -235,6 +270,7 @@ export default function ItemList({
         <span>{t('Durum')}</span>
         <span>{t('Sorumlu')}</span>
         <span>{t('Ön.')}</span>
+        <span>{t('Süre')}</span>
         <span>{t('Başlangıç')}</span>
         <span>{t('Bitiş')}</span>
         <span>{t('Tahmin')}</span>
@@ -255,35 +291,65 @@ export default function ItemList({
                 title={warnings.get(w.id)}
                 style={{ top: i * ROW, height: ROW, gridTemplateColumns: COLS }}
                 onClick={(e: MouseEvent) => select(i, e)}
-                onDoubleClick={() => onOpen(w.id)}
+                onDoubleClick={(e: MouseEvent) => !(e.target as HTMLElement).closest('.il-edit, .il-input') && onOpen(w.id)}
               >
                 <span onClick={(e) => e.stopPropagation()}>
                   <input type="checkbox" aria-label={t('{key} seç', { key: w.key })} checked={sel} onChange={() => toggle(i)} />
                 </span>
                 <span className="muted">{w.wbs}</span>
-                <span>{w.key}</span>
-                <span>{typeLabel[w.type]}</span>
-                <span className="il-title" style={{ paddingLeft: (w.wbs.split('.').length - 1) * 14 }}>
+                <span>
                   <button
                     className="link"
+                    title={t('Ayrıntıyı aç')}
                     onClick={(e) => {
                       e.stopPropagation()
                       onOpen(w.id)
                     }}
                   >
-                    {w.title}
+                    {w.key}
                   </button>
                 </span>
-                <span>{statusName.get(w.status) ?? w.status}</span>
-                <span className="il-ellipsis">{w.assignee ?? ''}</span>
-                <span>{w.priority ?? ''}</span>
-                <span>{w.start_date ?? ''}</span>
-                <span>
-                  {w.finish_date ?? ''}
-                  {warnings.has(w.id) ? ' ⚠' : ''}
-                </span>
-                <span>{w.estimate_hours ?? ''}</span>
-                <span>{w.story_points ?? ''}</span>
+                <span>{typeLabel[w.type]}</span>
+                {(() => {
+                  const cell = (f: Field, view: ReactNode, extra?: { className?: string; style?: CSSProperties }) => {
+                    const on = editing?.id === w.id && editing.field === f
+                    return (
+                      <span
+                        className={[extra?.className ?? '', editable(w, f) ? 'il-edit' : ''].join(' ')}
+                        style={extra?.style}
+                        onDoubleClick={(e) => {
+                          if (!editable(w, f)) return
+                          e.stopPropagation()
+                          setEditing({ id: w.id, field: f })
+                        }}
+                      >
+                        {on ? <CellEditor w={w} field={f} statuses={statuses} members={members} onDone={(v, move) => {
+                          setEditing(move ? (() => { const n = nextField(w, f, move === 'back'); return n ? { id: w.id, field: n } : null })() : null)
+                          if (v !== null) void save(w, f, v)
+                          if (!move) box.current?.focus()
+                        }} /> : view}
+                      </span>
+                    )
+                  }
+                  return (
+                    <>
+                      {cell('title', w.title, { className: 'il-title', style: { paddingLeft: (w.wbs.split('.').length - 1) * 14 } })}
+                      {cell('status', statusName.get(w.status) ?? w.status)}
+                      {cell('assignee_id', w.assignee ?? '', { className: 'il-ellipsis' })}
+                      {cell('priority', w.priority ?? '')}
+                      {cell('duration_days', w.duration_days ?? '')}
+                      {cell('start_date', w.start_date ? dmy(w.start_date) : '')}
+                      {cell('finish_date', (
+                        <>
+                          {w.finish_date ? dmy(w.finish_date) : ''}
+                          {warnings.has(w.id) ? ' ⚠' : ''}
+                        </>
+                      ))}
+                      {cell('estimate_hours', w.estimate_hours ?? '')}
+                      {cell('story_points', w.story_points ?? '')}
+                    </>
+                  )
+                })()}
               </div>
             )
           })}
@@ -291,4 +357,48 @@ export default function ItemList({
       </div>
     </div>
   )
+}
+
+// CellEditor is the input of one cell: Enter or leaving saves, Escape
+// cancels, Tab / Shift+Tab save and move to the next / previous cell.
+function CellEditor({ w, field, statuses, members, onDone }: { w: WorkItem; field: Field; statuses: { status: string; name: string }[]; members: ProjectMember[]; onDone: (v: string | null, move?: 'next' | 'back') => void }) {
+  const initial = field === 'assignee_id' ? (w.assignee_id ?? '') : String(w[field] ?? '')
+  const [v, setV] = useState(initial)
+  const done = useRef(false)
+  const finish = (val: string | null, move?: 'next' | 'back') => {
+    if (done.current) return
+    done.current = true
+    onDone(val, move)
+  }
+  const common = {
+    autoFocus: true,
+    'aria-label': t('Hücreyi düzenle'),
+    onClick: (e: MouseEvent) => e.stopPropagation(),
+    onBlur: () => finish(v),
+    onKeyDown: (e: KeyboardEvent) => {
+      e.stopPropagation()
+      if (e.key === 'Escape') finish(null)
+      else if (e.key === 'Enter') finish(v)
+      else if (e.key === 'Tab') {
+        e.preventDefault()
+        finish(v, e.shiftKey ? 'back' : 'next')
+      }
+    },
+  }
+  if (field === 'status' || field === 'assignee_id' || field === 'priority') {
+    return (
+      <select {...common} className="il-input" value={v} onChange={(e) => { setV(e.target.value); finish(e.target.value) }}>
+        {field === 'status' && statuses.map((s) => <option key={s.status} value={s.status}>{s.name}</option>)}
+        {field === 'assignee_id' && (
+          <>
+            <option value="">{t('Atanmadı')}</option>
+            {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.display_name}</option>)}
+          </>
+        )}
+        {field === 'priority' && [1, 2, 3, 4, 5].map((p) => <option key={p} value={p}>{p}</option>)}
+      </select>
+    )
+  }
+  const type = field === 'start_date' || field === 'finish_date' ? 'date' : field === 'title' ? 'text' : 'number'
+  return <input {...common} className="il-input" type={type} min={type === 'number' ? 0 : undefined} step={field === 'duration_days' ? 1 : type === 'number' ? 0.5 : undefined} value={v} onChange={(e) => setV(e.target.value)} />
 }

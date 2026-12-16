@@ -959,6 +959,10 @@ const en: Record<string, string> = {
   'İş tipi "{value}" görev olarak alındı': 'Issue type "{value}" imported as task',
   'Öncelik "{value}" 3 (orta) olarak alındı': 'Priority "{value}" imported as 3 (medium)',
   'Durum "{value}", "{column}" sütununa alındı': 'Status "{value}" put in column "{column}"',
+  '· ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü · hücreye çift tıkla (ya da F2) düzenle, Tab sonraki hücre': '· ↑↓ move, Space select, Shift range, Enter open, Ctrl+A all · double-click a cell (or F2) to edit, Tab next cell',
+  'Hücreyi düzenle': 'Edit cell',
+  'Ayrıntıyı aç': 'Open details',
+  'Toplu düzenleme için satır seçin.': 'Select rows to edit them in bulk.',
 }
 
 export default en
