@@ -17,6 +17,10 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // The API takes only JSON writes (CSRF guard), so a POST/PUT/PATCH without
+  // a body still says it is JSON and sends an empty object.
+  const write = method === 'POST' || method === 'PUT' || method === 'PATCH'
+  if (write && body === undefined) body = {}
   const res = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'same-origin',
