@@ -245,7 +245,7 @@ function State({ p }: { p: TimePeriod }) {
 function OvertimeRules({ policy, onSaved, onMsg }: { policy: TimePolicy; onSaved: () => void; onMsg: (m: { ok: boolean; text: string }) => void }) {
   const [daily, setDaily] = useState(policy.overtime_daily_hours != null ? String(policy.overtime_daily_hours) : '')
   const [nonWorking, setNonWorking] = useState(policy.overtime_non_working)
-  const [rate, setRate] = useState(String(policy.overtime_rate))
+  const [rate, setRate] = useState(policy.overtime_rate.toLocaleString(locale))
   const [approval, setApproval] = useState(policy.overtime_approval)
   const dirty = daily !== (policy.overtime_daily_hours != null ? String(policy.overtime_daily_hours) : '') || nonWorking !== policy.overtime_non_working || Number(rate.replace(',', '.')) !== policy.overtime_rate || approval !== policy.overtime_approval
 
