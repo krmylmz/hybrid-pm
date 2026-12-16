@@ -26,10 +26,11 @@ import Budget from './Budget'
 import Dashboard from './Dashboard'
 import Costs from './Costs'
 import EarnedValue from './EarnedValue'
+import ProjectInfo, { CurrencyInput } from './ProjectInfo'
 import Gantt from './gantt/Gantt'
-import { t } from './i18n'
+import { t, dmy } from './i18n'
 
-const TAB_LABEL = { summary: t('Özet'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), ev: t('Kazanılmış değer'), team: t('Ekip') }
+const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), ev: t('Kazanılmış değer'), team: t('Ekip') }
 
 const TYPE_LABEL: Record<ItemType, string> = {
   phase: t('Faz'),
@@ -45,9 +46,10 @@ const TYPE_LABEL: Record<ItemType, string> = {
 // Project list and creation (FR-202); selecting a project opens its work items.
 export default function Projects({ me }: { me: Me }) {
   const [projects, setProjects] = useState<Project[] | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<{ key: string; tab?: Tab } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({ key: '', name: '', methodology: 'hybrid' })
+  const empty = { key: '', name: '', methodology: 'hybrid', currency: me.tenant.base_currency || 'TRY', start_date: '' }
+  const [form, setForm] = useState(empty)
 
   const load = useCallback(() => {
     api<{ items: Project[] }>('GET', '/projects')
@@ -60,15 +62,15 @@ export default function Projects({ me }: { me: Me }) {
     e.preventDefault()
     setError(null)
     try {
-      await api<Project>('POST', '/projects', form)
-      setForm({ key: '', name: '', methodology: 'hybrid' })
+      await api<Project>('POST', '/projects', { ...form, start_date: form.start_date || undefined })
+      setForm(empty)
       load()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
   }
 
-  if (selected) return <WorkItems projectKey={selected} onBack={() => setSelected(null)} />
+  if (selected) return <WorkItems me={me} projectKey={selected.key} initialTab={selected.tab} onBack={() => { setSelected(null); load() }} />
 
   return (
     <section className="page">
@@ -89,6 +91,14 @@ export default function Projects({ me }: { me: Me }) {
             <option value="waterfall">{t('Waterfall')}</option>
             <option value="agile">{t('Agile')}</option>
           </select>
+          <label className="small muted">
+            {t('Para birimi')}{' '}
+            <CurrencyInput id="new-cur" value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} />
+          </label>
+          <label className="small muted">
+            {t('Başlangıç')}{' '}
+            <input type="date" aria-label={t('Başlangıç tarihi')} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
+          </label>
           <button className="primary">{t('Proje oluştur')}</button>
         </form>
       )}
@@ -105,17 +115,31 @@ export default function Projects({ me }: { me: Me }) {
               <th>{t('Ad')}</th>
               <th>{t('Metodoloji')}</th>
               <th>{t('Durum')}</th>
+              <th>{t('Başlangıç')}</th>
               <th>{t('Para birimi')}</th>
+              <th />
             </tr>
           </thead>
           <tbody>
             {projects.map((p) => (
-              <tr key={p.id} className="clickable" onClick={() => setSelected(p.key)}>
+              <tr key={p.id} className="clickable" onClick={() => setSelected({ key: p.key })}>
                 <td>{p.key}</td>
                 <td>{p.name}</td>
-                <td>{p.methodology}</td>
-                <td>{p.status}</td>
+                <td>{METHOD_LABEL[p.methodology]}</td>
+                <td>{STATUS_LABEL[p.status]}</td>
+                <td>{dmy(p.start_date)}</td>
                 <td>{p.currency}</td>
+                <td>
+                  <button
+                    className="link"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setSelected({ key: p.key, tab: 'info' })
+                    }}
+                  >
+                    {t('Künye')}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -125,20 +149,27 @@ export default function Projects({ me }: { me: Me }) {
   )
 }
 
+const METHOD_LABEL: Record<Project['methodology'], string> = { hybrid: t('Hibrit'), waterfall: t('Waterfall'), agile: t('Agile') }
+const STATUS_LABEL: Record<Project['status'], string> = { planned: t('Planlandı'), active: t('Aktif'), on_hold: t('Beklemede'), closed: t('Kapandı') }
+
+const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'team'] as const
+type Tab = (typeof TABS)[number]
+
 // Work item tree (FR-301..303): rows come back in tree order with WBS codes.
-function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => void }) {
+function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey: string; initialTab?: Tab; onBack: () => void }) {
   const [items, setItems] = useState<WorkItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<{ type: ItemType; title: string; parent_id: string }>({ type: 'task', title: '', parent_id: '' })
   const [sched, setSched] = useState<ScheduleResult | null>(null)
-  const [access, setAccess] = useState<ProjectAccess>('read')
+  const [project, setProject] = useState<Project | null>(null)
+  const access: ProjectAccess = project?.access ?? 'read'
   const [open, setOpen] = useState<string | null>(null)
   const [stamp, setStamp] = useState(0)
-  const [tab, setTab] = useState<'summary' | 'list' | 'gantt' | 'backlog' | 'board' | 'sprints' | 'costs' | 'budget' | 'ev' | 'team'>('summary')
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'summary')
 
   useEffect(() => {
     api<Project>('GET', `/projects/${projectKey}`)
-      .then((p) => setAccess(p.access))
+      .then(setProject)
       .catch((e: Error) => setError(e.message))
   }, [projectKey])
   const canWrite = access !== 'read'
@@ -187,9 +218,12 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       <button className="link" onClick={onBack}>
         {t('← Projeler')}
       </button>
-      <h2>{projectKey}</h2>
+      <h2>
+        {projectKey}
+        {project && <span className="muted"> · {project.name}</span>}
+      </h2>
       <div className="tabs" role="tablist">
-        {(['summary', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'team'] as const).map((k) => (
+        {TABS.map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {TAB_LABEL[k]}
           </button>
@@ -208,6 +242,15 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
           }}
         />
       )}
+      {tab === 'info' && project && (
+        <ProjectInfo
+          project={project}
+          onSaved={(p) => {
+            setProject(p)
+            setStamp((n) => n + 1)
+          }}
+        />
+      )}
       {tab === 'summary' && <Dashboard key={stamp} projectKey={projectKey} onOpen={setOpen} />}
       {tab === 'gantt' && <Gantt projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
       {tab === 'costs' && <Costs projectKey={projectKey} canWrite={canWrite} />}
@@ -216,7 +259,7 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
       {tab === 'sprints' && <SprintReports projectKey={projectKey} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
-      {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} />}
+      {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} canResources={me.user.role === 'admin' || me.user.role === 'pmo'} />}
       {tab === 'list' && (
         <>
         <p className="small">
@@ -296,8 +339,10 @@ function WorkItems({ projectKey, onBack }: { projectKey: string; onBack: () => v
 }
 
 // Project team and project roles (FR-106). Managers add, change and remove
-// members; everyone with access sees the list.
-function Members({ projectKey, canManage }: { projectKey: string; canManage: boolean }) {
+// members; everyone with access sees the list. Each member's resource shows
+// next to them (pilot feedback): the resource carries the cost rate (by its
+// role) and capacity. Admins and the PMO create a missing one here.
+function Members({ projectKey, canManage, canResources }: { projectKey: string; canManage: boolean; canResources: boolean }) {
   const [members, setMembers] = useState<ProjectMember[] | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [form, setForm] = useState<{ user_id: string; role: ProjectRole }>({ user_id: '', role: 'member' })
@@ -371,6 +416,8 @@ function Members({ projectKey, canManage }: { projectKey: string; canManage: boo
               <th>{t('Ad')}</th>
               <th>{t('E-posta')}</th>
               <th>{t('Proje rolü')}</th>
+              <th title={t('Maliyet oranı ve kapasite bu kaynaktan gelir')}>{t('Kaynak')}</th>
+              <th title={t('Rol bazlı maliyet oranı bu role göre seçilir')}>{t('Kaynak rolü')}</th>
               <th />
             </tr>
           </thead>
@@ -393,6 +440,20 @@ function Members({ projectKey, canManage }: { projectKey: string; canManage: boo
                   )}
                   {m.access === 'read' && m.role !== 'viewer' ? t(' (sistem rolü gereği salt okunur)') : ''}
                 </td>
+                <td>
+                  {m.resource_id ? (
+                    m.resource_name
+                  ) : canResources ? (
+                    <button className="link" onClick={() => void run(() => api('POST', '/resources', { user_id: m.user_id, display_name: m.display_name }))}>
+                      {t('Kaynak oluştur')}
+                    </button>
+                  ) : (
+                    <span className="muted" title={t('Kaynağı yönetici veya PMO Kaynaklar ekranında tanımlar.')}>
+                      {t('kaynak yok')}
+                    </span>
+                  )}
+                </td>
+                <td>{m.resource_role ?? (m.resource_id ? <span className="muted">{t('rol yok')}</span> : '')}</td>
                 <td>
                   {canManage && (
                     <button className="link" onClick={() => void run(() => api('DELETE', `/projects/${projectKey}/members/${m.user_id}`))}>

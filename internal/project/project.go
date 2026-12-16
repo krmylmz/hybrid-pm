@@ -65,8 +65,11 @@ type ProjectCreate struct {
 	CustomerName      *string `json:"customer_name"`
 }
 
-// ProjectPatch changes a project. Key and currencies are fixed after creation:
-// the key is part of every work item key, and costs are recorded in the currency.
+// ProjectPatch changes a project. The key is fixed after creation: it is
+// part of every work item key. The currencies can change (pilot feedback,
+// ADR 0034): stored amounts keep their own currency (rate cards, time entry
+// snapshots, budget lines, baselines) and are converted to the new project
+// currency with the manual FX table when shown.
 type ProjectPatch struct {
 	Name         Opt[string] `json:"name"`
 	Methodology  Opt[string] `json:"methodology"`
@@ -78,6 +81,9 @@ type ProjectPatch struct {
 	OwnerID      Opt[string] `json:"owner_id"`
 	CustomerName Opt[string] `json:"customer_name"`
 	CalendarID   Opt[string] `json:"calendar_id"`
+	Currency     Opt[string] `json:"currency"`
+	// ReportingCurrency is the second currency of the project's reports.
+	ReportingCurrency Opt[string] `json:"reporting_currency"`
 }
 
 var (
@@ -278,6 +284,19 @@ func (s *Service) UpdateProject(ctx context.Context, a Actor, key string, in Pro
 	}
 	if in.CustomerName.Set {
 		u.set("customer_name", "", nullIfBlank(ptrOf(in.CustomerName)))
+	}
+	for _, c := range []struct {
+		col string
+		o   Opt[string]
+	}{{"currency", in.Currency}, {"reporting_currency", in.ReportingCurrency}} {
+		if !c.o.Set {
+			continue
+		}
+		v := strings.ToUpper(trimmed(c.o.V))
+		if !c.o.Valid || !currencyRe.MatchString(v) {
+			return Project{}, apperr.Invalid(c.col, "must be an ISO 4217 code such as TRY")
+		}
+		u.set(c.col, "", v)
 	}
 	if in.PortfolioID.Set {
 		u.set("portfolio_id", "", in.PortfolioID.arg())

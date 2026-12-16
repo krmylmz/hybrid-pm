@@ -383,3 +383,18 @@ button.danger { background: #d92d20; color: #fff; border-color: #d92d20; }
 .msp-pick { cursor: pointer; text-decoration: underline; }
 .msp-check { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); max-width: 720px; }
 .msp-check ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-muted); }
+
+/* Project info ("Künye") */
+.info-form { display: flex; flex-direction: column; gap: 12px; max-width: 880px; }
+.info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 16px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px 14px; margin: 0; }
+.info-grid legend { font-weight: 600; padding: 0 4px; }
+.info-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
+.info-grid label input, .info-grid label select { font-size: 14px; }
+.info-grid .wide { grid-column: span 2; }
+.warn { color: #b26b00; margin: 0; }
+.picker { position: relative; display: inline-block; }
+.picker-list { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 420px; max-height: 320px; overflow: auto; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
+.picker-list li { padding: 5px 10px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.picker-list li.active, .picker-list li:hover { background: var(--accent-soft); }
+.badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: #d33; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.wp-resource { display: block; margin-top: 2px; }

@@ -131,6 +131,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
                       </option>
                     ))}
                   </select>
+                  {item.assignee_id && <AssigneeResource m={members.find((x) => x.user_id === item.assignee_id)} />}
                 </dd>
                 <dt>{t('Öncelik')}</dt>
                 <dd>
@@ -456,4 +457,15 @@ function summaryText(entity: string, s: Record<string, unknown>): string {
     default:
       return ''
   }
+}
+
+// AssigneeResource says which resource (and rate role) the assignee is, so
+// cost assignments can use the same person (pilot feedback).
+function AssigneeResource({ m }: { m: ProjectMember | undefined }) {
+  if (!m) return null
+  return (
+    <span className="small muted wp-resource">
+      {m.resource_id ? t('Kaynak: {name}{role}', { name: m.resource_name, role: m.resource_role ? ` · ${m.resource_role}` : '' }) : t('Kaynak tanımlı değil (Kaynaklar ekranından bağlanır)')}
+    </span>
+  )
 }

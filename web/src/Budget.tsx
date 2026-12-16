@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import NumberInput from './NumberInput'
 import { api, money, type BudgetFigures, type BudgetLevel, type BudgetLine, type ProjectBudget, type WorkItem } from './api'
-import { t, locale, pct as fmtPct } from './i18n'
+import { t, locale, num, pct as fmtPct } from './i18n'
 
 const LEVEL: Record<BudgetLevel, string> = { none: t('bütçe yok'), green: 'yolunda', amber: t('uyarı'), red: t('aşım') }
 const CATEGORY = { labor: t('İşçilik'), expense: t('İşçilik dışı') }
@@ -85,8 +86,8 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
     <>
       <div className="ev-tiles">
         <Tile k={t('Toplam bütçe')} v={money(tot.budget, cur)} s={t('işçilik {labor_budget} · dışı {expense_budget}', { labor_budget: money(tot.labor_budget, cur), expense_budget: money(tot.expense_budget, cur) })} />
-        <Tile k={t('Planlanan işçilik')} v={money(tot.planned_cost, cur)} s={t('{planned_pct} · {planned_hours} sa', { planned_pct: pct(tot.planned_pct), planned_hours: tot.planned_hours })} />
-        <Tile k={t('Gerçekleşen (onaylı)')} v={money(tot.actual_cost + tot.actual_expense, cur)} s={t('{actual_pct} · {actual_hours} sa', { actual_pct: pct(tot.actual_pct), actual_hours: tot.actual_hours })} />
+        <Tile k={t('Planlanan işçilik')} v={money(tot.planned_cost, cur)} s={t('{planned_pct} · {planned_hours} sa', { planned_pct: pct(tot.planned_pct), planned_hours: num(tot.planned_hours) })} />
+        <Tile k={t('Gerçekleşen (onaylı)')} v={money(tot.actual_cost + tot.actual_expense, cur)} s={t('{actual_pct} · {actual_hours} sa', { actual_pct: pct(tot.actual_pct), actual_hours: num(tot.actual_hours) })} />
         <Tile k={t('Kalan')} v={money(tot.remaining, cur)} s={t('plan sapması {plan_variance}', { plan_variance: money(tot.plan_variance, cur) })} />
         <div className="ev-tile">
           <div className="k">{t('Durum')}</div>
@@ -148,7 +149,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
               <td>{CATEGORY[l.category]}</td>
               <td>{l.label}</td>
               <td>{money(l.amount, l.currency)}</td>
-              <td>{l.hours ?? ''}</td>
+              <td>{num(l.hours)}</td>
               <td>{l.note}</td>
               <td>
                 {canManage && (
@@ -185,8 +186,8 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
               <option value="expense">{t('İşçilik dışı')}</option>
             </select>
             <input aria-label={t('Kalem adı')} placeholder={t('Kalem (ör. Geliştirme, Lisans)')} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required />
-            <input aria-label={t('Tutar')} type="number" min="0" step="0.01" placeholder={t('Tutar')} size={10} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
-            {form.category === 'labor' && <input aria-label={t('Saat')} type="number" min="0" step="0.5" placeholder={t('Saat')} size={6} value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} />}
+            <NumberInput aria-label={t('Tutar')} placeholder={t('Tutar')} size={14} value={form.amount} onChange={(v) => setForm({ ...form, amount: v })} required />
+            {form.category === 'labor' && <NumberInput aria-label={t('Saat')} placeholder={t('Saat')} size={8} value={form.hours} onChange={(v) => setForm({ ...form, hours: v })} />}
             <input aria-label={t('Para birimi')} placeholder={cur} size={4} maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
             <input aria-label={t('Not')} placeholder={t('Not')} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             <button className="primary">{editing ? t('Kaydet') : t('Ekle')}</button>
@@ -246,15 +247,15 @@ function Row({ wbs, title, f, cur, bold }: { wbs: string; title: string; f: Budg
       <td>{title}</td>
       <td>
         {money(f.budget, cur)}
-        {f.labor_budget_hours > 0 && <span className="muted">{' '}{t('· {labor_budget_hours} sa', { labor_budget_hours: f.labor_budget_hours })}</span>}
+        {f.labor_budget_hours > 0 && <span className="muted">{' '}{t('· {labor_budget_hours} sa', { labor_budget_hours: num(f.labor_budget_hours) })}</span>}
       </td>
       <td>
         {money(f.planned_cost, cur)}
-        <span className="muted">{' '}{t('· {planned_hours} sa', { planned_hours: f.planned_hours })}</span>
+        <span className="muted">{' '}{t('· {planned_hours} sa', { planned_hours: num(f.planned_hours) })}</span>
       </td>
       <td>
         {money(f.actual_cost + f.actual_expense, cur)}
-        <span className="muted">{' '}{t('· {actual_hours} sa', { actual_hours: f.actual_hours })}</span>
+        <span className="muted">{' '}{t('· {actual_hours} sa', { actual_hours: num(f.actual_hours) })}</span>
       </td>
       <td>{money(f.remaining, cur)}</td>
       <td>

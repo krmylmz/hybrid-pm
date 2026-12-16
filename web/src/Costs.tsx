@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import NumberInput from './NumberInput'
 import { api, money, type CostItem, type ProjectCosts, type Resource } from './api'
-import { t } from './i18n'
+import { t, num } from './i18n'
 
 // Planned cost per work item (FR-603): assignments (planned hours per
 // resource) x the cost rate valid on the item's planned start, rolled up
@@ -47,7 +48,7 @@ export default function Costs({ projectKey, canWrite }: { projectKey: string; ca
   return (
     <>
       <p className="muted">
-        {t('Planlanan toplam:')}{' '}<strong>{money(costs.planned_cost, cur)}</strong>{' '}{t('· {planned_hours} sa', { planned_hours: costs.planned_hours })}
+        {t('Planlanan toplam:')}{' '}<strong>{money(costs.planned_cost, cur)}</strong>{' '}{t('· {planned_hours} sa', { planned_hours: num(costs.planned_hours) })}
         {!costs.complete && t(' · ⚠ bazı atamaların oranı veya kuru yok, toplam eksik')}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
@@ -70,7 +71,7 @@ export default function Costs({ projectKey, canWrite }: { projectKey: string; ca
               <td>{c.key}</td>
               <td style={{ paddingLeft: 8 + (c.wbs.split('.').length - 1) * 16 }}>{c.title}</td>
               <td>{c.rate_date}</td>
-              <td>{c.planned_hours || ''}</td>
+              <td className="num">{c.planned_hours ? num(c.planned_hours) : ''}</td>
               <td>
                 {c.planned_hours ? money(c.planned_cost, cur) : ''}
                 {!c.complete || c.warnings?.length ? ' ⚠' : ''}
@@ -108,7 +109,7 @@ export default function Costs({ projectKey, canWrite }: { projectKey: string; ca
               {item.assignments.map((a) => (
                 <tr key={a.resource_id}>
                   <td>{a.resource}</td>
-                  <td>{a.planned_hours}</td>
+                  <td className="num">{num(a.planned_hours)}</td>
                   <td>{a.rate === null ? t('oran yok') : money(a.rate, a.rate_currency ?? undefined)}</td>
                   <td>{a.cost === null ? '—' : money(a.cost, cur)}</td>
                   <td>
@@ -129,11 +130,12 @@ export default function Costs({ projectKey, canWrite }: { projectKey: string; ca
                 {resources.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.display_name}
+                    {r.user_name && r.user_name !== r.display_name ? ` · ${r.user_name}` : ''}
                     {r.role_name ? ` (${r.role_name})` : ''}
                   </option>
                 ))}
               </select>
-              <input aria-label={t('Planlanan saat')} type="number" min="0" step="0.25" placeholder={t('Saat')} value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} required />
+              <NumberInput aria-label={t('Planlanan saat')} placeholder={t('Saat')} size={8} value={form.hours} onChange={(v) => setForm({ ...form, hours: v })} required />
               <button className="primary">{t('Ata / güncelle')}</button>
             </form>
           )}

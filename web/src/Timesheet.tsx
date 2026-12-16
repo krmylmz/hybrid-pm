@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, money, TIME_STATUS_LABELS, type Me, type TimeEntry, type Timesheet as Sheet, type TimesheetRow, type WorkItem } from './api'
-import { t, locale } from './i18n'
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type Me, type ProjectApprovers, type TimeEntry, type Timesheet as Sheet, type TimesheetRow } from './api'
+import ItemPicker from './ItemPicker'
+import { t, locale, dmy } from './i18n'
 
 // Weekly timesheet (FR-503, FR-505..507, ADR 0017). People log hours per
 // work item and day, update the remaining work, and send the week for
-// approval. Project managers (admin / PMO for every project) approve or
-// reject below. Approved time is locked and is the actual cost (AC).
+// approval. The sheet names who approves each project: its project managers,
+// else admins and the PMO; they get a notification and decide on the
+// "Onaylar" tab. Approved time is locked and is the actual cost (AC).
 
 const DAYS = [t('Pzt'), t('Sal'), t('Çar'), t('Per'), t('Cum'), t('Cmt'), t('Paz')]
 
@@ -31,12 +33,11 @@ function explain(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-export default function Timesheet({ me }: { me: Me }) {
+export default function Timesheet() {
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const [week, setWeek] = useState(today)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [extra, setExtra] = useState<TimesheetRow[]>([])
-  const [addKey, setAddKey] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -85,24 +86,18 @@ export default function Timesheet({ me }: { me: Me }) {
     }
   }
 
-  async function addRow(e: FormEvent) {
-    e.preventDefault()
+  function addRow(w: LoggableItem) {
     setMsg(null)
-    try {
-      const w = await api<WorkItem>('GET', `/work-items/${encodeURIComponent(addKey.trim().toUpperCase())}`)
-      setExtra([...extra, { work_item_id: w.id, key: w.key, title: w.title, project_key: w.key.split('-')[0], item_status: w.status, planned_hours: null, remaining_hours: null, can_write: true, entries: [] }])
-      setAddKey('')
-    } catch {
-      setMsg({ ok: false, text: t('{addKey} bulunamadı.', { addKey }) })
-    }
+    setExtra([...extra, { work_item_id: w.id, key: w.key, title: w.title, project_key: w.project_key, item_status: w.status, planned_hours: null, remaining_hours: null, can_write: true, entries: [] }])
   }
 
   async function submit() {
     setBusy(true)
     setMsg(null)
     try {
-      const r = await api<{ submitted: number }>('POST', '/timesheet/submit', { week: start })
-      setMsg({ ok: true, text: t('{submitted} kayıt onaya gönderildi.', { submitted: r.submitted }) })
+      const r = await api<{ submitted: number; approvers: ProjectApprovers[] }>('POST', '/timesheet/submit', { week: start })
+      const to = r.approvers.map((a) => `${a.project_key}: ${who(a)}`).join('; ')
+      setMsg({ ok: true, text: r.submitted ? t('{submitted} kayıt onaya gönderildi → {to}. Onaylayanlara bildirim gitti.', { submitted: r.submitted, to }) : t('Gönderilecek taslak kayıt yok.') })
       load()
     } catch (err) {
       setMsg({ ok: false, text: explain(err) })
@@ -112,6 +107,8 @@ export default function Timesheet({ me }: { me: Me }) {
   }
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
+  const approvers = new Map((sheet?.approvers ?? []).map((a) => [a.project_key, a]))
+  const shown = new Set(rows.map((r) => r.work_item_id))
   const open = sheet ? sheet.draft + sheet.rejected : 0
 
   return (
@@ -145,6 +142,17 @@ export default function Timesheet({ me }: { me: Me }) {
           {msg.text}
         </p>
       )}
+      {sheet && sheet.approvers.length > 0 && (
+        <p className="small muted ts-approvers">
+          {t('Onaya kime gider:')}{' '}
+          {sheet.approvers.map((a, i) => (
+            <span key={a.project_key}>
+              {i > 0 && ' · '}
+              <strong>{a.project_key}</strong> {who(a)}
+            </span>
+          ))}
+        </p>
+      )}
       {sheet === null ? (
         <p className="muted">{t('Yükleniyor…')}</p>
       ) : (
@@ -171,7 +179,7 @@ export default function Timesheet({ me }: { me: Me }) {
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={11} className="muted">
-                    {t('Bu hafta için atanmış iş ya da kayıt yok. Aşağıdan iş anahtarıyla satır ekleyin.')}
+                    {t('Bu hafta için atanmış iş ya da kayıt yok. Aşağıdan iş arayıp satır ekleyin.')}
                   </td>
                 </tr>
               )}
@@ -186,7 +194,7 @@ export default function Timesheet({ me }: { me: Me }) {
                       const es = row.entries.filter((e) => e.date === d)
                       return (
                         <td key={d} className="num">
-                          <Cell row={row} day={d} entries={es} onCommit={(entry, v) => setCell(row, d, entry, v)} />
+                          <Cell row={row} day={d} entries={es} approver={approvers.get(row.project_key)} onCommit={(entry, v) => setCell(row, d, entry, v)} />
                         </td>
                       )
                     })}
@@ -231,21 +239,26 @@ export default function Timesheet({ me }: { me: Me }) {
             {t('Reddedildi: {work_item_key} {v}.{v2}, {hours} saat', { work_item_key: e.work_item_key, v: e.date.slice(8), v2: e.date.slice(5, 7), hours: hours(e.hours) })}{e.rejected_note ? ` (${e.rejected_note})` : ''}{t('. Düzeltip yeniden gönderin ya da silin.')}
           </p>
         ))}
-      <form className="inline-form" onSubmit={addRow}>
-        <input aria-label={t('İş anahtarı')} placeholder={t('İş anahtarı (ör. HPM-12)')} value={addKey} size={22} onChange={(e) => setAddKey(e.target.value)} required />
-        <button className="chip">{t('Satır ekle')}</button>
-        <span className="muted small">{t('Hücreye saat yazıp çıkın; silmek için boşaltın. Onaydaki ve onaylanmış kayıtlar değiştirilemez. Reddedilen kayıt düzeltilince taslağa döner.')}</span>
-      </form>
-      <Approvals me={me} onDecided={load} />
+      <div className="inline-form">
+        <ItemPicker onPick={addRow} exclude={shown} />
+        <span className="muted small">{t('Satır eklemek için iş arayın. Hücreye saat yazıp çıkın; silmek için boşaltın. Onaydaki ve onaylanmış kayıtlar değiştirilemez. Reddedilen kayıt düzeltilince taslağa döner.')}</span>
+      </div>
     </div>
   )
 }
 
+// who names a project's approvers ("Ayşe, Mehmet" or "admins / PMO: …").
+function who(a: ProjectApprovers): string {
+  if (a.names.length === 0) return t('yönetici / PMO')
+  return a.fallback ? t('proje yöneticisi yok, yönetici / PMO: {names}', { names: a.names.join(', ') }) : a.names.join(', ')
+}
+
 // One day of one item. Several entries on the same day show as a read-only sum.
-function Cell({ row, day, entries, onCommit }: { row: TimesheetRow; day: string; entries: TimeEntry[]; onCommit: (e: TimeEntry | undefined, v: string) => Promise<boolean> }) {
+function Cell({ row, day, entries, approver, onCommit }: { row: TimesheetRow; day: string; entries: TimeEntry[]; approver?: ProjectApprovers; onCommit: (e: TimeEntry | undefined, v: string) => Promise<boolean> }) {
   const e = entries[0]
   const locked = !row.can_write || entries.length > 1 || (e && (e.status === 'submitted' || e.status === 'approved'))
-  const title = e ? `${TIME_STATUS_LABELS[e.status]}${e.rejected_note ? ': ' + e.rejected_note : ''}${e.cost_amount != null ? ' · ' + money(e.cost_amount, e.currency ?? undefined) : ''}` : undefined
+  const status = e ? (e.status === 'submitted' && approver ? t('Onayda, bekleyen: {names}', { names: who(approver) }) : e.status === 'approved' && e.approved_by ? t('{who} onayladı', { who: e.approved_by }) : TIME_STATUS_LABELS[e.status]) : ''
+  const title = e ? `${status}${e.rejected_note ? ': ' + e.rejected_note : ''}${e.cost_amount != null ? ' · ' + money(e.cost_amount, e.currency ?? undefined) : ''}` : undefined
   if (locked && entries.length > 0) {
     const sum = entries.reduce((s, x) => s + x.hours, 0)
     return (
@@ -274,8 +287,9 @@ function Cell({ row, day, entries, onCommit }: { row: TimesheetRow; day: string;
   )
 }
 
-// Entries waiting for the caller's decision, grouped by person.
-function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) {
+// Entries waiting for the caller's decision, grouped by person ("Onaylar"
+// tab of İşlerim; approvers also get a notification when time is submitted).
+export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) {
   const [items, setItems] = useState<TimeEntry[] | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [note, setNote] = useState('')
@@ -291,8 +305,8 @@ function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) {
   }, [])
   useEffect(load, [load])
 
+  if (items === null) return <p className="muted">{t('Yükleniyor…')}</p>
   const manager = me.user.role === 'admin' || me.user.role === 'pmo'
-  if (items === null || (items.length === 0 && !manager)) return null
 
   async function decide(action: 'approve' | 'reject') {
     setMsg(null)
@@ -324,7 +338,7 @@ function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) {
         </p>
       )}
       {items.length === 0 ? (
-        <p className="muted">{t('Onayınızı bekleyen kayıt yok.')}</p>
+        <p className="muted">{manager ? t('Onayınızı bekleyen kayıt yok.') : t('Onayınızı bekleyen kayıt yok. Yöneticisi olduğunuz projelerde gönderilen zaman burada görünür.')}</p>
       ) : (
         <>
           <div className="inline-form">
@@ -372,7 +386,7 @@ function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) {
                       <td>
                         <input type="checkbox" aria-label={t('{work_item_key} {date} seç', { work_item_key: e.work_item_key, date: e.date })} checked={picked.has(e.id)} onChange={(ev) => toggle([e.id], ev.target.checked)} />
                       </td>
-                      <td>{e.date}</td>
+                      <td>{dmy(e.date)}</td>
                       <td>
                         <span className="muted">{e.work_item_key}</span> {e.work_item_title}
                       </td>

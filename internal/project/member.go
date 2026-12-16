@@ -127,13 +127,21 @@ type Member struct {
 	Role        string    `json:"role"`   // pm, member, viewer
 	Access      Access    `json:"access"` // effective, with the system role applied
 	AddedAt     time.Time `json:"added_at"`
+	// The member's resource (pilot feedback): which resource carries their
+	// cost rate and capacity; nil when the user has none yet.
+	ResourceID   *string `json:"resource_id"`
+	ResourceName *string `json:"resource_name"`
+	ResourceRole *string `json:"resource_role"` // the role whose rate card applies
 }
 
-const memberCols = `u.id, u.email, u.display_name, u.role, u.status, m.role, m.added_at`
+const memberCols = `u.id, u.email, u.display_name, u.role, u.status, m.role, m.added_at,
+	(SELECT r.id FROM resource r WHERE r.user_id = u.id), (SELECT r.display_name FROM resource r WHERE r.user_id = u.id),
+	(SELECT r.role_name FROM resource r WHERE r.user_id = u.id)`
 
 func scanMember(row pgx.Row) (Member, error) {
 	var m Member
-	err := row.Scan(&m.UserID, &m.Email, &m.DisplayName, &m.SystemRole, &m.Status, &m.Role, &m.AddedAt)
+	err := row.Scan(&m.UserID, &m.Email, &m.DisplayName, &m.SystemRole, &m.Status, &m.Role, &m.AddedAt,
+		&m.ResourceID, &m.ResourceName, &m.ResourceRole)
 	m.Access = accessFor(m.SystemRole, m.Role)
 	return m, err
 }

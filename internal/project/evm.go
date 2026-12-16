@@ -296,6 +296,17 @@ func (s *Service) EarnedValue(ctx context.Context, a Actor, projectKey, baseline
 		if err != nil {
 			return err
 		}
+		// The project currency may have changed since the baseline (ADR 0034).
+		factor, ok, fxWarn, err := baselineFX(ctx, tx, b, p.Currency)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apperr.Invalid("baseline", "%s", fxWarn)
+		}
+		for i := range base {
+			base[i].cost *= factor
+		}
 		items, order, err := loadProgress(ctx, tx, p.ID)
 		if err != nil {
 			return err
@@ -307,6 +318,9 @@ func (s *Service) EarnedValue(ctx context.Context, a Actor, projectKey, baseline
 		out = computeEV(cal, status, base, items, order, acs)
 		out.ProjectKey, out.Currency, out.Baseline = p.Key, p.Currency, b
 		out.Warnings = append(out.Warnings, warn...)
+		if fxWarn != "" {
+			out.Warnings = append(out.Warnings, fxWarn)
+		}
 		return nil
 	})
 	return out, err

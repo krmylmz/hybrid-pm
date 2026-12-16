@@ -148,7 +148,7 @@ func TestNotifications(t *testing.T) {
 		} `json:"items"`
 	}
 	rev.must(http.StatusOK, "GET", "/api/v1/notification-prefs", nil, &prefs)
-	if len(prefs.Items) != 8 || prefs.Items[0].Kind != "mention" || !prefs.Items[0].Email || prefs.Items[2].Kind != "comment" || prefs.Items[2].Email {
+	if len(prefs.Items) != 10 || prefs.Items[0].Kind != "mention" || !prefs.Items[0].Email || prefs.Items[2].Kind != "comment" || prefs.Items[2].Email {
 		t.Fatalf("default prefs: %+v", prefs)
 	}
 	rev.must(http.StatusOK, "PUT", "/api/v1/notification-prefs", map[string]any{"items": []map[string]any{{"kind": "comment", "in_app": false, "email": false}}}, &prefs)

@@ -238,9 +238,11 @@ func worstPct(f BudgetFigures) float64 {
 // Mail wording per locale; the in-app labels live in the web client.
 var mailLabels = map[string]map[string]string{
 	"tr": {"mention": "Sizden bahsedildi", "assigned": "Size atandı", "comment": "Yeni yorum", "status": "Durum değişti",
+		"time_submitted": "Onayınızı bekleyen zaman", "time_approved": "Zaman girişi onaylandı",
 		"time_rejected": "Zaman girişi reddedildi", "deadline_soon": "Son tarih yaklaşıyor", "milestone_soon": "Kilometre taşı yaklaşıyor",
 		"budget_threshold": "Bütçe eşiği aşıldı", "by": "Yapan", "open": "Aç", "prefs": "Bildirim tercihlerinizi Ayarlar ekranından değiştirebilirsiniz."},
 	"en": {"mention": "You were mentioned", "assigned": "Assigned to you", "comment": "New comment", "status": "Status changed",
+		"time_submitted": "Time waiting for your approval", "time_approved": "Time entry approved",
 		"time_rejected": "Time entry rejected", "deadline_soon": "Deadline approaching", "milestone_soon": "Milestone approaching",
 		"budget_threshold": "Budget threshold reached", "by": "By", "open": "Open", "prefs": "You can change your notification preferences in Settings."},
 }

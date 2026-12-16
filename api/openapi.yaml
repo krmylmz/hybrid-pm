@@ -3055,6 +3055,48 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /timesheet/items:
+    get:
+      tags:
+      - Time
+      operationId: loggableItems
+      summary: Work items the caller can log time on (timesheet picker)
+      description: Live items of live projects where the caller has write access, matched by key, title or project name. The caller's own items (assignee or resource assignment) come first.
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        key: { type: string }
+                        title: { type: string }
+                        type: { type: string }
+                        status: { type: string }
+                        project_key: { type: string }
+                        project_name: { type: string }
+                        mine: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Error'
   /timesheet/submit:
     post:
       tags:
@@ -3083,6 +3125,9 @@ paths:
                 properties:
                   submitted:
                     type: integer
+                  approvers:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProjectApprovers" }
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -3505,6 +3550,12 @@ components:
         portfolio_id: { type: [string, "null"], format: uuid }
         owner_id: { type: [string, "null"], format: uuid }
         customer_name: { type: [string, "null"] }
+        calendar_id: { type: [string, "null"], format: uuid }
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: "Project currency. Stored amounts keep their own currency and are converted with the manual FX table (ADR 0034)."
+        reporting_currency: { type: string, pattern: "^[A-Z]{3}$" }
     Project:
       allOf:
         - $ref: "#/components/schemas/ProjectCreate"
@@ -3536,6 +3587,9 @@ components:
         role: { $ref: "#/components/schemas/ProjectRole" }
         access: { $ref: "#/components/schemas/ProjectAccess" }
         added_at: { type: string, format: date-time }
+        resource_id: { type: [string, "null"], format: uuid, description: "The user's resource (cost rate, capacity); null when none." }
+        resource_name: { type: [string, "null"] }
+        resource_role: { type: [string, "null"], description: "Role name whose rate card applies." }
     Baseline:
       type: object
       properties:
@@ -3578,6 +3632,7 @@ components:
         finish_date: { type: string, format: date, description: Current plan }
         finish_variance_days: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/BaselineRow" } }
+        warnings: { type: array, items: { type: string }, description: "e.g. baseline costs in another currency (ADR 0034)" }
     WorkItemType:
       type: string
       enum: [phase, epic, feature, story, task, subtask, bug, milestone]
@@ -5243,6 +5298,11 @@ components:
       properties:
         id:
           type: string
+        user_name:
+          type: [string, "null"]
+          description: Linked user's name; null for generic resources.
+        user_email:
+          type: [string, "null"]
         user_id:
           type:
           - string
@@ -5294,6 +5354,10 @@ components:
     ResourcePatch:
       type: object
       properties:
+        user_id:
+          type: [string, "null"]
+          format: uuid
+          description: Link to a user (one resource per user, 409 resource_user_taken) or null to make it generic.
         display_name:
           anyOf:
           - type: string
@@ -5614,9 +5678,20 @@ components:
           anyOf:
           - type: boolean
           - type: 'null'
+    ProjectApprovers:
+      type: object
+      description: Who approves time of one project (project managers, else admins and PMO when fallback).
+      properties:
+        project_key: { type: string }
+        project_name: { type: string }
+        names: { type: array, items: { type: string } }
+        fallback: { type: boolean }
     Timesheet:
       type: object
       properties:
+        approvers:
+          type: array
+          items: { $ref: "#/components/schemas/ProjectApprovers" }
         week_start:
           type: string
         week_end:

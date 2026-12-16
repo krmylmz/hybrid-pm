@@ -64,3 +64,48 @@ export function dmy(iso: string | null): string {
   const sep = lang === 'en' ? '/' : '.'
   return `${iso.slice(8, 10)}${sep}${iso.slice(5, 7)}${sep}${iso.slice(0, 4)}`
 }
+
+// Number formatting (pilot feedback): grouped thousands and the local decimal
+// mark everywhere. num() shows up to `max` decimals (hours, points);
+// fixed() always shows exactly `digits` decimals (money, rates).
+export function num(v: number | null | undefined, max = 2): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return ''
+  return v.toLocaleString(locale, { maximumFractionDigits: max })
+}
+
+export function fixed(v: number | null | undefined, digits = 2): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return ''
+  return v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+// Separators of the current locale, e.g. '.' and ',' in Turkish.
+export const groupSep = (1000).toLocaleString(locale).replace(/\d/g, '') || ','
+export const decimalSep = (1.5).toLocaleString(locale).replace(/\d/g, '') || '.'
+
+// parseNum reads a number typed the local way ("1.234,56" in Turkish,
+// "1,234.56" in English) and also the plain "1234.56" form. With both marks
+// present the last one is the decimal mark; a single mark followed by one or
+// two digits at the end is a decimal mark, otherwise it groups thousands.
+export function parseNum(raw: string): number | null {
+  const s = raw.replace(/[\s  ']/g, '')
+  if (s === '') return null
+  if (!/^-?[\d.,]+$/.test(s)) return Number.NaN
+  const lastDot = s.lastIndexOf('.')
+  const lastComma = s.lastIndexOf(',')
+  let dec = -1
+  if (lastDot >= 0 && lastComma >= 0) dec = Math.max(lastDot, lastComma)
+  else {
+    const mark = lastDot >= 0 ? '.' : lastComma >= 0 ? ',' : ''
+    if (mark) {
+      const at = s.lastIndexOf(mark)
+      const once = s.indexOf(mark) === at
+      const tail = s.length - at - 1
+      // "1.234" in Turkish groups thousands; "1.5" or "1.25" is a decimal.
+      if (once && (mark === decimalSep || tail <= 2)) dec = at
+    }
+  }
+  const int = (dec >= 0 ? s.slice(0, dec) : s).replace(/[.,]/g, '')
+  const frac = dec >= 0 ? s.slice(dec + 1).replace(/[.,]/g, '') : ''
+  const v = Number(`${int || '0'}${frac ? '.' + frac : ''}`)
+  return Number.isNaN(v) ? Number.NaN : v
+}

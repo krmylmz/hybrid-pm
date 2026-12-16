@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, LEAVE_KIND_LABELS, type Leave, type LeaveKind, type Resource } from './api'
-import { t } from './i18n'
+import { t, num } from './i18n'
 
 // Leave (FR-701, ADR 0024). mine: the caller's own leave; otherwise every
 // resource's leave with a resource picker (admin / PMO).
@@ -101,7 +101,7 @@ export default function Leaves({ mine }: { mine: boolean }) {
                   {l.start_date}
                   {l.end_date !== l.start_date ? ` – ${l.end_date}` : ''}
                 </td>
-                <td>{l.hours == null ? t('Tam gün') : t('{hours} sa/gün', { hours: l.hours })}</td>
+                <td>{l.hours == null ? t('Tam gün') : t('{hours} sa/gün', { hours: num(l.hours) })}</td>
                 <td>{LEAVE_KIND_LABELS[l.kind]}</td>
                 <td>{l.note ?? ''}</td>
                 <td>
