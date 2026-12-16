@@ -28,6 +28,7 @@ function explain(err: unknown): string {
     if (err.field === 'note') return t('Reddetmek için bir gerekçe yazın.')
     if (err.code === 'time_submitted') return t('Bu kayıt onay bekliyor; değiştirilemez.')
     if (err.code === 'time_approved') return t('Onaylanmış zaman kilitlidir.')
+    if (err.code === 'period_closed') return t('Bu ayın zaman girişi kapatıldı; kayıt eklenemez, değiştirilemez ya da onaylanamaz.')
     if (err.status === 403) return t('Bu işlem için yetkiniz yok (kendi zamanınızı onaylayamazsınız).')
   }
   return err instanceof Error ? err.message : String(err)
@@ -153,6 +154,9 @@ export default function Timesheet() {
           ))}
         </p>
       )}
+      {sheet && sheet.closed.some(Boolean) && (
+        <p className="small muted ts-approvers">🔒 {t('Kilitli günler kapanmış bir aya ait: bu günlere zaman girilemez, değiştirilemez ve onaylanamaz. Düzeltme gerekirse yöneticiden ayı yeniden açmasını isteyin.')}</p>
+      )}
       {sheet === null ? (
         <p className="muted">{t('Yükleniyor…')}</p>
       ) : (
@@ -162,7 +166,8 @@ export default function Timesheet() {
               <tr>
                 <th>{t('İş')}</th>
                 {days.map((d, i) => (
-                  <th key={d} className={d === today ? 'num ts-today' : 'num'}>
+                  <th key={d} className={`num${d === today ? ' ts-today' : ''}${sheet.closed[i] ? ' ts-closed' : ''}`} title={sheet.closed[i] ? t('Ay kapalı') : undefined}>
+                    {sheet.closed[i] && <span aria-label={t('Ay kapalı')}>🔒 </span>}
                     {DAYS[i]} {d.slice(8)}.{d.slice(5, 7)}
                   </th>
                 ))}
@@ -190,11 +195,11 @@ export default function Timesheet() {
                     <td className="ts-item">
                       <span className="muted">{row.key}</span> {row.title}
                     </td>
-                    {days.map((d) => {
+                    {days.map((d, i) => {
                       const es = row.entries.filter((e) => e.date === d)
                       return (
-                        <td key={d} className="num">
-                          <Cell row={row} day={d} entries={es} approver={approvers.get(row.project_key)} onCommit={(entry, v) => setCell(row, d, entry, v)} />
+                        <td key={d} className={sheet.closed[i] ? 'num ts-closed' : 'num'}>
+                          <Cell row={row} day={d} entries={es} closed={sheet.closed[i]} approver={approvers.get(row.project_key)} onCommit={(entry, v) => setCell(row, d, entry, v)} />
                         </td>
                       )
                     })}
@@ -254,9 +259,9 @@ function who(a: ProjectApprovers): string {
 }
 
 // One day of one item. Several entries on the same day show as a read-only sum.
-function Cell({ row, day, entries, approver, onCommit }: { row: TimesheetRow; day: string; entries: TimeEntry[]; approver?: ProjectApprovers; onCommit: (e: TimeEntry | undefined, v: string) => Promise<boolean> }) {
+function Cell({ row, day, entries, closed, approver, onCommit }: { row: TimesheetRow; day: string; entries: TimeEntry[]; closed: boolean; approver?: ProjectApprovers; onCommit: (e: TimeEntry | undefined, v: string) => Promise<boolean> }) {
   const e = entries[0]
-  const locked = !row.can_write || entries.length > 1 || (e && (e.status === 'submitted' || e.status === 'approved'))
+  const locked = closed || !row.can_write || entries.length > 1 || (e && (e.status === 'submitted' || e.status === 'approved'))
   const status = e ? (e.status === 'submitted' && approver ? t('Onayda, bekleyen: {names}', { names: who(approver) }) : e.status === 'approved' && e.approved_by ? t('{who} onayladı', { who: e.approved_by }) : TIME_STATUS_LABELS[e.status]) : ''
   const title = e ? `${status}${e.rejected_note ? ': ' + e.rejected_note : ''}${e.cost_amount != null ? ' · ' + money(e.cost_amount, e.currency ?? undefined) : ''}` : undefined
   if (locked && entries.length > 0) {
@@ -275,7 +280,7 @@ function Cell({ row, day, entries, approver, onCommit }: { row: TimesheetRow; da
       title={title}
       inputMode="decimal"
       defaultValue={e ? e.hours : ''}
-      disabled={!row.can_write}
+      disabled={closed || !row.can_write}
       onBlur={(ev) => {
         const el = ev.currentTarget
         void onCommit(e, el.value).then((ok) => {

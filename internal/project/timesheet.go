@@ -96,6 +96,8 @@ type Timesheet struct {
 	// Approvers: who decides the time of each project on the sheet
 	// (pilot feedback: where does my submitted time go?).
 	Approvers []ProjectApprovers `json:"approvers"`
+	// Closed: the day (Monday first) is in a closed month (ADR 0043).
+	Closed []bool `json:"closed"`
 }
 
 // ProjectApprovers names the people who approve time on one project: its
@@ -284,7 +286,7 @@ func ownEntry(ctx context.Context, tx pgx.Tx, a Actor, id string) (TimeEntry, er
 	case "approved":
 		return e, apperr.Conflict("time_approved", "approved time is locked")
 	}
-	return e, nil
+	return e, checkOpenDay(ctx, tx, e.Date)
 }
 
 func entryByID(ctx context.Context, tx pgx.Tx, id string) (TimeEntry, error) {
@@ -326,6 +328,9 @@ func (s *Service) CreateTimeEntry(ctx context.Context, a Actor, in TimeEntryCrea
 			return err
 		}
 		if err := writableProject(ctx, tx, w.projectID); err != nil {
+			return err
+		}
+		if err := checkOpenDay(ctx, tx, in.Date); err != nil {
 			return err
 		}
 		res, err := myResource(ctx, tx, a, true)
@@ -440,7 +445,8 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitR
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE time_entry SET status = 'submitted', submitted_at = now(), rejected_note = NULL, updated_at = now()
-			WHERE resource_id = $1 AND entry_date BETWEEN $2::date AND $2::date + 6 AND status IN ('draft', 'rejected')`,
+			WHERE resource_id = $1 AND entry_date BETWEEN $2::date AND $2::date + 6 AND status IN ('draft', 'rejected')
+			  AND NOT EXISTS (SELECT 1 FROM time_period p WHERE p.closed AND p.month = date_trunc('month', entry_date)::date)`,
 			res, start.Format(time.DateOnly))
 		if err != nil {
 			return err
@@ -509,8 +515,12 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 		return Timesheet{}, err
 	}
 	ws, we := start.Format(time.DateOnly), start.AddDate(0, 0, 6).Format(time.DateOnly)
-	out := Timesheet{WeekStart: ws, WeekEnd: we, Rows: []TimesheetRow{}, DayTotals: make([]float64, 7)}
+	out := Timesheet{WeekStart: ws, WeekEnd: we, Rows: []TimesheetRow{}, DayTotals: make([]float64, 7), Closed: make([]bool, 7)}
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		var err error
+		if out.Closed, err = closedDays(ctx, tx, start, 7); err != nil {
+			return err
+		}
 		res, err := myResource(ctx, tx, a, false)
 		if err != nil || res == "" {
 			return err
@@ -706,6 +716,9 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 				return err
 			}
 			if err := requireFor(ctx, tx, a, projectID, AccessManage, "time entry"); err != nil {
+				return err
+			}
+			if err := checkOpenDay(ctx, tx, e.Date); err != nil {
 				return err
 			}
 			if e.Status != "submitted" {

@@ -53,6 +53,9 @@ func (s *Service) RunReminders(ctx context.Context, now time.Time) (int, error) 
 		if err != nil {
 			errs = append(errs, fmt.Errorf("tenant %s: %w", t, err))
 		}
+		if _, err := s.autoClosePeriod(ctx, systemActor(t), now); err != nil {
+			errs = append(errs, fmt.Errorf("tenant %s period close: %w", t, err))
+		}
 		n, err = s.budgetAlerts(ctx, systemActor(t))
 		total += n
 		if err != nil {

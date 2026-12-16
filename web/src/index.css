@@ -546,3 +546,22 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
   .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
   .settings-group { width: 100%; }
 }
+
+/* Time periods (ADR 0043) */
+.ts-closed { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--bg-muted) 6px 12px); }
+.tp-policy { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.tp-policy label { display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); font-size: 13px; }
+.tp-policy p { flex-basis: 100%; margin: 0; }
+.tp-head { display: flex; align-items: center; justify-content: space-between; }
+.tp-year { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.tp-grid td { vertical-align: middle; }
+.tp-grid tr.muted td { color: var(--text-muted); }
+.tp-warn { color: #b26a00; font-weight: 600; }
+.tp-state { white-space: nowrap; }
+.tp-closed { font-weight: 500; }
+.tp-reopened { color: #b26a00; }
+.tp-action { text-align: right; white-space: nowrap; }
+.tp-confirm { border: 1px solid var(--border); border-left: 3px solid #b26a00; border-radius: 6px; padding: 10px 12px; background: var(--bg-muted); display: flex; flex-direction: column; gap: 8px; }
+.tp-confirm p { margin: 0; }
+.tp-confirm label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.ts-closed .ts-input:disabled { background: transparent; border-color: transparent; }
