@@ -963,6 +963,15 @@ const en: Record<string, string> = {
   'Hücreyi düzenle': 'Edit cell',
   'Ayrıntıyı aç': 'Open details',
   'Toplu düzenleme için satır seçin.': 'Select rows to edit them in bulk.',
+  'Sürükleyerek genişliği değiştirin; çift tıklayınca varsayılan': 'Drag to change the width; double-click for the default',
+  'WBS sütun genişliği': 'WBS column width',
+  'Ad sütun genişliği': 'Name column width',
+  'Gün sütun genişliği': 'Days column width',
+  'Başlangıç sütun genişliği': 'Start column width',
+  'Bitiş sütun genişliği': 'Finish column width',
+  'Sapma sütun genişliği': 'Variance column width',
+  'Tablo ve grafik arasındaki ayırıcı': 'Divider between table and chart',
+  'Sürükleyerek tablo/grafik oranını değiştirin; çift tıklayınca varsayılan': 'Drag to change the table/chart split; double-click for the default',
 }
 
 export default en

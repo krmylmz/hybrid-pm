@@ -434,3 +434,11 @@ button.danger { background: #d92d20; color: #fff; border-color: #d92d20; }
 .il-bulk-empty { border-style: dashed; border-color: var(--border); background: transparent; }
 .wp-link input[type=number] { width: 64px; flex: none; }
 .wp-link select { width: auto; flex: none; max-width: 220px; }
+.gh-col { position: relative; flex: none; white-space: nowrap; overflow: visible; }
+.gantt-head-grid > .gh-col:nth-child(2) { flex: 1 1 auto; }
+.col-resize { position: absolute; top: -22px; right: -5px; width: 8px; height: 44px; cursor: col-resize; z-index: 6; touch-action: none; }
+.col-resize:hover, .gantt-split:hover { background: rgb(37 99 235 / 0.35); }
+.gantt-split { position: sticky; top: 0; width: 7px; z-index: 5; cursor: col-resize; touch-action: none; }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none; }
+.gantt-cells > span { flex: none; }
+.gantt-cells > .gantt-title { flex: 1 1 auto; }
