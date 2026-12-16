@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react'
+import { api, type CapacityReport } from '../api'
+import { num, t, pct, dmy } from '../i18n'
+import { BarList, ColumnChart, Tiles } from '../charts'
+
+// Resource utilisation (FR-702, ADR 0038): the capacity report (ADR 0025)
+// as charts. Weekly planned load against capacity for the whole team, and
+// each person's load over the period. Admin / PMO see everyone, others
+// their own row.
+
+function h(v: number): string {
+  return num(v, 1)
+}
+
+function monday(): string {
+  const d = new Date()
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+export default function Utilization() {
+  const [from, setFrom] = useState(monday)
+  const [weeks, setWeeks] = useState(12)
+  const [data, setData] = useState<CapacityReport | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api<CapacityReport>('GET', `/capacity?from=${from}&weeks=${weeks}`)
+      .then((r) => {
+        setData(r)
+        setError(null)
+      })
+      .catch((e: Error) => setError(e.message))
+  }, [from, weeks])
+
+  const rows = data?.rows ?? []
+  const cap = (data?.weeks ?? []).map((_, i) => rows.reduce((a, r) => a + r.weeks[i].capacity_hours, 0))
+  const load = (data?.weeks ?? []).map((_, i) => rows.reduce((a, r) => a + r.weeks[i].load_hours, 0))
+  const totalCap = cap.reduce((a, v) => a + v, 0)
+  const totalLoad = load.reduce((a, v) => a + v, 0)
+  const over = rows.filter((r) => r.overloaded_weeks > 0).length
+  const idle = rows.filter((r) => r.capacity_hours > 0 && (r.load_pct ?? 0) < 50).length
+
+  return (
+    <section>
+      <div className="inline-form">
+        <label className="small">
+          {t('Başlangıç')}{' '}<input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} style={{ minWidth: 0 }} />
+        </label>
+        <select aria-label={t('Süre')} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+          {[4, 8, 12, 26].map((w) => (
+            <option key={w} value={w}>
+              {t('{weeks} hafta', { weeks: w })}
+            </option>
+          ))}
+        </select>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {data && rows.length === 0 && <p className="muted">{t('Kaynak yok.')}</p>}
+      {data && rows.length > 0 && (
+        <div className="viz">
+          <Tiles
+            items={[
+              { k: t('Kapasite'), v: t('{hours} sa', { hours: h(totalCap) }) },
+              { k: t('Planlanan yük'), v: t('{hours} sa', { hours: h(totalLoad) }) },
+              { k: t('Kullanım'), v: totalCap ? pct(Math.round((totalLoad / totalCap) * 100)) : '—', tone: totalCap && totalLoad > totalCap ? 'red' : undefined },
+              { k: t('Aşırı yüklenen kişi'), v: over, tone: over > 0 ? 'red' : undefined, s: t('en az bir hafta %100 üstü') },
+              { k: t('Az yüklenen kişi'), v: idle, s: t('dönem boyunca %50 altı') },
+            ]}
+          />
+          <div className="viz-card">
+            <h3>{t('Haftalık yük ve kapasite')}</h3>
+            <ColumnChart
+              label={t('Haftalık yük ve kapasite')}
+              categories={data.weeks}
+              catLabel={(c) => dmy(c).slice(0, 5)}
+              series={[{ key: 'load', label: t('Planlanan yük'), color: 'var(--series-1)' }]}
+              values={[load]}
+              line={{ label: t('Kapasite'), values: cap }}
+              format={h}
+            />
+          </div>
+          <div className="viz-card" style={{ marginTop: 16 }}>
+            <h3>{t('Kişi bazında kullanım')}</h3>
+            <BarList
+              label={t('Kişi bazında kullanım yüzdesi')}
+              series={[{ key: 'pct', label: t('Kullanım'), color: 'var(--series-1)' }]}
+              max={Math.max(100, ...rows.map((r) => r.load_pct ?? 0))}
+              mark={{ value: 100, label: t('Kapasite') }}
+              format={(v) => pct(Math.round(v))}
+              rows={[...rows]
+                .sort((a, b) => (b.load_pct ?? 0) - (a.load_pct ?? 0))
+                .map((r) => ({
+                  key: r.resource_id,
+                  label: r.name,
+                  values: [r.load_pct],
+                  note: `${r.load_pct === null ? '—' : pct(Math.round(r.load_pct))} · ${t('{load} / {cap} sa', { load: h(r.load_hours), cap: h(r.capacity_hours) })}`,
+                }))}
+            />
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
