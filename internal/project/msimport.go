@@ -4,33 +4,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/importlog"
 	"github.com/krmylmz/hybrid-pm/internal/msproject"
 )
 
 // MS Project XML import and export (FR-1004, ADR 0031).
-
-// ImportResult reports an import (or its dry run).
-type ImportResult struct {
-	DryRun       bool     `json:"dry_run"`
-	Items        int      `json:"items"`
-	Dependencies int      `json:"dependencies"`
-	Warnings     []string `json:"warnings"`
-}
 
 var errDryRun = errors.New("dry run")
 
 // ImportMSProject adds the tasks of an MSPDI file to a project as one
 // transaction: summaries become phases, milestones milestones, the rest
 // tasks; outline gives the tree, predecessor links become dependencies.
+// Work resources are matched to users and resources (or created, ADR 0037)
+// and their assignments become planned hours; the first assigned person
+// with a user account becomes the item's assignee.
 // Project managers only. dryRun checks everything and writes nothing.
-func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey string, data []byte, dryRun bool) (ImportResult, error) {
-	res := ImportResult{DryRun: dryRun, Warnings: []string{}}
+func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey string, data []byte, dryRun bool, opts ImportOptions) (ImportResult, error) {
+	res := newImportResult(a, dryRun)
 	f, err := msproject.Parse(data)
 	if err != nil {
 		return res, apperr.Invalid("xml", "%s", err.Error())
@@ -38,8 +36,46 @@ func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey strin
 	if len(f.Tasks) == 0 {
 		return res, apperr.Invalid("xml", "the file has no tasks")
 	}
-	res.Warnings = append(res.Warnings, f.Warnings...)
-	ctx = bulk(ctx)
+	res.note(f.Notes...)
+	// People = work resources, with their totals from the assignments.
+	resByUID := map[int]string{}
+	for _, r := range f.Resources {
+		if pp := res.person(r.Name); pp != nil {
+			resByUID[r.UID] = pp.Name // same name twice: one person
+			continue
+		}
+		pp := ImportPerson{Name: r.Name, Email: r.Email, Group: r.Group, MaxUnits: r.MaxUnits}
+		if r.StandardRate > 0 {
+			rate := r.StandardRate
+			pp.Rate = &rate
+		}
+		res.People = append(res.People, pp)
+		resByUID[r.UID] = r.Name
+	}
+	taskByUID := map[int]msproject.Task{}
+	for _, t := range f.Tasks {
+		taskByUID[t.UID] = t
+	}
+	perTask := map[int][]msproject.Assignment{}
+	for _, as := range f.Assignments {
+		perTask[as.TaskUID] = append(perTask[as.TaskUID], as)
+	}
+	hoursOf := func(as msproject.Assignment) float64 {
+		if as.WorkHours > 0 {
+			return as.WorkHours
+		}
+		t := taskByUID[as.TaskUID]
+		if t.WorkHours > 0 {
+			return t.WorkHours / float64(len(perTask[as.TaskUID]))
+		}
+		return math.Round(as.Units*float64(t.DurationDays)*f.HoursPerDay*100) / 100
+	}
+	for _, as := range f.Assignments {
+		pp := res.person(resByUID[as.ResourceUID])
+		pp.Items++
+		pp.Hours += hoursOf(as)
+	}
+	ctx = bulk(quiet(ctx))
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		p, err := projectFor(ctx, tx, a, projectKey, AccessManage)
 		if err != nil {
@@ -49,15 +85,37 @@ func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey strin
 			if _, err := tx.Exec(ctx, `UPDATE project SET start_date = $2::date WHERE id = $1`, p.ID, f.Start); err != nil {
 				return err
 			}
-			res.Warnings = append(res.Warnings, "project start date set to "+f.Start+" from the file")
+			res.note(importlog.Inform("project_start_set", "", "project start date set to {date} from the file", "date", f.Start))
+		}
+		rateFrom := f.Start
+		if p.StartDate != nil {
+			rateFrom = *p.StartDate
+		}
+		if rateFrom == "" {
+			rateFrom = time.Now().UTC().Format(time.DateOnly)
+		}
+		if f.Currency != "" && f.Currency != p.Currency {
+			res.note(importlog.Inform("currency_differs", "", "the file's currency {file} differs from the project's {project}; rates are kept in {file}", "file", f.Currency, "project", p.Currency))
+		}
+		if err := resolvePeople(ctx, tx, a, p, &res, opts, rateFrom, f.Currency, f.HoursPerDay); err != nil {
+			return err
 		}
 		byUID := map[int]WorkItem{}
 		var stack []WorkItem // stack[i] = last item at outline level i+1
 		for i, t := range f.Tasks {
 			in := taskCreate(t)
+			if r := []rune(t.Name); len(r) > 500 {
+				res.note(importlog.Warn("title_truncated", string(r[:60])+"…", "name longer than 500 characters; shortened"))
+			}
+			for _, as := range perTask[t.UID] {
+				if pp := res.person(resByUID[as.ResourceUID]); pp != nil && pp.UserID != nil {
+					in.AssigneeID = pp.UserID
+					break
+				}
+			}
 			lvl := t.OutlineLevel
 			if lvl > len(stack)+1 {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("%q: outline level %d skips a level; placed one level lower", t.Name, lvl))
+				res.note(importlog.Warn("outline_skip", t.Name, "outline level {level} skips a level; placed one level lower", "level", lvl))
 				lvl = len(stack) + 1
 			}
 			stack = stack[:lvl-1]
@@ -78,6 +136,25 @@ func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey strin
 			byUID[t.UID] = w
 			stack = append(stack, w)
 			res.Items++
+			res.ByType[w.Type]++
+			if w.AssigneeID != nil {
+				res.Assigned++
+			}
+			for _, as := range perTask[t.UID] {
+				pp := res.person(resByUID[as.ResourceUID])
+				if pp == nil || pp.ResourceID == nil {
+					continue
+				}
+				if err := addAssignment(ctx, tx, a, w, *pp.ResourceID, hoursOf(as)); err != nil {
+					return err
+				}
+				res.Assignments++
+			}
+		}
+		for _, pp := range res.People {
+			if pp.Action == "user" && pp.ResourceID == nil && pp.Items > 0 {
+				res.note(importlog.Inform("user_without_resource", pp.Name, "assigned as the items' owner; no resource is linked to this user, so planned hours ({hours} h) are not recorded", "hours", fmtHours(pp.Hours)))
+			}
 		}
 		seen := map[[2]string]bool{}
 		for _, t := range f.Tasks {
@@ -86,16 +163,16 @@ func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey strin
 				pred, ok := byUID[l.Pred]
 				switch {
 				case !ok:
-					res.Warnings = append(res.Warnings, fmt.Sprintf("%q: predecessor UID %d is not in the file; link skipped", t.Name, l.Pred))
+					res.note(importlog.Warn("link_missing", t.Name, "predecessor UID {uid} is not in the file; link skipped", "uid", l.Pred))
 					continue
 				case pred.ID == succ.ID || isAncestor(pred.path, succ.path) || isAncestor(succ.path, pred.path):
-					res.Warnings = append(res.Warnings, fmt.Sprintf("%q: link to its own summary or subtask skipped", t.Name))
+					res.note(importlog.Warn("link_parent_child", t.Name, "link to its own summary or subtask skipped"))
 					continue
 				case seen[[2]string{pred.ID, succ.ID}]:
 					continue
 				}
 				if err := checkDep(l.Type, l.LagDays); err != nil {
-					res.Warnings = append(res.Warnings, fmt.Sprintf("%q: link from %q skipped (%v)", t.Name, pred.Title, err))
+					res.note(importlog.Warn("link_invalid", t.Name, "link from {pred} skipped ({reason})", "pred", pred.Title, "reason", err.Error()))
 					continue
 				}
 				seen[[2]string{pred.ID, succ.ID}] = true
@@ -111,9 +188,6 @@ func (s *Service) ImportMSProject(ctx context.Context, a Actor, projectKey strin
 			}
 		}
 		if err := checkAcyclic(ctx, tx, p.ID); err != nil {
-			return err
-		}
-		if err := snapshotActiveSprint(ctx, tx, p.ID); err != nil {
 			return err
 		}
 		if dryRun {

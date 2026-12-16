@@ -350,7 +350,7 @@ func computeSchedule(p Project, start schedule.Day, cal *schedule.Calendar, item
 	// pushes them later the item gets negative float and a warning.
 	type bounds struct {
 		notBefore, finishNotBefore, startNotAfter, finishNotAfter *schedule.Day
-		alap                                                       bool
+		alap                                                      bool
 	}
 	cons := map[string]bounds{}
 	later := func(a *schedule.Day, b schedule.Day) *schedule.Day {

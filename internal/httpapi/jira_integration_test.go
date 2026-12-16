@@ -28,6 +28,9 @@ func TestJiraImport(t *testing.T) {
 		Items        int      `json:"items"`
 		Dependencies int      `json:"dependencies"`
 		Warnings     []string `json:"warnings"`
+		Log          []struct {
+			Code string `json:"code"`
+		} `json:"log"`
 	}
 	var r result
 	admin.must(http.StatusOK, "POST", "/api/v1/projects/SHOP/import/jira", map[string]any{"csv": jiraCSV, "dry_run": true}, &r)
@@ -49,10 +52,17 @@ func TestJiraImport(t *testing.T) {
 
 	admin.must(http.StatusCreated, "POST", "/api/v1/projects/SHOP/import/jira", map[string]any{"csv": jiraCSV}, &r)
 	w := strings.Join(r.Warnings, "|")
-	for _, want := range []string{`assignee "Nobody Known"`, `status "Waiting" imported as "Yapılacak"`, `priority "Urgent"`, "SHOP-99 is not in the file", "columns not imported: Labels"} {
+	for _, want := range []string{"Nobody Known: no matching user or resource; 1 item(s) left unassigned", "status Waiting imported as Yapılacak", "priority Urgent", "SHOP-99 is not in the file"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("warning %q missing in %v", want, r.Warnings)
 		}
+	}
+	codes := []string{}
+	for _, n := range r.Log {
+		codes = append(codes, n.Code)
+	}
+	if c := strings.Join(codes, ","); !strings.Contains(c, "person_skipped") || !strings.Contains(c, "columns_ignored") {
+		t.Errorf("log codes: %s", c)
 	}
 	var tree struct {
 		Items []struct {

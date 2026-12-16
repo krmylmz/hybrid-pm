@@ -1,16 +1,21 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/importlog"
 	"github.com/krmylmz/hybrid-pm/internal/jira"
 )
 
@@ -39,9 +44,11 @@ var jiraCategory = map[string]string{
 // ImportJira adds the issues of a Jira CSV export to a project in one
 // transaction. Parents come from "Parent id" (sub-tasks, new hierarchy) and
 // else "Epic Link"; "Blocks" links become finish-to-start dependencies.
+// Assignees are matched to users and resources (or created, ADR 0037) and
+// the "Sprint" column becomes the project's sprints (planned, back to back).
 // Project managers only; dryRun checks everything and writes nothing.
-func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, data []byte, dryRun bool) (ImportResult, error) {
-	res := ImportResult{DryRun: dryRun, Warnings: []string{}}
+func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, data []byte, dryRun bool, opts ImportOptions) (ImportResult, error) {
+	res := newImportResult(a, dryRun)
 	f, err := jira.Parse(data)
 	if err != nil {
 		return res, apperr.Invalid("csv", "%s", err.Error())
@@ -49,9 +56,38 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 	if len(f.Issues) == 0 {
 		return res, apperr.Invalid("csv", "the file has no issues")
 	}
-	res.Warnings = append(res.Warnings, f.Warnings...)
-	order, parentOf, warns := jiraOrder(f.Issues)
-	res.Warnings = append(res.Warnings, warns...)
+	res.note(f.Notes...)
+	order, parentOf, notes := jiraOrder(f.Issues)
+	res.note(notes...)
+	for _, is := range f.Issues {
+		if is.Assignee == "" {
+			continue
+		}
+		pp := res.person(is.Assignee)
+		if pp == nil {
+			res.People = append(res.People, ImportPerson{Name: is.Assignee})
+			pp = &res.People[len(res.People)-1]
+			if strings.Contains(is.Assignee, "@") {
+				pp.Email = is.Assignee
+			}
+		}
+		pp.Items++
+		if is.Estimate != nil {
+			pp.Hours += *is.Estimate
+		}
+	}
+	sprintIdx := map[string]int{}
+	for _, is := range f.Issues {
+		if is.Sprint == "" {
+			continue
+		}
+		k := strings.ToLower(is.Sprint)
+		if _, ok := sprintIdx[k]; !ok {
+			sprintIdx[k] = len(res.Sprints)
+			res.Sprints = append(res.Sprints, ImportSprint{Name: is.Sprint})
+		}
+		res.Sprints[sprintIdx[k]].Items++
+	}
 	ctx = bulk(quiet(ctx))
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		p, err := projectFor(ctx, tx, a, projectKey, AccessManage)
@@ -62,26 +98,42 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 		if err != nil {
 			return err
 		}
-		users, err := jiraUsers(ctx, tx)
-		if err != nil {
+		if err := resolvePeople(ctx, tx, a, p, &res, opts, "", "", 0); err != nil {
+			return err
+		}
+		if err := importSprints(ctx, tx, a, p, &res, opts); err != nil {
 			return err
 		}
 		created := map[int]WorkItem{} // by index in f.Issues
 		byKey := map[string]int{}
-		unknown := map[string]bool{}
+		reported := map[string]bool{}
 		for _, i := range order {
 			is := f.Issues[i]
-			in, w := jiraCreate(is, cols, users)
-			for _, m := range w {
-				if !unknown[m] {
-					unknown[m] = true
-					res.Warnings = append(res.Warnings, m)
+			in, notes := jiraCreate(is, cols)
+			for _, n := range notes {
+				if k := n.Code + "\x00" + n.Args["value"]; !reported[k] {
+					reported[k] = true
+					res.note(n)
+				}
+			}
+			if title := []rune(is.Summary); len(title) > 500 {
+				res.note(importlog.Warn("title_truncated", jiraName(is), "summary longer than 500 characters; shortened"))
+			}
+			var resourceID *string
+			if is.Assignee != "" {
+				if pp := res.person(is.Assignee); pp != nil {
+					in.AssigneeID, resourceID = pp.UserID, pp.ResourceID
+				}
+			}
+			if is.Sprint != "" && sprintable[in.Type] {
+				if sp := res.Sprints[sprintIdx[strings.ToLower(is.Sprint)]]; sp.id != "" {
+					in.SprintID = &sp.id
 				}
 			}
 			if pi, ok := parentOf[i]; ok {
 				parent := created[pi]
 				if parent.Type == "milestone" {
-					res.Warnings = append(res.Warnings, fmt.Sprintf("%s: parent %s is a milestone; placed at the top level", jiraName(is), parent.Title))
+					res.note(importlog.Warn("parent_milestone", jiraName(is), "parent {parent} is a milestone; placed at the top level", "parent", parent.Title))
 				} else {
 					in.ParentID = &parent.ID
 				}
@@ -98,12 +150,26 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 				byKey[is.Key] = i
 			}
 			res.Items++
+			res.ByType[item.Type]++
+			if item.AssigneeID != nil {
+				res.Assigned++
+			}
+			if resourceID != nil {
+				h := 0.0
+				if is.Estimate != nil {
+					h = *is.Estimate
+				}
+				if err := addAssignment(ctx, tx, a, item, *resourceID, h); err != nil {
+					return err
+				}
+				res.Assignments++
+			}
 		}
 		seen := map[[2]string]bool{}
 		addLink := func(is jira.Issue, predIdx, succIdx int) error {
 			pred, succ := created[predIdx], created[succIdx]
 			if pred.ID == succ.ID || isAncestor(pred.path, succ.path) || isAncestor(succ.path, pred.path) {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("%s: link between an item and its own parent or child skipped", jiraName(is)))
+				res.note(importlog.Warn("link_parent_child", jiraName(is), "link between an item and its own parent or child skipped"))
 				return nil
 			}
 			if seen[[2]string{pred.ID, succ.ID}] {
@@ -122,7 +188,7 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 			for _, k := range is.Blocks {
 				j, ok := byKey[k]
 				if !ok {
-					res.Warnings = append(res.Warnings, fmt.Sprintf("%s: blocked issue %s is not in the file; link skipped", jiraName(is), k))
+					res.note(importlog.Warn("link_missing", jiraName(is), "blocked issue {key} is not in the file; link skipped", "key", k))
 					continue
 				}
 				if err := addLink(is, i, j); err != nil {
@@ -132,7 +198,7 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 			for _, k := range is.BlockedBy {
 				j, ok := byKey[k]
 				if !ok {
-					res.Warnings = append(res.Warnings, fmt.Sprintf("%s: blocking issue %s is not in the file; link skipped", jiraName(is), k))
+					res.note(importlog.Warn("link_missing", jiraName(is), "blocking issue {key} is not in the file; link skipped", "key", k))
 					continue
 				}
 				if err := addLink(is, j, i); err != nil {
@@ -155,9 +221,133 @@ func (s *Service) ImportJira(ctx context.Context, a Actor, projectKey string, da
 		err = nil
 	}
 	if len(f.Ignored) > 0 && err == nil {
-		res.Warnings = append(res.Warnings, "columns not imported: "+strings.Join(f.Ignored, ", "))
+		res.note(importlog.Inform("columns_ignored", "", "columns not imported: {columns}", "columns", strings.Join(f.Ignored, ", ")))
 	}
 	return res, err
+}
+
+// sprintable are the item types the backlog plans into sprints.
+var sprintable = map[string]bool{"story": true, "task": true, "bug": true}
+
+// importSprints finds or creates the file's sprints. A sprint whose name is
+// already in the project is reused (unless closed); new ones are planned
+// back to back, since the export has no sprint dates.
+func importSprints(ctx context.Context, tx pgx.Tx, a Actor, p Project, res *ImportResult, opts ImportOptions) error {
+	if len(res.Sprints) == 0 {
+		return nil
+	}
+	if opts.Sprints != nil && !*opts.Sprints {
+		res.note(importlog.Inform("sprints_skipped", "", "sprints not imported (turned off); items stay in the backlog"))
+		return nil
+	}
+	days := opts.SprintDays
+	if days == 0 {
+		days = 14
+	}
+	if days < 1 || days > 90 {
+		return apperr.Invalid("sprint_days", "between 1 and 90")
+	}
+	start := opts.SprintStart
+	if start == "" && p.StartDate != nil {
+		start = *p.StartDate
+	}
+	if start == "" {
+		start = time.Now().UTC().Format(time.DateOnly)
+	}
+	at, err := time.Parse(time.DateOnly, start)
+	if err != nil {
+		return apperr.Invalid("sprint_start", "a date (YYYY-MM-DD)")
+	}
+	existing := map[string]ImportSprint{}
+	rows, err := tx.Query(ctx, `SELECT id::text, name, state, start_date::text, end_date::text FROM sprint WHERE project_id = $1`, p.ID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var sp ImportSprint
+		if err := rows.Scan(&sp.id, &sp.Name, &sp.State, &sp.StartDate, &sp.EndDate); err != nil {
+			rows.Close()
+			return err
+		}
+		existing[strings.ToLower(sp.Name)] = sp
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// New sprints in natural name order (Sprint 2 before Sprint 10).
+	order := make([]int, len(res.Sprints))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(x, y int) int { return naturalCmp(res.Sprints[x].Name, res.Sprints[y].Name) })
+	for _, i := range order {
+		sp := &res.Sprints[i]
+		if ex, ok := existing[strings.ToLower(sp.Name)]; ok {
+			sp.Exists, sp.State, sp.StartDate, sp.EndDate = true, ex.State, ex.StartDate, ex.EndDate
+			if ex.State == "closed" {
+				res.note(importlog.Warn("sprint_closed", sp.Name, "sprint is already closed in the project; its {items} item(s) stay in the backlog", "items", sp.Items))
+				continue
+			}
+			sp.id = ex.id
+			res.note(importlog.Inform("sprint_reused", sp.Name, "sprint already in the project; {items} item(s) added to it", "items", sp.Items))
+			continue
+		}
+		name, err := validSprintName(sp.Name)
+		if err != nil {
+			res.note(importlog.Warn("sprint_invalid", sp.Name, "not a valid sprint name; its items stay in the backlog"))
+			continue
+		}
+		end := at.AddDate(0, 0, days-1)
+		sp.State, sp.StartDate, sp.EndDate = "planned", at.Format(time.DateOnly), end.Format(time.DateOnly)
+		if err := tx.QueryRow(ctx, `INSERT INTO sprint (tenant_id, project_id, name, start_date, end_date)
+			VALUES (app.current_tenant(), $1, $2, $3::date, $4::date) RETURNING id::text`, p.ID, name, sp.StartDate, sp.EndDate).Scan(&sp.id); err != nil {
+			return mapDBError(err)
+		}
+		if err := audit(ctx, tx, a, "sprint", sp.id, "create", nil, map[string]any{"name": name, "start_date": sp.StartDate, "end_date": sp.EndDate, "source": "jira"}); err != nil {
+			return err
+		}
+		res.SprintsCreated++
+		res.note(importlog.Inform("sprint_created", sp.Name, "sprint created as planned, {start} – {end}, with {items} item(s)", "start", sp.StartDate, "end", sp.EndDate, "items", sp.Items))
+		at = end.AddDate(0, 0, 1)
+	}
+	if res.SprintsCreated > 0 {
+		res.note(importlog.Inform("sprint_dates", "", "Jira exports carry no sprint dates: the new sprints are back to back, {days} days each; adjust them on the Backlog screen", "days", days))
+	}
+	return nil
+}
+
+// naturalCmp orders names with numbers by value: "Sprint 2" < "Sprint 10".
+func naturalCmp(x, y string) int {
+	for x != "" && y != "" {
+		dx, dy := leadingDigits(x), leadingDigits(y)
+		if dx != "" && dy != "" {
+			nx, ny := strings.TrimLeft(dx, "0"), strings.TrimLeft(dy, "0")
+			if c := cmp.Compare(len(nx), len(ny)); c != 0 {
+				return c
+			}
+			if c := strings.Compare(nx, ny); c != 0 {
+				return c
+			}
+			x, y = x[len(dx):], y[len(dy):]
+			continue
+		}
+		rx, sx := utf8.DecodeRuneInString(x)
+		ry, sy := utf8.DecodeRuneInString(y)
+		if c := cmp.Compare(unicode.ToLower(rx), unicode.ToLower(ry)); c != 0 {
+			return c
+		}
+		x, y = x[sx:], y[sy:]
+	}
+	return cmp.Compare(len(x), len(y))
+}
+
+func leadingDigits(s string) string {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	return s[:i]
 }
 
 func jiraName(is jira.Issue) string {
@@ -170,7 +360,7 @@ func jiraName(is jira.Issue) string {
 // jiraOrder resolves each issue's parent (by issue id or key) and returns
 // the issues ordered so that parents come before their children. Parents
 // missing from the file or in a cycle are dropped with a warning.
-func jiraOrder(issues []jira.Issue) (order []int, parentOf map[int]int, warns []string) {
+func jiraOrder(issues []jira.Issue) (order []int, parentOf map[int]int, warns []importlog.Note) {
 	idx := map[string]int{}
 	for i, is := range issues {
 		if is.ID != "" {
@@ -195,9 +385,9 @@ func jiraOrder(issues []jira.Issue) (order []int, parentOf map[int]int, warns []
 		}
 		switch {
 		case !ok:
-			warns = append(warns, fmt.Sprintf("%s: %s %s is not in the file; placed at the top level", jiraName(is), via, ref))
+			warns = append(warns, importlog.Warn("parent_missing", jiraName(is), "{via} {ref} is not in the file; placed at the top level", "via", via, "ref", ref))
 		case j == i:
-			warns = append(warns, fmt.Sprintf("%s: is its own parent; placed at the top level", jiraName(is)))
+			warns = append(warns, importlog.Warn("parent_self", jiraName(is), "is its own parent; placed at the top level"))
 		default:
 			parentOf[i] = j
 		}
@@ -227,7 +417,7 @@ func jiraOrder(issues []jira.Issue) (order []int, parentOf map[int]int, warns []
 	}
 	for i := range issues { // left over = in a parent cycle
 		if !done[i] {
-			warns = append(warns, fmt.Sprintf("%s: parent cycle; placed at the top level", jiraName(issues[i])))
+			warns = append(warns, importlog.Warn("parent_cycle", jiraName(issues[i]), "parent cycle; placed at the top level"))
 			delete(parentOf, i)
 			walk(i)
 		}
@@ -235,24 +425,10 @@ func jiraOrder(issues []jira.Issue) (order []int, parentOf map[int]int, warns []
 	return order, parentOf, warns
 }
 
-type jiraUser struct{ id, email, name string }
-
-func jiraUsers(ctx context.Context, tx pgx.Tx) ([]jiraUser, error) {
-	rows, err := tx.Query(ctx, `SELECT id::text, lower(email), lower(display_name) FROM app_user
-		WHERE status = 'active' AND kind = 'human'`)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (jiraUser, error) {
-		var u jiraUser
-		return u, r.Scan(&u.id, &u.email, &u.name)
-	})
-}
-
 // jiraCreate maps one issue to a new work item. Warnings are generic per
 // value (unknown type, status, priority, person) so they are reported once.
-func jiraCreate(is jira.Issue, cols []BoardColumn, users []jiraUser) (WorkItemCreate, []string) {
-	var warns []string
+func jiraCreate(is jira.Issue, cols []BoardColumn) (WorkItemCreate, []importlog.Note) {
+	var warns []importlog.Note
 	title := is.Summary
 	if title == "" {
 		title = jiraName(is)
@@ -265,7 +441,7 @@ func jiraCreate(is jira.Issue, cols []BoardColumn, users []jiraUser) (WorkItemCr
 	if !ok {
 		t = "task"
 		if is.Type != "" {
-			warns = append(warns, fmt.Sprintf("issue type %q imported as task", is.Type))
+			warns = append(warns, importlog.Warn("type_unknown", jiraName(is), "issue type {value} imported as task", "value", is.Type))
 		}
 	}
 	in.Type = t
@@ -285,28 +461,14 @@ func jiraCreate(is jira.Issue, cols []BoardColumn, users []jiraUser) (WorkItemCr
 		if pr, ok := jiraPriority[strings.ToLower(is.Priority)]; ok {
 			in.Priority = &pr
 		} else {
-			warns = append(warns, fmt.Sprintf("priority %q imported as 3 (medium)", is.Priority))
+			warns = append(warns, importlog.Warn("priority_unknown", jiraName(is), "priority {value} imported as 3 (medium)", "value", is.Priority))
 		}
 	}
 	in.Status = jiraStatus(is, cols)
 	if in.Status == "" {
 		in.Status = cols[0].Status
 		if is.Status != "" {
-			warns = append(warns, fmt.Sprintf("status %q imported as %q", is.Status, cols[0].Name))
-		}
-	}
-	if is.Assignee != "" {
-		a := strings.ToLower(is.Assignee)
-		var match []string
-		for _, u := range users {
-			if u.email == a || u.name == a {
-				match = append(match, u.id)
-			}
-		}
-		if match = slices.Compact(match); len(match) == 1 {
-			in.AssigneeID = &match[0]
-		} else {
-			warns = append(warns, fmt.Sprintf("assignee %q matches no single active user; left unassigned", is.Assignee))
+			warns = append(warns, importlog.Warn("status_unknown", jiraName(is), "status {value} imported as {column}", "value", is.Status, "column", cols[0].Name))
 		}
 	}
 	return in, warns

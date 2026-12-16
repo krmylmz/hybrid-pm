@@ -3336,6 +3336,12 @@ paths:
                 dry_run:
                   type: boolean
                   description: check and report, write nothing
+                people:
+                  $ref: '#/components/schemas/ImportPeopleChoices'
+                add_members:
+                  type: boolean
+                  default: true
+                  description: add matched users who are not project members as members
       responses:
         '201':
           description: Imported
@@ -3386,6 +3392,25 @@ paths:
                 dry_run:
                   type: boolean
                   description: check and report, write nothing
+                people:
+                  $ref: '#/components/schemas/ImportPeopleChoices'
+                add_members:
+                  type: boolean
+                  default: true
+                  description: add matched users who are not project members as members
+                sprints:
+                  type: boolean
+                  default: true
+                  description: create the file's sprints (planned, back to back)
+                sprint_start:
+                  type: string
+                  format: date
+                  description: first new sprint's start (default project start, else today)
+                sprint_days:
+                  type: integer
+                  minimum: 1
+                  maximum: 90
+                  default: 14
       responses:
         '201':
           description: Imported
@@ -5805,6 +5830,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Watcher'
+    ImportPeopleChoices:
+      type: array
+      description: what to do with each person of the file (ADR 0037); people not listed are matched automatically
+      items:
+        type: object
+        required: [name, action]
+        properties:
+          name: { type: string, description: as written in the file }
+          action: { type: string, enum: [user, resource, create, skip], description: create needs admin or pmo }
+          id: { type: string, description: the user (user) or resource (resource) }
     ImportResult:
       type: object
       properties:
@@ -5812,9 +5847,57 @@ components:
           type: boolean
         items:
           type: integer
+        by_type:
+          type: object
+          additionalProperties: { type: integer }
         dependencies:
           type: integer
+        assigned: { type: integer, description: items with an assignee }
+        assignments: { type: integer, description: resource assignments with planned hours }
+        resources_created: { type: integer }
+        rates_created: { type: integer }
+        members_added: { type: integer }
+        sprints_created: { type: integer }
+        can_create_resources: { type: boolean }
+        people:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              email: { type: string }
+              group: { type: string }
+              items: { type: integer }
+              hours: { type: number }
+              rate: { type: number, nullable: true, description: MS Project standard rate per hour }
+              action: { type: string, enum: [user, resource, create, skip] }
+              auto: { type: boolean, description: matched without a choice }
+              user_id: { type: string, nullable: true }
+              resource_id: { type: string, nullable: true }
+              match: { type: string }
+        sprints:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              items: { type: integer }
+              exists: { type: boolean }
+              state: { type: string }
+              start_date: { type: string, format: date }
+              end_date: { type: string, format: date }
+        log:
+          type: array
+          items:
+            type: object
+            properties:
+              level: { type: string, enum: [info, warning] }
+              code: { type: string }
+              item: { type: string }
+              args: { type: object, additionalProperties: { type: string } }
+              message: { type: string, description: English }
         warnings:
           type: array
+          description: the warning messages of log (kept for older clients)
           items:
             type: string

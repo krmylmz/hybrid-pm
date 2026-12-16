@@ -22,14 +22,14 @@ func TestParse(t *testing.T) {
 	s := f.Issues[1]
 	if s.Summary != "Pay, by card" || s.Key != "SHOP-2" || s.EpicLink != "SHOP-1" || s.DueDate != "2027-01-15" ||
 		s.Estimate == nil || *s.Estimate != 8 || s.StoryPoints == nil || *s.StoryPoints != 3.5 ||
-		strings.Join(s.Blocks, ",") != "SHOP-3,SHOP-9" {
+		strings.Join(s.Blocks, ",") != "SHOP-3,SHOP-9" || s.Sprint != "S2" {
 		t.Fatalf("story: %+v", s)
 	}
 	if st := f.Issues[2]; st.Parent != "10002" || st.DueDate != "2027-01-20" || *st.Estimate != 2 {
 		t.Fatalf("subtask: %+v", st)
 	}
-	if strings.Join(f.Ignored, ",") != "Sprint" || len(f.Warnings) != 0 {
-		t.Fatalf("ignored %v warnings %v", f.Ignored, f.Warnings)
+	if len(f.Ignored) != 0 || len(f.Notes) != 0 {
+		t.Fatalf("ignored %v notes %v", f.Ignored, f.Notes)
 	}
 }
 
@@ -40,7 +40,7 @@ func TestParseRejects(t *testing.T) {
 		}
 	}
 	f, err := Parse([]byte("Summary,Issue key,Due date,Custom field (Story Points)\nX,A-1,someday,lots\n"))
-	if err != nil || len(f.Warnings) != 2 || f.Issues[0].DueDate != "" || f.Issues[0].StoryPoints != nil {
+	if err != nil || len(f.Notes) != 2 || f.Notes[0].Code != "due_date_invalid" || f.Issues[0].DueDate != "" || f.Issues[0].StoryPoints != nil {
 		t.Fatalf("%v %+v", err, f)
 	}
 }
