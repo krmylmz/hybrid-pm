@@ -181,3 +181,35 @@ func BenchmarkRun5000(b *testing.B) {
 		}
 	}
 }
+
+func TestFinishNoEarlierThan(t *testing.T) {
+	fri := mon + 4
+	r := run(t, Input{Tasks: []Task{{ID: "A", Duration: 2, FinishNotBefore: &fri}}})
+	want(t, r, "A", "2027-01-07", "2027-01-08", 0)
+}
+
+func TestNotAfterGivesNegativeFloat(t *testing.T) {
+	tue := mon + 1
+	r := run(t, Input{
+		Tasks: []Task{{ID: "A", Duration: 3}, {ID: "B", Duration: 2, FinishNotAfter: &tue}, {ID: "C", Duration: 1, StartNotAfter: &tue}},
+		Deps:  []Dep{{Pred: "A", Succ: "B"}, {Pred: "A", Succ: "C"}},
+	})
+	// B finishes Fri 8th but must finish by Tue 5th: 3 days late.
+	want(t, r, "B", "2027-01-07", "2027-01-08", -3)
+	want(t, r, "C", "2027-01-07", "2027-01-07", -2)
+	if !r["A"].Critical || r["A"].TotalFloat != -3 {
+		t.Errorf("A float %d, want -3 (driven by B)", r["A"].TotalFloat)
+	}
+}
+
+func TestALAP(t *testing.T) {
+	// A (5 days) and B (1 day, ALAP) both precede C; B moves to day 5.
+	r := run(t, Input{
+		Tasks: []Task{{ID: "A", Duration: 5}, {ID: "B", Duration: 1, ALAP: true}, {ID: "C", Duration: 1}, {ID: "D", Duration: 1, ALAP: true}},
+		Deps:  []Dep{{Pred: "A", Succ: "C"}, {Pred: "B", Succ: "C"}, {Pred: "B", Succ: "D"}},
+	})
+	want(t, r, "B", "2027-01-08", "2027-01-08", 0)
+	want(t, r, "C", "2027-01-11", "2027-01-11", 0)
+	// D has no successors: it ends with the project.
+	want(t, r, "D", "2027-01-11", "2027-01-11", 0)
+}

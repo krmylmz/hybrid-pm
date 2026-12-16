@@ -1,8 +1,9 @@
 // Package msproject reads and writes Microsoft Project XML (MSPDI, the
 // "XML format" of Save As in MS Project) for FR-1004. It is pure: no I/O,
-// no database. Only tasks, outline, dates, durations, milestones,
-// constraints, deadlines, work, % complete, notes and predecessor links
-// are mapped; resources and assignments are not (ADR 0031).
+// no database. Tasks, outline, dates, durations, milestones, constraints,
+// deadlines, work, % complete, notes, predecessor links, work resources
+// (name, e-mail, group, standard rate, max units) and their assignments are
+// read (ADR 0031, ADR 0037).
 package msproject
 
 import (
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/krmylmz/hybrid-pm/internal/importlog"
 )
 
 // Namespace of MSPDI documents.
@@ -36,7 +39,7 @@ type Task struct {
 	WorkHours       float64 // 0 = none
 	PercentComplete int
 	Deadline        string
-	ConstraintType  string // asap, must_start_on, start_no_earlier_than, finish_no_later_than
+	ConstraintType  string // asap, alap, must_start_on, must_finish_on, start/finish_no_earlier/later_than
 	ConstraintDate  string
 	Notes           string
 	Links           []Link // predecessors of this task
@@ -49,12 +52,34 @@ type Link struct {
 	LagDays int
 }
 
+// Resource is a work resource (a person or a role). Material and cost
+// resources are left out with a note.
+type Resource struct {
+	UID          int
+	Name         string
+	Email        string
+	Group        string
+	StandardRate float64 // per hour, in the file's currency; 0 = none
+	MaxUnits     float64 // 1 = full time
+}
+
+// Assignment puts a resource on a task.
+type Assignment struct {
+	TaskUID, ResourceUID int
+	WorkHours            float64 // planned work; 0 = not given
+	Units                float64
+}
+
 // File is a parsed document.
 type File struct {
-	Name     string
-	Start    string
-	Tasks    []Task
-	Warnings []string
+	Name        string
+	Start       string
+	Currency    string // CurrencyCode, "" if absent
+	HoursPerDay float64
+	Tasks       []Task
+	Resources   []Resource
+	Assignments []Assignment
+	Notes       []importlog.Note
 }
 
 type xmlProject struct {
@@ -63,7 +88,24 @@ type xmlProject struct {
 	Title         string    `xml:"Title"`
 	StartDate     string    `xml:"StartDate"`
 	MinutesPerDay int       `xml:"MinutesPerDay"`
+	CurrencyCode  string    `xml:"CurrencyCode"`
 	Tasks         []xmlTask `xml:"Tasks>Task"`
+	Resources     []struct {
+		UID          int      `xml:"UID"`
+		Name         string   `xml:"Name"`
+		Type         *int     `xml:"Type"` // 0 material, 1 work (default), 2 cost
+		IsNull       int      `xml:"IsNull"`
+		EmailAddress string   `xml:"EmailAddress"`
+		Group        string   `xml:"Group"`
+		StandardRate float64  `xml:"StandardRate"`
+		MaxUnits     *float64 `xml:"MaxUnits"`
+	} `xml:"Resources>Resource"`
+	Assignments []struct {
+		TaskUID     int      `xml:"TaskUID"`
+		ResourceUID int      `xml:"ResourceUID"`
+		Work        string   `xml:"Work"`
+		Units       *float64 `xml:"Units"`
+	} `xml:"Assignments>Assignment"`
 }
 
 type xmlTask struct {
@@ -96,11 +138,11 @@ type xmlLink struct {
 var linkTypes = map[int]string{0: "FF", 1: "FS", 2: "SF", 3: "SS"}
 var linkCodes = map[string]int{"FF": 0, "FS": 1, "SF": 2, "SS": 3}
 
-// MS Project constraint codes; the four we schedule with map, the rest
-// become ASAP with a warning.
-var constraintNames = map[int]string{0: "asap", 2: "must_start_on", 4: "start_no_earlier_than", 7: "finish_no_later_than"}
-var constraintCodes = map[string]int{"asap": 0, "must_start_on": 2, "start_no_earlier_than": 4, "finish_no_later_than": 7}
-var constraintLabels = map[int]string{1: "As Late As Possible", 3: "Must Finish On", 5: "Start No Later Than", 6: "Finish No Earlier Than"}
+// MS Project constraint codes (ConstraintType).
+var constraintNames = map[int]string{0: "asap", 1: "alap", 2: "must_start_on", 3: "must_finish_on",
+	4: "start_no_earlier_than", 5: "start_no_later_than", 6: "finish_no_earlier_than", 7: "finish_no_later_than"}
+var constraintCodes = map[string]int{"asap": 0, "alap": 1, "must_start_on": 2, "must_finish_on": 3,
+	"start_no_earlier_than": 4, "start_no_later_than": 5, "finish_no_earlier_than": 6, "finish_no_later_than": 7}
 
 var durRe = regexp.MustCompile(`^-?PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$`)
 
@@ -150,7 +192,7 @@ func Parse(data []byte) (File, error) {
 	if p.MinutesPerDay > 0 {
 		hpd = float64(p.MinutesPerDay) / 60
 	}
-	f := File{Name: strings.TrimSpace(p.Title), Start: day(p.StartDate)}
+	f := File{Name: strings.TrimSpace(p.Title), Start: day(p.StartDate), Currency: strings.ToUpper(strings.TrimSpace(p.CurrencyCode)), HoursPerDay: hpd}
 	if f.Name == "" {
 		f.Name = strings.TrimSuffix(strings.TrimSpace(p.Name), ".xml")
 	}
@@ -166,11 +208,13 @@ func Parse(data []byte) (File, error) {
 			Deadline: day(x.Deadline), Notes: strings.TrimSpace(x.Notes), ConstraintType: "asap"}
 		if t.Name == "" {
 			t.Name = fmt.Sprintf("Task %d", x.ID)
+			f.Notes = append(f.Notes, importlog.Warn("task_unnamed", t.Name, "task has no name; named after its ID"))
 		}
 		if t.OutlineLevel < 1 {
 			t.OutlineLevel = 1
 		}
 		if t.PercentComplete < 0 || t.PercentComplete > 100 {
+			f.Notes = append(f.Notes, importlog.Warn("percent_invalid", t.Name, "% complete {value} is out of range; left empty", "value", t.PercentComplete))
 			t.PercentComplete = 0
 		}
 		if h, ok := hours(x.Duration); ok && !t.Milestone && hpd > 0 {
@@ -182,15 +226,15 @@ func Parse(data []byte) (File, error) {
 		if x.ConstraintType != nil {
 			if name, ok := constraintNames[*x.ConstraintType]; ok {
 				t.ConstraintType = name
-				if name != "asap" {
+				if name != "asap" && name != "alap" {
 					t.ConstraintDate = day(x.ConstraintDate)
 					if t.ConstraintDate == "" {
+						f.Notes = append(f.Notes, importlog.Warn("constraint_no_date", t.Name, "constraint {constraint} has no date; imported as ASAP", "constraint", name))
 						t.ConstraintType = "asap"
 					}
 				}
 			} else {
-				f.Warnings = append(f.Warnings, fmt.Sprintf("%q: constraint %q is not supported, imported as ASAP",
-					t.Name, constraintLabels[*x.ConstraintType]))
+				f.Notes = append(f.Notes, importlog.Warn("constraint_unknown", t.Name, "unknown constraint code {code}; imported as ASAP", "code", *x.ConstraintType))
 			}
 		}
 		for _, l := range x.Links {
@@ -203,6 +247,44 @@ func Parse(data []byte) (File, error) {
 			t.Links = append(t.Links, Link{Pred: l.PredecessorUID, Type: typ, LagDays: int(math.Round(lag))})
 		}
 		f.Tasks = append(f.Tasks, t)
+	}
+	work := map[int]bool{}
+	for _, x := range p.Resources {
+		name := strings.TrimSpace(x.Name)
+		if x.UID == 0 || x.IsNull == 1 || name == "" {
+			continue // UID 0 is MS Project's "unassigned" placeholder
+		}
+		if x.Type != nil && *x.Type != 1 {
+			kind := "material"
+			if *x.Type == 2 {
+				kind = "cost"
+			}
+			f.Notes = append(f.Notes, importlog.Warn("resource_not_work", name, "{kind} resource not imported (only work resources are)", "kind", kind))
+			continue
+		}
+		r := Resource{UID: x.UID, Name: name, Email: strings.TrimSpace(x.EmailAddress), Group: strings.TrimSpace(x.Group), StandardRate: max(0, x.StandardRate), MaxUnits: 1}
+		if x.MaxUnits != nil && *x.MaxUnits >= 0 {
+			r.MaxUnits = *x.MaxUnits
+		}
+		work[r.UID] = true
+		f.Resources = append(f.Resources, r)
+	}
+	tasks := map[int]bool{}
+	for _, t := range f.Tasks {
+		tasks[t.UID] = true
+	}
+	for _, x := range p.Assignments {
+		if !work[x.ResourceUID] || !tasks[x.TaskUID] {
+			continue // unassigned placeholder, material/cost resource or null task
+		}
+		as := Assignment{TaskUID: x.TaskUID, ResourceUID: x.ResourceUID, Units: 1}
+		if x.Units != nil {
+			as.Units = *x.Units
+		}
+		if h, ok := hours(x.Work); ok && h > 0 {
+			as.WorkHours = math.Round(h*100) / 100
+		}
+		f.Assignments = append(f.Assignments, as)
 	}
 	return f, nil
 }
@@ -295,7 +377,7 @@ func Write(name, start string, tasks []Task) ([]byte, error) {
 			x.Summary = 1
 		}
 		x.ConstraintType = constraintCodes[t.ConstraintType]
-		if x.ConstraintType != 0 {
+		if t.ConstraintDate != "" {
 			x.ConstraintDate = at(t.ConstraintDate, false)
 		}
 		for _, l := range t.Links {

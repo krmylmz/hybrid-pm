@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/krmylmz/hybrid-pm/internal/importlog"
 )
 
 // MaxIssues bounds one import.
@@ -36,15 +38,16 @@ type Issue struct {
 	StoryPoints *float64
 	Estimate    *float64 // hours, from "Original Estimate" (seconds)
 	Remaining   *float64 // hours, from "Remaining Estimate" (seconds)
+	Sprint      string   // the last "Sprint" value: the sprint the issue is (or ended) in
 	Blocks      []string // keys this issue blocks ("Outward issue link (Blocks)")
 	BlockedBy   []string // keys that block this issue ("Inward issue link (Blocks)")
 }
 
 // File is a parsed export.
 type File struct {
-	Issues   []Issue
-	Ignored  []string // header names that were not used
-	Warnings []string
+	Issues  []Issue
+	Ignored []string // header names that were not used
+	Notes   []importlog.Note
 }
 
 // Parse reads a Jira CSV export. Jira repeats some headers (Sprint, Labels,
@@ -110,6 +113,7 @@ func Parse(data []byte) (*File, error) {
 		points           = first("custom field (story points)", "custom field (story point estimate)", "story points", "story point estimate")
 		estimate         = first("original estimate")
 		remaining        = first("remaining estimate")
+		sprints          = pick("sprint")
 		blocks           = pick("outward issue link (blocks)")
 		blockedBy        = pick("inward issue link (blocks)")
 	)
@@ -136,6 +140,9 @@ func Parse(data []byte) (*File, error) {
 		is := Issue{Row: row, ID: id(rec), Key: key(rec), Summary: summary(rec), Type: typ(rec), Status: status(rec),
 			StatusCat: statusCat(rec), Priority: priority(rec), Description: description(rec), Parent: parent(rec),
 			EpicLink: epic(rec), Assignee: assignee(rec), Blocks: blocks(rec), BlockedBy: blockedBy(rec)}
+		if sp := sprints(rec); len(sp) > 0 {
+			is.Sprint = sp[len(sp)-1]
+		}
 		name := is.Key
 		if name == "" {
 			name = fmt.Sprintf("row %d", row)
@@ -144,14 +151,14 @@ func Parse(data []byte) (*File, error) {
 			if d, ok := ParseDate(v); ok {
 				is.DueDate = d
 			} else {
-				f.Warnings = append(f.Warnings, fmt.Sprintf("%s: due date %q not understood; left empty", name, v))
+				f.Notes = append(f.Notes, importlog.Warn("due_date_invalid", name, "due date {value} not understood; left empty", "value", v))
 			}
 		}
 		if v := points(rec); v != "" {
 			if n, err := strconv.ParseFloat(strings.ReplaceAll(v, ",", "."), 64); err == nil && n >= 0 {
 				is.StoryPoints = &n
 			} else {
-				f.Warnings = append(f.Warnings, fmt.Sprintf("%s: story points %q not a number; left empty", name, v))
+				f.Notes = append(f.Notes, importlog.Warn("points_invalid", name, "story points {value} not a number; left empty", "value", v))
 			}
 		}
 		for _, c := range []struct {
@@ -165,7 +172,7 @@ func Parse(data []byte) (*File, error) {
 				h := float64(int64(n/36+0.5)) / 100 // seconds -> hours, 2 decimals
 				*c.dst = &h
 			} else {
-				f.Warnings = append(f.Warnings, fmt.Sprintf("%s: estimate %q is not in seconds; left empty", name, c.v))
+				f.Notes = append(f.Notes, importlog.Warn("estimate_invalid", name, "estimate {value} is not in seconds; left empty", "value", c.v))
 			}
 		}
 		f.Issues = append(f.Issues, is)

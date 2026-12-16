@@ -60,7 +60,7 @@ func TestMSProject(t *testing.T) {
 	}
 
 	admin.must(http.StatusCreated, "POST", "/api/v1/projects/ERP/import/msproject", map[string]any{"xml": mspdi}, &r)
-	if r.Items != 4 || r.Dependencies != 2 || len(r.Warnings) != 2 { // start date set, unknown predecessor
+	if r.Items != 4 || r.Dependencies != 2 || len(r.Warnings) != 1 { // unknown predecessor (start date set is info)
 		t.Fatalf("import: %+v", r)
 	}
 	var tree struct {

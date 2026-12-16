@@ -23,6 +23,14 @@ type Task struct {
 	Duration int
 	// NotBefore is a "start no earlier than" constraint (optional).
 	NotBefore *Day
+	// FinishNotBefore is a "finish no earlier than" constraint (optional).
+	FinishNotBefore *Day
+	// StartNotAfter and FinishNotAfter ("start/finish no later than") cap
+	// the late dates, so a task pushed past them gets negative float.
+	StartNotAfter, FinishNotAfter *Day
+	// ALAP schedules the task as late as its float allows ("as late as
+	// possible"), without moving the project finish.
+	ALAP bool
 }
 
 // Dep links Pred to Succ. Lag is in working days; negative means lead.
@@ -128,30 +136,42 @@ func Run(in Input) (map[string]Result, error) {
 		return 1
 	}
 
-	// Forward pass.
-	for _, id := range order {
-		t := tasks[id]
-		es := cal.Add(in.ProjectStart, 0)
-		if t.NotBefore != nil {
-			es = max(es, cal.Add(*t.NotBefore, 0))
-		}
-		for _, d := range preds[id] {
-			p := res[d.Pred]
-			var s Day
-			switch d.Type {
-			case FS:
-				s = cal.Add(p.EarlyFinish, gap(t)+d.Lag)
-			case SS:
-				s = cal.Add(p.EarlyStart, d.Lag)
-			case FF:
-				s = startFromFinish(t, cal.Add(p.EarlyFinish, d.Lag))
-			case SF:
-				s = startFromFinish(t, cal.Add(p.EarlyStart, d.Lag-1))
+	// Forward pass. fixed holds ALAP tasks' starts on the second pass.
+	var fixed map[string]Day
+	forward := func() {
+		for _, id := range order {
+			t := tasks[id]
+			es := cal.Add(in.ProjectStart, 0)
+			if t.NotBefore != nil {
+				es = max(es, cal.Add(*t.NotBefore, 0))
 			}
-			es = max(es, s)
+			if t.FinishNotBefore != nil {
+				es = max(es, startFromFinish(t, cal.Add(*t.FinishNotBefore, 0)))
+			}
+			for _, d := range preds[id] {
+				p := res[d.Pred]
+				var s Day
+				switch d.Type {
+				case FS:
+					s = cal.Add(p.EarlyFinish, gap(t)+d.Lag)
+				case SS:
+					s = cal.Add(p.EarlyStart, d.Lag)
+				case FF:
+					s = startFromFinish(t, cal.Add(p.EarlyFinish, d.Lag))
+				case SF:
+					s = startFromFinish(t, cal.Add(p.EarlyStart, d.Lag-1))
+				}
+				es = max(es, s)
+			}
+			if f, ok := fixed[id]; ok {
+				es = max(es, f)
+			}
+			r := res[id]
+			r.EarlyStart, r.EarlyFinish = es, finishFromStart(t, es)
+			res[id] = r
 		}
-		res[id] = Result{EarlyStart: es, EarlyFinish: finishFromStart(t, es)}
 	}
+	forward()
 
 	// Project finish = latest early finish.
 	var projectFinish Day
@@ -166,6 +186,12 @@ func Run(in Input) (map[string]Result, error) {
 		id := order[i]
 		t := tasks[id]
 		lf := projectFinish
+		if t.FinishNotAfter != nil {
+			lf = min(lf, cal.OnOrBefore(*t.FinishNotAfter))
+		}
+		if t.StartNotAfter != nil {
+			lf = min(lf, finishFromStart(t, cal.OnOrBefore(*t.StartNotAfter)))
+		}
 		for _, d := range succs[id] {
 			s := res[d.Succ]
 			st := tasks[d.Succ]
@@ -188,6 +214,26 @@ func Run(in Input) (map[string]Result, error) {
 		r.TotalFloat = cal.WorkingDaysBetween(r.EarlyStart, r.LateStart)
 		r.Critical = r.TotalFloat <= 0
 		res[id] = r
+	}
+
+	// As late as possible: start ALAP tasks on their late start and run the
+	// forward pass again so their successors follow. Late dates depend only
+	// on the project finish, which this cannot move, so they stay valid.
+	for _, t := range in.Tasks {
+		if t.ALAP && res[t.ID].LateStart > res[t.ID].EarlyStart {
+			if fixed == nil {
+				fixed = map[string]Day{}
+			}
+			fixed[t.ID] = res[t.ID].LateStart
+		}
+	}
+	if fixed != nil {
+		forward()
+		for id, r := range res {
+			r.TotalFloat = cal.WorkingDaysBetween(r.EarlyStart, r.LateStart)
+			r.Critical = r.TotalFloat <= 0
+			res[id] = r
+		}
 	}
 	return res, nil
 }

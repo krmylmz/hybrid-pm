@@ -17,6 +17,10 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // The API takes only JSON writes (CSRF guard), so a POST/PUT/PATCH without
+  // a body still says it is JSON and sends an empty object.
+  const write = method === 'POST' || method === 'PUT' || method === 'PATCH'
+  if (write && body === undefined) body = {}
   const res = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'same-origin',
@@ -476,9 +480,14 @@ export type WorkItemDetail = WorkItem & {
   priority: number
   deadline: string | null
   remaining_hours: number | null
-  constraint_type: string
+  constraint_type: ConstraintType
+  constraint_date: string | null
   updated_at: string
 }
+
+// Scheduling constraints, as in MS Project. asap and alap carry no date.
+export const CONSTRAINT_TYPES = ['asap', 'alap', 'must_start_on', 'must_finish_on', 'start_no_earlier_than', 'start_no_later_than', 'finish_no_earlier_than', 'finish_no_later_than'] as const
+export type ConstraintType = (typeof CONSTRAINT_TYPES)[number]
 export type Comment = { id: string; work_item_id: string; author_id: string; author: string; body: string; mentions: string[]; created_at: string; edited_at: string | null }
 export type Attachment = { id: string; work_item_id: string; file_name: string; content_type: string; size_bytes: number; sha256: string; uploader: string | null; created_at: string }
 export type ChecklistItem = { id: string; work_item_id: string; kind: 'acceptance' | 'check'; text: string; done: boolean; position: number }

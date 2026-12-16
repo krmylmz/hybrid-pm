@@ -100,3 +100,14 @@ func (c *Calendar) WorkingDaysBetween(a, b Day) int {
 	}
 	return sign * n
 }
+
+// OnOrBefore returns d, or the last working day before it.
+func (c *Calendar) OnOrBefore(d Day) Day {
+	for scanned := 0; !c.IsWorking(d); scanned++ {
+		if scanned > maxScan {
+			panic("schedule: calendar has no working days")
+		}
+		d--
+	}
+	return d
+}

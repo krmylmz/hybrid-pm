@@ -13,7 +13,26 @@ import { t } from '../i18n'
 
 const ROW = 28
 const HEADER = 44
-const GRID = 572 // left grid width
+// The left grid's columns: fixed widths except the name, which takes the
+// rest of the grid. Users resize columns and the grid/chart split by
+// dragging (pilot feedback); the layout is remembered per browser.
+type ColKey = 'wbs' | 'dur' | 'start' | 'finish' | 'var'
+type Layout = { grid: number; cols: Record<ColKey, number> }
+const DEFAULT_LAYOUT: Layout = { grid: 572, cols: { wbs: 64, dur: 48, start: 84, finish: 84, var: 46 } }
+const LAYOUT_KEY = 'hpm.gantt.layout'
+const MIN_COL = 28
+const MIN_NAME = 80
+const GAPS = 16 + 6 * 5 // grid padding + gaps between the 6 cells
+function loadLayout(): Layout {
+  try {
+    const l = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '') as Layout
+    if (typeof l.grid === 'number' && l.cols && (Object.keys(DEFAULT_LAYOUT.cols) as ColKey[]).every((k) => typeof l.cols[k] === 'number')) return l
+  } catch {
+    // no saved layout
+  }
+  return DEFAULT_LAYOUT
+}
+const fixedWidth = (l: Layout) => Object.values(l.cols).reduce((a, b) => a + b, 0) + GAPS
 const BUFFER = 8 // extra rows rendered above and below the viewport
 
 type Zoom = 'day' | 'week' | 'month' | 'quarter'
@@ -54,6 +73,44 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
   const [cmpData, setCmp] = useState<BaselineComparison | null>(null)
   const [newBaseline, setNewBaseline] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState<Layout>(loadLayout)
+  const GRID = layout.grid
+  const cw = layout.cols
+  useEffect(() => {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+  }, [layout])
+  // startResize drags a column's right edge ('name' or a fixed column) or,
+  // with 'split', the border between the grid and the chart.
+  const startResize = (e: ReactPointerEvent, what: ColKey | 'name' | 'split') => {
+    e.preventDefault()
+    e.stopPropagation()
+    const x0 = e.clientX
+    const l0 = layout
+    const maxGrid = Math.max(300, (scroller.current?.clientWidth ?? 1200) - 120)
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0
+      if (what === 'split' || what === 'name') {
+        setLayout({ ...l0, grid: Math.round(Math.min(maxGrid, Math.max(fixedWidth(l0) + MIN_NAME, l0.grid + dx))) })
+      } else {
+        const w = Math.max(MIN_COL, l0.cols[what] + dx)
+        // The name column gives up (or takes) the space, down to its minimum.
+        const next = { ...l0, cols: { ...l0.cols, [what]: Math.round(w) } }
+        if (l0.grid - fixedWidth(next) < MIN_NAME) next.grid = fixedWidth(next) + MIN_NAME
+        setLayout(next)
+      }
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.classList.remove('col-resizing')
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    document.body.classList.add('col-resizing')
+  }
+  const handle = (what: ColKey | 'name' | 'split', label: string) => (
+    <span className="col-resize" role="separator" aria-orientation="vertical" aria-label={label} title={t('Sürükleyerek genişliği değiştirin; çift tıklayınca varsayılan')} onPointerDown={(e) => startResize(e, what)} onDoubleClick={() => setLayout(DEFAULT_LAYOUT)} />
+  )
 
   const load = useCallback(() => {
     if (multi) {
@@ -396,13 +453,29 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
         <div style={{ width: GRID + width, height: HEADER + bodyHeight }}>
           <div className="gantt-head" style={{ width: GRID + width }}>
             <div className="gantt-head-grid" style={{ width: GRID }}>
-              <span style={{ width: 64 }}>{t('WBS')}</span>
-              <span style={{ flex: 1 }}>{t('Ad')}</span>
-              <span style={{ width: 48 }}>{t('Gün')}</span>
-              <span style={{ width: 84 }}>{t('Başlangıç')}</span>
-              <span style={{ width: 84 }}>{t('Bitiş')}</span>
-              <span style={{ width: 46 }} title={t('Bitiş sapması (iş günü), seçili baseline\'a göre')}>
+              <span className="gh-col" style={{ width: cw.wbs }}>
+                {t('WBS')}
+                {handle('wbs', t('WBS sütun genişliği'))}
+              </span>
+              <span className="gh-col" style={{ flex: 1, minWidth: 0 }}>
+                {t('Ad')}
+                {handle('name', t('Ad sütun genişliği'))}
+              </span>
+              <span className="gh-col" style={{ width: cw.dur }}>
+                {t('Gün')}
+                {handle('dur', t('Gün sütun genişliği'))}
+              </span>
+              <span className="gh-col" style={{ width: cw.start }}>
+                {t('Başlangıç')}
+                {handle('start', t('Başlangıç sütun genişliği'))}
+              </span>
+              <span className="gh-col" style={{ width: cw.finish }}>
+                {t('Bitiş')}
+                {handle('finish', t('Bitiş sütun genişliği'))}
+              </span>
+              <span className="gh-col" style={{ width: cw.var }} title={t('Bitiş sapması (iş günü), seçili baseline\'a göre')}>
                 {t('Sapma')}
+                {handle('var', t('Sapma sütun genişliği'))}
               </span>
             </div>
             {header.map((c) => (
@@ -412,6 +485,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
             ))}
           </div>
           <div className="gantt-body" style={{ height: bodyHeight }}>
+            <div className="gantt-split" style={{ left: GRID - 4, height: Math.max(bodyHeight, view.height - HEADER) }} role="separator" aria-orientation="vertical" aria-label={t('Tablo ve grafik arasındaki ayırıcı')} title={t('Sürükleyerek tablo/grafik oranını değiştirin; çift tıklayınca varsayılan')} onPointerDown={(e) => startResize(e, 'split')} onDoubleClick={() => setLayout(DEFAULT_LAYOUT)} />
             <svg className="gantt-svg" width={width} height={bodyHeight} style={{ left: GRID }}>
               <defs>
                 <marker id="gantt-arrow" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto">
@@ -510,8 +584,8 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
               return (
                 <div key={r.it.id} className={'gantt-row' + (r.it.critical ? ' crit' : '')} style={{ top: i * ROW, width: GRID + width }}>
                   <div className="gantt-cells" style={{ width: GRID }}>
-                    <span style={{ width: 64 }}>{r.it.wbs}</span>
-                    <span style={{ flex: 1, paddingLeft: r.depth * 14 }} className="gantt-title" title={`${r.it.key} ${r.it.title}`}>
+                    <span style={{ width: cw.wbs }}>{r.it.wbs}</span>
+                    <span style={{ flex: 1, minWidth: 0, paddingLeft: r.depth * 14 }} className="gantt-title" title={`${r.it.key} ${r.it.title}`}>
                       {r.hasKids ? (
                         <button
                           className="link tree-toggle"
@@ -530,13 +604,13 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
                       )}
                       {r.hasKids ? <b>{r.it.title}</b> : r.it.title}
                     </span>
-                    <span style={{ width: 48 }}>
+                    <span style={{ width: cw.dur }}>
                       {r.it.duration_days}
                       {r.it.duration_estimated ? '?' : ''}
                     </span>
-                    <span style={{ width: 84 }}>{r.it.start_date}</span>
-                    <span style={{ width: 84 }}>{r.it.finish_date}</span>
-                    <span style={{ width: 46 }} className={varClass(baseOf.get(r.it.id))}>
+                    <span style={{ width: cw.start }}>{r.it.start_date}</span>
+                    <span style={{ width: cw.finish }}>{r.it.finish_date}</span>
+                    <span style={{ width: cw.var }} className={varClass(baseOf.get(r.it.id))}>
                       {cmp ? rowVariance(baseOf.get(r.it.id)) : ''}
                     </span>
                   </div>
