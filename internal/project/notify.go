@@ -27,19 +27,19 @@ var emailByDefault = map[string]bool{"mention": true, "assigned": true, "time_re
 
 // Notification is one entry of a user's notification center.
 type Notification struct {
-	ID          string     `json:"id"`
-	Kind        string     `json:"kind"`
-	Title       string     `json:"title"` // subject, e.g. "HPM-42 Login page"
-	Body        *string    `json:"body"`  // detail: comment excerpt, status change, note (Turkish fallback)
+	ID    string  `json:"id"`
+	Kind  string  `json:"kind"`
+	Title string  `json:"title"` // subject, e.g. "HPM-42 Login page"
+	Body  *string `json:"body"`  // detail: comment excerpt, status change, note (Turkish fallback)
 	// Params: data of a system-worded notification (ADR 0042), for the
 	// client to word in its language; nil for user-written ones.
-	Params map[string]any `json:"params"`
-	ProjectKey  *string    `json:"project_key"`
-	WorkItemKey *string    `json:"work_item_key"`
-	ActorID     *string    `json:"actor_id"`
-	Actor       *string    `json:"actor"` // display name
-	CreatedAt   time.Time  `json:"created_at"`
-	ReadAt      *time.Time `json:"read_at"`
+	Params      map[string]any `json:"params"`
+	ProjectKey  *string        `json:"project_key"`
+	WorkItemKey *string        `json:"work_item_key"`
+	ActorID     *string        `json:"actor_id"`
+	Actor       *string        `json:"actor"` // display name
+	CreatedAt   time.Time      `json:"created_at"`
+	ReadAt      *time.Time     `json:"read_at"`
 }
 
 // NotificationPage is the list plus the unread badge count.
