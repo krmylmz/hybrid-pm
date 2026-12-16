@@ -443,6 +443,8 @@ func mapDBError(err error) error {
 				return apperr.Invalid("constraint_date", "required with every constraint_type except asap and alap, and not allowed with them")
 			}
 			return apperr.Invalid(pg.ConstraintName, "violates a rule: %s", pg.ConstraintName)
+		case "HP001": // closed time period (migration 0023)
+			return apperr.Conflict("period_closed", pg.Message)
 		case "23503": // foreign_key_violation
 			return apperr.Invalid(pg.ConstraintName, "refers to a row that does not exist")
 		}

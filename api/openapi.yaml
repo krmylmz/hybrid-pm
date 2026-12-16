@@ -3741,6 +3741,135 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /time-periods:
+    get:
+      tags:
+      - Time
+      operationId: listTimePeriods
+      summary: Months of a year with close status and entry counts (FR-506, admin / PMO)
+      parameters:
+      - name: year
+        in: query
+        schema:
+          type: integer
+        description: default this year
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimePeriods'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /time-periods/{month}/close:
+    post:
+      tags:
+      - Time
+      operationId: closeTimePeriod
+      summary: Close an ended month for time entry (admin / PMO); 409 period_has_open_time unless force
+      parameters:
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: string
+        description: YYYY-MM
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+      responses:
+        '204':
+          description: Closed
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /time-periods/{month}/reopen:
+    post:
+      tags:
+      - Time
+      operationId: reopenTimePeriod
+      summary: Reopen a closed month (admins, with a reason)
+      parameters:
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        '204':
+          description: Reopened
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /time-policy:
+    get:
+      tags:
+      - Time
+      operationId: getTimePolicy
+      summary: The organisation's time entry rules
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimePolicy'
+        '401':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Time
+      operationId: updateTimePolicy
+      summary: Change the time entry rules (admin / PMO; merge patch)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimePolicy'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimePolicy'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: hpm_session }
@@ -3761,6 +3890,37 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    TimePolicy:
+      type: object
+      properties:
+        auto_close_day:
+          type: [integer, "null"]
+          description: on this day (1-28) the previous month closes by itself; null = never
+    TimePeriod:
+      type: object
+      properties:
+        month: { type: string, description: YYYY-MM }
+        closed: { type: boolean }
+        ended: { type: boolean }
+        closed_at: { type: [string, "null"], format: date-time }
+        closed_by: { type: [string, "null"] }
+        auto: { type: boolean }
+        reopened_at: { type: [string, "null"], format: date-time }
+        reopened_by: { type: [string, "null"] }
+        reopen_reason: { type: [string, "null"] }
+        draft: { type: integer }
+        submitted: { type: integer }
+        approved: { type: integer }
+        rejected: { type: integer }
+        hours: { type: number }
+    TimePeriods:
+      type: object
+      properties:
+        year: { type: integer }
+        policy: { $ref: "#/components/schemas/TimePolicy" }
+        months:
+          type: array
+          items: { $ref: "#/components/schemas/TimePeriod" }
     HelpRequest:
       type: object
       properties:
@@ -6099,6 +6259,10 @@ components:
     Timesheet:
       type: object
       properties:
+        closed:
+          type: array
+          items: { type: boolean }
+          description: per day, Monday first, whether the day is in a closed month
         approvers:
           type: array
           items: { $ref: "#/components/schemas/ProjectApprovers" }

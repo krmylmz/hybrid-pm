@@ -94,6 +94,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   Web `Timesheet.tsx` = "Zaman çizelgesi" tab of "İşlerim". ADR 0035: `GET /timesheet/items?q=` = searchable
   item picker (`ItemPicker.tsx`); `approvers` per project (pms, else admin/PMO) on the sheet and submit answer;
   notifications `time_submitted` / `time_approved`; approvals on their own "Onaylar" tab, pending badge on İşlerim.
+  Month-end close (ADR 0043, `period.go`): `time_period` per month (admin/PMO close an ended month, force when entries
+  are unapproved; admin reopens with a reason), `checkOpenDay` on every entry write + trigger `HP001` → 409
+  `period_closed`; `time_policy.auto_close_day` closes the previous month in the hourly job. Web Settings "Zaman politikası".
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.

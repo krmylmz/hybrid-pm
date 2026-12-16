@@ -265,6 +265,12 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/help-requests/{id}/take", a.takeHelpRequest)
 	h("POST /api/v1/help-requests/{id}/resolve", a.closeHelpRequest(true))
 	h("POST /api/v1/help-requests/{id}/cancel", a.closeHelpRequest(false))
+	// Month-end close of time entry and time rules (FR-506, ADR 0043).
+	h("GET /api/v1/time-periods", a.listTimePeriods)
+	h("POST /api/v1/time-periods/{month}/close", a.closeTimePeriod)
+	h("POST /api/v1/time-periods/{month}/reopen", a.reopenTimePeriod)
+	h("GET /api/v1/time-policy", a.getTimePolicy)
+	h("PUT /api/v1/time-policy", a.updateTimePolicy)
 	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
 	// MS Project XML (FR-1004): import {xml, dry_run} (managers), export as a file.
 	h("POST /api/v1/projects/{key}/import/msproject", a.importMSProject)

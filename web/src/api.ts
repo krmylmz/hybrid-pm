@@ -347,11 +347,15 @@ export type TimeEntry = {
   rejected_note: string | null
 }
 export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[] }
-export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number; approvers: ProjectApprovers[] }
+export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number; approvers: ProjectApprovers[]; closed: boolean[] }
 // Who approves time of a project: its managers, else (fallback) admins and the PMO.
 export type ProjectApprovers = { project_key: string; project_name: string; names: string[]; fallback: boolean }
 // A work item the caller can log time on (timesheet picker).
 export type LoggableItem = { id: string; key: string; title: string; type: string; status: string; project_key: string; project_name: string; mine: boolean }
+// Month-end close of time entry (FR-506, ADR 0043).
+export type TimePolicy = { auto_close_day: number | null }
+export type TimePeriod = { month: string; closed: boolean; ended: boolean; closed_at: string | null; closed_by: string | null; auto: boolean; reopened_at: string | null; reopened_by: string | null; reopen_reason: string | null; draft: number; submitted: number; approved: number; rejected: number; hours: number }
+export type TimePeriods = { year: number; policy: TimePolicy; months: TimePeriod[] }
 export const TIME_STATUS_LABELS: Record<TimeStatus, string> = { draft: t('Taslak'), submitted: t('Onayda'), approved: t('Onaylandı'), rejected: t('Reddedildi') }
 
 // Budget (FR-602) and budget vs planned vs actual with thresholds (FR-604).

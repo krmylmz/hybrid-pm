@@ -5,13 +5,14 @@ import NotificationPrefs from './NotificationPrefs'
 import ApiTokens from './ApiTokens'
 import Users from './Users'
 import Language from './Language'
+import TimePeriods from './TimePeriods'
 import { t } from './i18n'
 
 // Settings (FR-101, FR-105, FR-606, FR-902, FR-1002, FR-1102): a left-hand
 // menu of sections, personal ones first, then the organisation's. The open
 // section is remembered per browser.
 
-type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'fx'
+type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'fx' | 'time'
 type Section = { id: SectionId; group: 'me' | 'org'; label: string; title: string; desc: string; icon: string; show?: (me: Me) => boolean }
 
 const SECTIONS: Section[] = [
@@ -21,6 +22,7 @@ const SECTIONS: Section[] = [
   { id: 'api', group: 'me', icon: '🔑', label: t('API erişimi'), title: t('API token\'ları'), desc: t('Betikler ve entegrasyonlar için kişisel erişim anahtarları.') },
   { id: 'organization', group: 'org', icon: '🏢', label: t('Organizasyon'), title: t('Organizasyon'), desc: t('Kiracı bilgileri ve para birimleri.') },
   { id: 'users', group: 'org', icon: '👥', label: t('Kullanıcılar'), title: t('Kullanıcılar'), desc: t('Davet, rol ve durum yönetimi. Son aktif yönetici korunur.'), show: (me) => me.user.role === 'admin' },
+  { id: 'time', group: 'org', icon: '🗓', label: t('Zaman politikası'), title: t('Zaman politikası'), desc: t('Aylık zaman girişi kapanışı: biten ayı kilitleyin, gerekirse gerekçeyle yeniden açın.'), show: (me) => me.user.role === 'admin' || me.user.role === 'pmo' },
   { id: 'fx', group: 'org', icon: '💱', label: t('Döviz kurları'), title: t('Döviz kurları'), desc: t('Maliyet ve bütçe çevrimlerinde kullanılan elle girilen kurlar.') },
 ]
 
@@ -85,6 +87,9 @@ export default function Settings({ me, onMe }: { me: Me; onMe: (me: Me) => void 
       break
     case 'fx':
       body = <FXRates me={me} />
+      break
+    case 'time':
+      body = <TimePeriods me={me} />
       break
   }
   return (
