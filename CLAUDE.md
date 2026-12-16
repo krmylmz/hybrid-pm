@@ -144,10 +144,19 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   (the same path as single edits, so hooks and audit run). Web `ItemList.tsx` = virtualised "Liste" tab.
 - `internal/msproject` — pure MSPDI (MS Project XML) reader/writer (FR-1004, ADR 0031). `project/msimport.go`:
   `POST /projects/{key}/import/msproject` `{xml, dry_run}` (managers, one tx via `createItemTx`, one cycle check,
-  skipped links become warnings) and `GET /projects/{key}/export/msproject`. Resources are not mapped.
+  skipped links become warnings) and `GET /projects/{key}/export/msproject`. Work resources + assignments are read.
 - `internal/jira` — pure Jira CSV export reader (FR-1005, ADR 0032). `project/jiraimport.go`:
   `POST /projects/{key}/import/jira` `{csv, dry_run}`, same flow as MS Project; parent = Parent id else Epic Link,
   status by board column name / status category, Blocks → FS links. Imports run with `quiet(ctx)` (no notifications).
+- Import review (ADR 0037): "İçe aktar" project tab (`ImportWizard.tsx`, managers). `project/importpeople.go`:
+  `people` choices (user/resource/create/skip, auto = e-mail, name, resource name), creating resources (+ MS Project
+  StandardRate as rate card) is admin/PMO only; matched users join the team; Jira "Sprint" → planned sprints back to
+  back (`sprint_start`, `sprint_days`). Notes are `internal/importlog` `{level, code, item, args, message}`; web
+  `importText.ts` translates codes — add a sentence there for every new code.
+- Constraints (ADR 0036): all eight MS Project types (asap, alap, must_start/finish_on, start/finish_no_earlier/later_than);
+  engine has floors (forward pass), caps (late dates → negative float) and an ALAP second forward pass.
+  Item panel edits the constraint and predecessors/successors (type + lag). List cells edit in place (double-click / F2);
+  Gantt grid columns and the table/chart split resize (localStorage `hpm.gantt.layout`).
 - `internal/project/multigantt.go` — multi-project Gantt (ADR 0015), `GET /gantt`:
   read-only, each project's preview under a `project` row; web `Portfolio.tsx`
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.
