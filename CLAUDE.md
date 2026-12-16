@@ -148,6 +148,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   `jobs.go`: `RunJobs` loop started by `cmd/server` (every minute): `SendEmails` (pending rows, SKIP LOCKED,
   5 tries, 72 h max age, locale tr/en), hourly `RunReminders` = deadline_soon (2 days), milestone_soon
   (7 days) with `dedupe_key`, and budget alerts via `project.budget_notified_level` (FR-902, FR-904).
+  Wording (ADR 0042): system-made notes set `note.params`; `notetext.go` `renderNote` (mail, tr/en) and web
+  `noteText.ts` word them per locale; title/body stay a Turkish fallback. New system note = params + both renderers.
 - `internal/project/bulk.go` — bulk edit (FR-310, ADR 0029), `POST /projects/{key}/work-items/bulk`:
   `{ids, patch}` or `{ids, delete}`, <= 500, one tx; reuses `patchSets` + `updateItemTx` / `deleteItemTx`
   (the same path as single edits, so hooks and audit run). Web `ItemList.tsx` = virtualised "Liste" tab.

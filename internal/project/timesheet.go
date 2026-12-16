@@ -487,7 +487,9 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitR
 			}
 			out.Approvers = append(out.Approvers, ap)
 			body := strconv.Itoa(x.count) + " × " + strconv.FormatFloat(round2(x.hours), 'f', -1, 64) + " h"
-			nt := note{kind: "time_submitted", title: clip(x.who+" · "+ap.ProjectKey+" · "+ws+"–"+we, 300), body: &body, projectID: x.projectID}
+			nt := note{kind: "time_submitted", title: clip(x.who+" · "+ap.ProjectKey+" · "+ws+"–"+we, 300), body: &body, projectID: x.projectID,
+				params: map[string]any{"who": x.who, "project": ap.ProjectKey, "from": start.Format(time.DateOnly),
+					"to": start.AddDate(0, 0, 6).Format(time.DateOnly), "entries": x.count, "hours": round2(x.hours)}}
 			if err := notify(ctx, tx, a, ap.userIDs, nt); err != nil {
 				return err
 			}
@@ -744,7 +746,8 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 		for _, k := range keys {
 			v := approved[k]
 			body := strconv.Itoa(int(v[0])) + " × " + strconv.FormatFloat(round2(v[1]), 'f', -1, 64) + " h"
-			nt := note{kind: "time_approved", title: k.projectKey, body: &body, projectID: k.projectID}
+			nt := note{kind: "time_approved", title: k.projectKey, body: &body, projectID: k.projectID,
+				params: map[string]any{"entries": int(v[0]), "hours": round2(v[1])}}
 			if err := notify(ctx, tx, a, []string{k.owner}, nt); err != nil {
 				return err
 			}

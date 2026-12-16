@@ -134,6 +134,7 @@ func (s *Service) remindTenant(ctx context.Context, a Actor, now time.Time) (int
 			n := itemNote(kind, w)
 			day := d.day
 			n.body, n.dedupe = &day, key+w.ID+":"+d.day
+			n.params = map[string]any{"date": d.day}
 			if err := notify(ctx, tx, a, to, n); err != nil {
 				return err
 			}
@@ -216,7 +217,8 @@ func (s *Service) budgetAlerts(ctx context.Context, a Actor) (int, error) {
 			}
 			body := level + ": " + fmtPct(worstPct(b.Total)) + " / " + fmtPct(float64(threshold))
 			sent++
-			return notify(ctx, tx, a, to, note{kind: "budget_threshold", title: clip(p.key+" "+p.name, 300), body: &body, projectID: p.id})
+			params := map[string]any{"level": level, "pct": worstPct(b.Total), "threshold": threshold}
+			return notify(ctx, tx, a, to, note{kind: "budget_threshold", title: clip(p.key+" "+p.name, 300), body: &body, projectID: p.id, params: params})
 		})
 		if err != nil {
 			return sent, err
@@ -250,11 +252,12 @@ var mailLabels = map[string]map[string]string{
 }
 
 // mailFor words a notification in the reader's locale.
-func mailFor(locale, kind, title string, body, actor *string, publicURL string) (subject, text string) {
+func mailFor(locale, kind, title string, body, actor *string, params map[string]any, publicURL string) (subject, text string) {
 	l, ok := mailLabels[locale]
 	if !ok {
 		l = mailLabels["tr"]
 	}
+	title, body = renderNote(locale, kind, title, body, params)
 	subject = "[Hybrid PM] " + l[kind] + ": " + title
 	var b strings.Builder
 	b.WriteString(l[kind] + "\n\n" + title + "\n")
@@ -290,7 +293,7 @@ func (s *Service) SendEmails(ctx context.Context, sender mail.Sender, publicURL 
 				return err
 			}
 			rows, err := tx.Query(ctx, `
-				SELECT n.id, n.kind, n.title, n.body, u.email, u.locale, a.display_name
+				SELECT n.id, n.kind, n.title, n.body, u.email, u.locale, a.display_name, n.params
 				FROM notification n JOIN app_user u ON u.id = n.user_id LEFT JOIN app_user a ON a.id = n.actor_id
 				WHERE n.email_state = 'pending' ORDER BY n.created_at LIMIT $1
 				FOR UPDATE OF n SKIP LOCKED`, emailBatch)
@@ -300,11 +303,12 @@ func (s *Service) SendEmails(ctx context.Context, sender mail.Sender, publicURL 
 			type job struct {
 				id, kind, title, to, locale string
 				body, actor                 *string
+				params                      map[string]any
 			}
 			var jobs []job
 			for rows.Next() {
 				var j job
-				if err := rows.Scan(&j.id, &j.kind, &j.title, &j.body, &j.to, &j.locale, &j.actor); err != nil {
+				if err := rows.Scan(&j.id, &j.kind, &j.title, &j.body, &j.to, &j.locale, &j.actor, &j.params); err != nil {
 					rows.Close()
 					return err
 				}
@@ -315,7 +319,7 @@ func (s *Service) SendEmails(ctx context.Context, sender mail.Sender, publicURL 
 				return err
 			}
 			for _, j := range jobs {
-				subject, text := mailFor(j.locale, j.kind, j.title, j.body, j.actor, publicURL)
+				subject, text := mailFor(j.locale, j.kind, j.title, j.body, j.actor, j.params, publicURL)
 				if err := sender.Send(ctx, mail.Message{To: j.to, Subject: subject, Text: text}); err != nil {
 					errs = append(errs, err)
 					if _, err := tx.Exec(ctx, `UPDATE notification SET email_tries = email_tries + 1,

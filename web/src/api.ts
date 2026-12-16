@@ -621,6 +621,7 @@ export type AppNotification = {
   kind: NotificationKind
   title: string
   body: string | null
+  params: Record<string, unknown> | null
   project_key: string | null
   work_item_key: string | null
   actor_id: string | null
