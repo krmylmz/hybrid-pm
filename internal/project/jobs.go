@@ -12,6 +12,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/db"
 	"github.com/krmylmz/hybrid-pm/internal/mail"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Background jobs (FR-902, FR-904, ADR 0028): e-mail delivery of queued
@@ -28,7 +29,9 @@ const (
 
 // systemActor runs jobs inside a tenant: tenant-wide read access, no user
 // (so nobody is skipped as "the actor").
-func systemActor(tenantID string) Actor { return Actor{TenantID: tenantID, Role: "admin"} }
+func systemActor(tenantID string) Actor {
+	return Actor{TenantID: tenantID, Role: "system", Perms: perm.Of(perm.All())}
+}
 
 func (s *Service) tenants(ctx context.Context) ([]string, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT id::text FROM tenant ORDER BY created_at`)

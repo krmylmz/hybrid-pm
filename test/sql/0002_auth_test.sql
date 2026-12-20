@@ -24,12 +24,12 @@ INSERT INTO app_user (id, tenant_id, email, display_name, role, password_hash) V
   ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', 'a@acme.test', 'A', 'admin', '$argon2id$x'),
   ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222', 'b@beta.test', 'B', 'member', NULL);
 
--- Unknown roles are refused.
+-- Unknown roles are refused (a role must exist in the user's tenant).
 DO $$ BEGIN
   BEGIN
     UPDATE app_user SET role = 'superuser' WHERE email = 'a@acme.test';
     RAISE EXCEPTION 'app_user: unknown role accepted';
-  EXCEPTION WHEN check_violation THEN NULL;
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
 END $$;
 

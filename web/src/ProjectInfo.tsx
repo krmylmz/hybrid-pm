@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, CURRENCIES, type Calendar, type Portfolio, type Project, type User } from './api'
+import { api, ApiError, CURRENCIES, type Calendar, type Portfolio, type Project, type UserAdmin as User } from './api'
 import { t, dmy } from './i18n'
 
 // Project info ("Künye", pilot feedback): the settings that affect the whole
@@ -171,7 +171,7 @@ export default function ProjectInfo({ project, onSaved }: { project: Project; on
           <select value={form.owner_id} onChange={(e) => set('owner_id', e.target.value)}>
             <option value="">{t('(yok)')}</option>
             {users
-              .filter((u) => u.id === form.owner_id || u.role !== 'guest')
+              .filter((u) => u.id === form.owner_id || u.can_write)
               .map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.display_name} ({u.email})

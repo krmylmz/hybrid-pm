@@ -35,7 +35,19 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 
 export type User = { id: string; email: string; display_name: string; role: string; locale?: string }
 export type Tenant = { id: string; slug: string; name: string; base_currency: string; reporting_currency: string }
-export type Me = { user: User; tenant: Tenant }
+export type MeUser = User & {
+  role_name?: string
+  // What the caller's role allows (ADR 0046): permission keys from GET /permissions.
+  permissions?: string[]
+  username?: string | null
+  theme?: string
+  must_change_password?: boolean
+}
+export type Me = { user: MeUser; tenant: Tenant }
+
+// can reports whether the caller's role grants a permission (ADR 0046).
+// The server checks again; this only hides what would be refused.
+export const can = (me: Me, key: string) => !!me.user.permissions?.includes(key)
 
 export type Project = {
   id: string
@@ -66,25 +78,28 @@ export const PROJECT_ROLE_LABELS: Record<ProjectRole, string> = {
   member: t('Üye'),
   viewer: t('İzleyici'),
 }
-// System roles that may create projects; admin and PMO see every project.
 // Currencies offered in pickers; any ISO 4217 code can be typed.
 export const CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP', 'KRW', 'CHF', 'JPY', 'CNY', 'AED', 'SAR', 'RUB', 'AZN', 'KZT', 'UZS']
-
-export const PROJECT_CREATORS: readonly string[] = ['admin', 'pmo', 'pm']
 
 export type ProjectMember = {
   user_id: string
   email: string
   display_name: string
   system_role: string
+  system_role_name?: string
   status: 'invited' | 'active' | 'disabled'
   role: ProjectRole
-  access: ProjectAccess
+  access: ProjectAccess | 'none'
+  // Blocked in this project (ADR 0047): no access until unblocked.
+  blocked?: boolean
   // The member's resource: cost rate and capacity come from it.
   resource_id: string | null
   resource_name: string | null
   resource_role: string | null
 }
+
+// A user blocked in one project (ADR 0047).
+export type ProjectBlock = { user_id: string; display_name: string; email: string; reason: string | null; blocked_by: string | null; created_at: string }
 
 export const ITEM_TYPES = ['phase', 'epic', 'feature', 'story', 'task', 'subtask', 'bug', 'milestone'] as const
 export type ItemType = (typeof ITEM_TYPES)[number]
@@ -157,19 +172,17 @@ export type Dependency = {
   predecessor_finish?: string | null
 }
 
-export const ROLES = ['admin', 'pmo', 'pm', 'member', 'viewer', 'guest'] as const
-export type Role = (typeof ROLES)[number]
-export const ROLE_LABELS: Record<Role, string> = {
-  admin: t('Yönetici'),
-  pmo: 'PMO',
-  pm: t('Proje yöneticisi'),
-  member: t('Üye'),
-  viewer: t('İzleyici'),
-  guest: t('Misafir'),
-}
+// A role of the organization (ADR 0046): tenant data, nothing built in.
+export type RoleDef = { key: string; name: string; description: string | null; permissions: string[]; users: number; updated_at: string }
+export type PermissionDef = { key: string; group: 'screens' | 'projects' | 'people' | 'time' | 'finance' }
 
 export type UserAdmin = User & {
+  role_name: string
+  username: string | null
+  can_write: boolean
   status: 'invited' | 'active' | 'disabled'
+  blocked_reason: string | null
+  must_change_password: boolean
   kind?: 'human' | 'service'
   created_at: string
   last_login_at: string | null

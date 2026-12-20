@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 var (
@@ -31,22 +33,26 @@ var (
 	ErrTenantTaken = apperr.Conflict("tenant_taken", "organization slug already taken")
 )
 
-// Roles that may change data. viewer and guest are read-only (FR-106, first cut).
-var writeRoles = map[string]bool{"admin": true, "pmo": true, "pm": true, "member": true}
-
 // Principal is the authenticated caller attached to a request.
 type Principal struct {
 	TenantID  string
 	UserID    string
 	Role      string
-	SessionID string // browser session; empty for API tokens
-	TokenID   string // API token (ADR 0030); empty for sessions
-	Scope     string // token scope: read or write; empty for sessions
+	Perms     perm.Set // the role's permissions (ADR 0046)
+	SessionID string   // browser session; empty for API tokens
+	TokenID   string   // API token (ADR 0030); empty for sessions
+	Scope     string   // token scope: read or write; empty for sessions
 }
 
-// CanWrite reports whether the caller's system role (and, for an API
-// token, its scope) may change data.
-func (p Principal) CanWrite() bool { return writeRoles[p.Role] && p.Scope != "read" }
+// CanWrite reports whether the caller's role (and, for an API token, its
+// scope) may change data.
+func (p Principal) CanWrite() bool { return p.Perms.Has(perm.DataWrite) && p.Scope != "read" }
+
+// Can reports whether the caller's role grants k.
+func (p Principal) Can(k perm.Key) bool { return p.Perms.Has(k) }
+
+// rolePerms selects the permissions of app_user u's role.
+const rolePerms = `coalesce((SELECT r.permissions FROM app_role r WHERE r.key = u.role), '{}')`
 
 type Tenant struct {
 	ID                string `json:"id"`
@@ -131,7 +137,7 @@ func (s *Service) Signup(ctx context.Context, in SignupInput, userAgent string) 
 		return "", Principal{}, err
 	}
 	var token string
-	p := Principal{TenantID: tenantID, Role: "admin"}
+	p := Principal{TenantID: tenantID, Role: FounderRole, Perms: perm.Of(perm.All())}
 	err = db.InTenant(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
 		// tenant itself is not tenant-scoped (no RLS); everything after it is.
 		if _, err := tx.Exec(ctx, `INSERT INTO tenant (id, slug, name) VALUES ($1, $2, $3)`,
@@ -141,10 +147,26 @@ func (s *Service) Signup(ctx context.Context, in SignupInput, userAgent string) 
 			}
 			return err
 		}
+		// A new organization starts with six editable roles; the founder
+		// gets the one with every permission (ADR 0046).
+		for _, r := range perm.Presets {
+			if _, err := tx.Exec(ctx, `INSERT INTO app_role (tenant_id, key, name, permissions) VALUES ($1, $2, $3, $4)`,
+				tenantID, r.Key, r.Name, r.Permissions); err != nil {
+				return err
+			}
+		}
+		// ...and the usual hakediş terms as an editable template (ADR 0048).
+		if _, err := tx.Exec(ctx, `INSERT INTO billing_template (tenant_id, name, description, lines) VALUES ($1, $2, $3, $4)`,
+			tenantID, "Avans / Ara %70 / Final", "Avans sözleşme başında, ara hakediş dönem ortasında, final kullanım kontrolü ve kapanışla.",
+			`[{"name": "Avans", "kind": "advance", "percent": 10, "position": 0, "offset_days": 0},
+			  {"name": "Ara hakediş", "kind": "progress", "percent": 70, "position": 50, "offset_days": 0},
+			  {"name": "Final (kullanım kontrolü ve kapanış)", "kind": "final", "percent": 20, "position": 100, "offset_days": 0}]`); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO app_user (tenant_id, email, display_name, role, password_hash, last_login_at)
-			VALUES ($1, $2, $3, 'admin', $4, now()) RETURNING id`,
-			tenantID, in.Email, in.DisplayName, hash).Scan(&p.UserID); err != nil {
+			VALUES ($1, $2, $3, $4, $5, now()) RETURNING id`,
+			tenantID, in.Email, in.DisplayName, FounderRole, hash).Scan(&p.UserID); err != nil {
 			return err
 		}
 		token, p.SessionID, err = s.newSession(ctx, tx, tenantID, p.UserID, userAgent)
@@ -178,9 +200,13 @@ func (s *Service) Login(ctx context.Context, tenantSlug, email, password, userAg
 	p := Principal{TenantID: tenantID}
 	err = db.InTenant(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
 		var hash *string
+		var perms []string
+		// The sign-in name is the e-mail address or, when set, the username.
 		err := tx.QueryRow(ctx, `
-			SELECT id, role, password_hash FROM app_user
-			WHERE lower(email) = $1 AND status = 'active' AND kind = 'human'`, email).Scan(&p.UserID, &p.Role, &hash)
+			SELECT id, role, `+rolePerms+`, password_hash FROM app_user u
+			WHERE (lower(email) = $1 OR username = $1) AND status = 'active' AND kind = 'human'
+			ORDER BY lower(email) = $1 DESC LIMIT 1`, email).Scan(&p.UserID, &p.Role, &perms, &hash)
+		p.Perms = perm.Of(perms)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && hash == nil) {
 			s.burnHash(password)
 			return ErrBadCredentials
@@ -224,11 +250,13 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	p := Principal{TenantID: tenantID}
 	err := db.InTenant(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
 		var lastSeen time.Time
+		var perms []string
 		err := tx.QueryRow(ctx, `
-			SELECT s.id, s.user_id, u.role, s.last_seen_at
+			SELECT s.id, s.user_id, u.role, `+rolePerms+`, s.last_seen_at
 			FROM user_session s JOIN app_user u ON u.id = s.user_id
 			WHERE s.token_hash = $1 AND s.expires_at > now() AND u.status = 'active'`,
-			sum[:]).Scan(&p.SessionID, &p.UserID, &p.Role, &lastSeen)
+			sum[:]).Scan(&p.SessionID, &p.UserID, &p.Role, &perms, &lastSeen)
+		p.Perms = perm.Of(perms)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated
 		}
@@ -255,20 +283,52 @@ func (s *Service) Logout(ctx context.Context, p Principal) error {
 	})
 }
 
+// MeUser is the caller as the web client needs it: the user plus what
+// their role allows (ADR 0046) and personal settings.
+type MeUser struct {
+	User
+	RoleName           string   `json:"role_name"`
+	Permissions        []string `json:"permissions"`
+	Username           *string  `json:"username"`
+	Theme              string   `json:"theme"`
+	MustChangePassword bool     `json:"must_change_password"`
+}
+
 // Me returns the caller's user and tenant.
-func (s *Service) Me(ctx context.Context, p Principal) (User, Tenant, error) {
-	var u User
+func (s *Service) Me(ctx context.Context, p Principal) (MeUser, Tenant, error) {
+	var u MeUser
 	var t Tenant
 	err := db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			SELECT u.id, u.email, u.display_name, u.role, u.locale, u.time_zone,
+			SELECT u.id, u.email, u.display_name, u.role, coalesce(r.name, u.role), coalesce(r.permissions, '{}'),
+			       u.username, u.theme, u.must_change_password, u.locale, u.time_zone,
 			       t.id, t.slug, t.name, t.base_currency, t.reporting_currency
 			FROM app_user u JOIN tenant t ON t.id = u.tenant_id
+			LEFT JOIN app_role r ON r.key = u.role
 			WHERE u.id = $1`, p.UserID).Scan(
-			&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Locale, &u.TimeZone,
+			&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.RoleName, &u.Permissions,
+			&u.Username, &u.Theme, &u.MustChangePassword, &u.Locale, &u.TimeZone,
 			&t.ID, &t.Slug, &t.Name, &t.BaseCurrency, &t.ReportingCurrency)
 	})
+	if p.Scope == "read" {
+		// A read-only token never writes, whatever its user's role.
+		u.Permissions = slices.DeleteFunc(u.Permissions, func(k string) bool { return k == perm.DataWrite })
+	}
 	return u, t, err
+}
+
+// Themes are the colour themes of the web client.
+var Themes = map[string]bool{"light": true, "dark": true, "ocean": true, "forest": true, "sunset": true}
+
+// SetTheme changes the caller's colour theme.
+func (s *Service) SetTheme(ctx context.Context, p Principal, theme string) error {
+	if !Themes[theme] {
+		return apperr.Invalid("theme", "must be light, dark, ocean, forest or sunset")
+	}
+	return db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE app_user SET theme = $2 WHERE id = $1`, p.UserID, theme)
+		return err
+	})
 }
 
 // Locales are the languages of the web client and of e-mails.

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -10,40 +11,38 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // InviteTTL is how long an invitation link works.
 const InviteTTL = 7 * 24 * time.Hour
 
-// Roles lists the system roles (FR-106), most privileged first.
-var Roles = []string{"admin", "pmo", "pm", "member", "viewer", "guest"}
-
-func validRole(r string) bool {
-	for _, x := range Roles {
-		if x == r {
-			return true
-		}
-	}
-	return false
-}
-
-// IsAdmin reports whether the caller may manage users (FR-105).
-func (p Principal) IsAdmin() bool { return p.Role == "admin" }
+// IsAdmin reports whether the caller may manage users (FR-105, ADR 0046).
+func (p Principal) IsAdmin() bool { return p.Can(perm.UsersManage) }
 
 // UserAdmin is a user as seen in user administration.
 type UserAdmin struct {
 	User
-	Status      string     `json:"status"`
-	Kind        string     `json:"kind"` // human or service (API-only account, ADR 0030)
-	CreatedAt   time.Time  `json:"created_at"`
-	LastLoginAt *time.Time `json:"last_login_at"`
+	RoleName           string     `json:"role_name"`
+	Username           *string    `json:"username"`
+	Status             string     `json:"status"`
+	BlockedReason      *string    `json:"blocked_reason"`
+	MustChangePassword bool       `json:"must_change_password"`
+	CanWrite           bool       `json:"can_write"` // the role may change data
+	Kind               string     `json:"kind"`      // human or service (API-only account, ADR 0030)
+	CreatedAt          time.Time  `json:"created_at"`
+	LastLoginAt        *time.Time `json:"last_login_at"`
 }
 
-const userAdminCols = `id, email, display_name, role, locale, time_zone, status, kind, created_at, last_login_at`
+const userAdminCols = `id, email, display_name, role,
+	coalesce((SELECT r.name FROM app_role r WHERE r.key = app_user.role), role),
+	coalesce((SELECT 'data.write' = ANY (r.permissions) FROM app_role r WHERE r.key = app_user.role), false),
+	username, locale, time_zone, status, blocked_reason, must_change_password, kind, created_at, last_login_at`
 
 func scanUserAdmin(row pgx.Row) (UserAdmin, error) {
 	var u UserAdmin
-	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Locale, &u.TimeZone, &u.Status, &u.Kind, &u.CreatedAt, &u.LastLoginAt)
+	err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.RoleName, &u.CanWrite, &u.Username, &u.Locale, &u.TimeZone,
+		&u.Status, &u.BlockedReason, &u.MustChangePassword, &u.Kind, &u.CreatedAt, &u.LastLoginAt)
 	return u, err
 }
 
@@ -86,20 +85,21 @@ func (s *Service) Invite(ctx context.Context, p Principal, in InviteInput) (User
 	}
 	in.Email = normEmail(in.Email)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
-	if in.Role == "" {
-		in.Role = "member"
-	}
 	switch {
 	case len(in.Email) > 254 || !emailRe.MatchString(in.Email):
 		return UserAdmin{}, "", apperr.Invalid("email", "not a valid e-mail address")
 	case in.DisplayName == "" || len(in.DisplayName) > 200:
 		return UserAdmin{}, "", apperr.Invalid("display_name", "required, at most 200 characters")
-	case !validRole(in.Role):
-		return UserAdmin{}, "", apperr.Invalid("role", "one of %s", strings.Join(Roles, ", "))
 	}
 	var u UserAdmin
 	var token string
 	err := db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
+		if in.Role == "" {
+			in.Role = DefaultRole // the preset, if the organization kept it
+		}
+		if _, err := roleOf(ctx, tx, in.Role, "role"); err != nil {
+			return err
+		}
 		var err error
 		u, err = scanUserAdmin(tx.QueryRow(ctx, `
 			INSERT INTO app_user (tenant_id, email, display_name, role, status)
@@ -220,12 +220,14 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, displayName
 			return err
 		}
 		p.UserID = userID
+		var perms []string
 		if err := tx.QueryRow(ctx, `
-			UPDATE app_user SET password_hash = $1, status = 'active', last_login_at = now(),
-			       display_name = coalesce(nullif($2, ''), display_name)
-			WHERE id = $3 RETURNING role`, hash, displayName, userID).Scan(&p.Role); err != nil {
+			UPDATE app_user u SET password_hash = $1, status = 'active', last_login_at = now(),
+			       display_name = coalesce(nullif($2, ''), display_name), must_change_password = false
+			WHERE id = $3 RETURNING role, `+rolePerms, hash, displayName, userID).Scan(&p.Role, &perms); err != nil {
 			return err
 		}
+		p.Perms = perm.Of(perms)
 		if err := writeAudit(ctx, tx, userID, "app_user", userID, "invite_accept"); err != nil {
 			return err
 		}
@@ -242,24 +244,40 @@ func (s *Service) AcceptInvite(ctx context.Context, token, password, displayName
 type UserPatch struct {
 	DisplayName *string `json:"display_name"`
 	Role        *string `json:"role"`
-	// Status: "active" or "disabled". Disabling ends the user's sessions and
-	// cancels a pending invitation; re-enabling an invited user is refused.
+	// Status: "active" or "disabled" (blocked). Blocking ends the user's
+	// sessions and cancels a pending invitation; unblocking someone who
+	// never set a password puts them back to invited.
 	Status *string `json:"status"`
+	// BlockedReason is kept while the user is blocked ("" clears it).
+	BlockedReason *string `json:"blocked_reason"`
+	// Username is an optional sign-in name besides the e-mail ("" clears it).
+	Username *string `json:"username"`
 }
 
-// ErrLastAdmin protects the organization from losing its last admin.
-var ErrLastAdmin = apperr.Conflict("last_admin", "the organization must keep at least one active admin")
+var usernameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,39}$`)
 
-// UpdateUser changes another user's name, role or status (admins only).
+// ErrUsernameTaken means another user of the tenant has that username.
+var ErrUsernameTaken = apperr.Conflict("username_taken", "another user already has this username")
+
+// cleanUsername lowercases a username; "" means none.
+func cleanUsername(v string) (*string, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return nil, nil
+	}
+	if !usernameRe.MatchString(v) || strings.Contains(v, "@") {
+		return nil, apperr.Invalid("username", "3-40 chars: lowercase letters, digits, '.', '_', '-'")
+	}
+	return &v, nil
+}
+
+// UpdateUser changes another user's name, role, username or status (users.manage).
 func (s *Service) UpdateUser(ctx context.Context, p Principal, userID string, in UserPatch) (UserAdmin, error) {
 	if !p.IsAdmin() {
-		return UserAdmin{}, apperr.Forbidden("only admins can change users")
+		return UserAdmin{}, apperr.Forbidden("only users whose role manages users can change users")
 	}
 	if !IsUUID(userID) {
 		return UserAdmin{}, apperr.NotFound("user")
-	}
-	if in.Role != nil && !validRole(*in.Role) {
-		return UserAdmin{}, apperr.Invalid("role", "one of %s", strings.Join(Roles, ", "))
 	}
 	if in.Status != nil && *in.Status != "active" && *in.Status != "disabled" {
 		return UserAdmin{}, apperr.Invalid("status", "active or disabled")
@@ -271,10 +289,24 @@ func (s *Service) UpdateUser(ctx context.Context, p Principal, userID string, in
 		}
 		in.DisplayName = &n
 	}
+	var reason *string
+	if in.BlockedReason != nil {
+		var err error
+		if reason, err = cleanDescription(in.BlockedReason); err != nil {
+			return UserAdmin{}, apperr.Invalid("blocked_reason", "at most 500 characters")
+		}
+	}
+	var username *string
+	if in.Username != nil {
+		var err error
+		if username, err = cleanUsername(*in.Username); err != nil {
+			return UserAdmin{}, err
+		}
+	}
 	var u UserAdmin
 	err := db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
-		// Lock all admins first so two concurrent demotions cannot both pass the check.
-		if _, err := tx.Exec(ctx, `SELECT id FROM app_user WHERE role = 'admin' ORDER BY id FOR UPDATE`); err != nil {
+		// Serialize with role changes so two concurrent demotions cannot both pass the check.
+		if err := lockRoles(ctx, tx); err != nil {
 			return err
 		}
 		before, err := scanUserAdmin(tx.QueryRow(ctx, `SELECT `+userAdminCols+` FROM app_user WHERE id = $1 FOR UPDATE`, userID))
@@ -288,19 +320,29 @@ func (s *Service) UpdateUser(ctx context.Context, p Principal, userID string, in
 		if in.DisplayName != nil {
 			after.DisplayName = *in.DisplayName
 		}
-		if in.Role != nil {
-			after.Role = *in.Role
-			if before.Kind == "service" && after.Role == "admin" {
-				return apperr.Invalid("role", "a service account cannot be an admin")
+		if in.Username != nil {
+			if before.Kind == "service" && username != nil {
+				return apperr.Invalid("username", "a service account does not sign in")
 			}
+			after.Username = username
+		}
+		if in.Role != nil && *in.Role != before.Role {
+			perms, err := roleOf(ctx, tx, *in.Role, "role")
+			if err != nil {
+				return err
+			}
+			if before.Kind == "service" && grantsAdmin(perms) {
+				return apperr.Invalid("role", "a service account cannot manage users, roles or tokens")
+			}
+			after.Role = *in.Role
 		}
 		if in.Status != nil {
 			switch {
 			case *in.Status == "active" && before.Status == "invited":
-				return apperr.Invalid("status", "an invited user becomes active by accepting the invitation")
+				return apperr.Invalid("status", "an invited user becomes active by accepting the invitation or getting a password")
 			case *in.Status == "active" && before.Status == "disabled":
-				// Someone disabled before accepting goes back to invited
-				// (needs a new invitation), since they have no password.
+				// Someone blocked before accepting goes back to invited
+				// (needs a new invitation or a password), since they have none.
 				var hasPassword bool
 				if err := tx.QueryRow(ctx, `SELECT password_hash IS NOT NULL FROM app_user WHERE id = $1`, userID).Scan(&hasPassword); err != nil {
 					return err
@@ -313,29 +355,26 @@ func (s *Service) UpdateUser(ctx context.Context, p Principal, userID string, in
 				after.Status = *in.Status
 			}
 		}
-		wasAdmin := before.Role == "admin" && before.Status == "active"
-		isAdmin := after.Role == "admin" && after.Status == "active"
-		if wasAdmin && !isAdmin {
-			var others int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM app_user WHERE role = 'admin' AND status = 'active' AND id <> $1`,
-				userID).Scan(&others); err != nil {
-				return err
-			}
-			if others == 0 {
-				return ErrLastAdmin
-			}
+		if in.BlockedReason != nil {
+			after.BlockedReason = reason
+		}
+		if after.Status != "disabled" {
+			after.BlockedReason = nil
 		}
 		u, err = scanUserAdmin(tx.QueryRow(ctx, `
-			UPDATE app_user SET display_name = $2, role = $3, status = $4 WHERE id = $1
-			RETURNING `+userAdminCols, userID, after.DisplayName, after.Role, after.Status))
+			UPDATE app_user SET display_name = $2, role = $3, status = $4, blocked_reason = $5, username = $6 WHERE id = $1
+			RETURNING `+userAdminCols, userID, after.DisplayName, after.Role, after.Status, after.BlockedReason, after.Username))
+		if isUniqueViolation(err) {
+			return ErrUsernameTaken
+		}
 		if err != nil {
 			return err
 		}
+		if err := ensureKeeper(ctx, tx); err != nil {
+			return err
+		}
 		if after.Status == "disabled" && before.Status != "disabled" {
-			if _, err := tx.Exec(ctx, `DELETE FROM user_session WHERE user_id = $1`, userID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `DELETE FROM user_token WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+			if err := endAccess(ctx, tx, userID); err != nil {
 				return err
 			}
 		}
@@ -344,7 +383,95 @@ func (s *Service) UpdateUser(ctx context.Context, p Principal, userID string, in
 	return u, err
 }
 
+// endAccess signs a user out everywhere and voids their pending links.
+func endAccess(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM user_session WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM user_token WHERE user_id = $1 AND used_at IS NULL`, userID)
+	return err
+}
+
+// SetPasswordInput is a password an admin chooses for someone (ADR 0047).
+type SetPasswordInput struct {
+	Password string `json:"password"`
+	// Username, when set, also gives the user a sign-in name.
+	Username *string `json:"username"`
+	// MustChange asks the user to pick their own password at next sign-in (default true).
+	MustChange *bool `json:"must_change"`
+}
+
+// SetUserPassword sets another user's password (users.manage, signed in):
+// an invited user who never answered the e-mail becomes active with it, an
+// active user's old password and sessions stop working. Blocked users stay
+// blocked. Service accounts have no password.
+func (s *Service) SetUserPassword(ctx context.Context, p Principal, userID string, in SetPasswordInput) (UserAdmin, error) {
+	if !p.IsAdmin() || p.TokenID != "" {
+		return UserAdmin{}, apperr.Forbidden("only users whose role manages users, signed in, can set passwords")
+	}
+	if !IsUUID(userID) {
+		return UserAdmin{}, apperr.NotFound("user")
+	}
+	if err := CheckPasswordPolicy(in.Password); err != nil {
+		return UserAdmin{}, apperr.Invalid("password", "%s", err.Error())
+	}
+	var username *string
+	if in.Username != nil {
+		var err error
+		if username, err = cleanUsername(*in.Username); err != nil {
+			return UserAdmin{}, err
+		}
+	}
+	mustChange := in.MustChange == nil || *in.MustChange
+	hash, err := HashPassword(in.Password, s.Params)
+	if err != nil {
+		return UserAdmin{}, err
+	}
+	var u UserAdmin
+	err = db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
+		before, err := scanUserAdmin(tx.QueryRow(ctx, `SELECT `+userAdminCols+` FROM app_user WHERE id = $1 FOR UPDATE`, userID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound("user")
+		}
+		if err != nil {
+			return err
+		}
+		if before.Kind == "service" {
+			return apperr.Invalid("user", "a service account has no password")
+		}
+		if in.Username == nil {
+			username = before.Username
+		}
+		status := before.Status
+		if status == "invited" {
+			status = "active"
+		}
+		u, err = scanUserAdmin(tx.QueryRow(ctx, `
+			UPDATE app_user SET password_hash = $2, status = $3, username = $4, must_change_password = $5 AND id <> $6
+			WHERE id = $1 RETURNING `+userAdminCols, userID, hash, status, username, mustChange, p.UserID))
+		if isUniqueViolation(err) {
+			return ErrUsernameTaken
+		}
+		if err != nil {
+			return err
+		}
+		// Old sessions and any pending invitation or reset link stop working.
+		if err := endAccess(ctx, tx, userID); err != nil {
+			return err
+		}
+		return writeAuditChange(ctx, tx, p.UserID, "app_user", userID, "set_password", auditView(before), auditView(u))
+	})
+	return u, err
+}
+
 // auditView is the part of a user that goes into the audit log.
 func auditView(u UserAdmin) map[string]string {
-	return map[string]string{"display_name": u.DisplayName, "role": u.Role, "status": u.Status}
+	m := map[string]string{"display_name": u.DisplayName, "role": u.Role, "status": u.Status}
+	if u.Username != nil {
+		m["username"] = *u.Username
+	}
+	if u.BlockedReason != nil {
+		m["blocked_reason"] = *u.BlockedReason
+	}
+	return m
 }

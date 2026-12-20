@@ -8,6 +8,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Portfolios and programs (FR-201, ADR 0016). A portfolio is a top-level
@@ -159,7 +160,7 @@ func (s *Service) ListPortfolios(ctx context.Context, a Actor) ([]Portfolio, err
 
 // CreatePortfolio adds a portfolio or a program.
 func (s *Service) CreatePortfolio(ctx context.Context, a Actor, in PortfolioCreate) (Portfolio, error) {
-	if !tenantWide[a.Role] {
+	if !a.Can(perm.PortfoliosManage) {
 		return Portfolio{}, apperr.Forbidden("only admins and the PMO define portfolios and programs")
 	}
 	if in.Kind != "portfolio" && in.Kind != "program" {
@@ -192,7 +193,7 @@ func (s *Service) CreatePortfolio(ctx context.Context, a Actor, in PortfolioCrea
 
 // UpdatePortfolio renames, re-owns or (programs) moves a portfolio.
 func (s *Service) UpdatePortfolio(ctx context.Context, a Actor, id string, in PortfolioPatch) (Portfolio, error) {
-	if !tenantWide[a.Role] {
+	if !a.Can(perm.PortfoliosManage) {
 		return Portfolio{}, apperr.Forbidden("only admins and the PMO define portfolios and programs")
 	}
 	var f Portfolio
@@ -237,7 +238,7 @@ func (s *Service) UpdatePortfolio(ctx context.Context, a Actor, id string, in Po
 // DeletePortfolio removes an empty portfolio or program: no programs under
 // it and no projects in it (archived ones included).
 func (s *Service) DeletePortfolio(ctx context.Context, a Actor, id string) error {
-	if !tenantWide[a.Role] {
+	if !a.Can(perm.PortfoliosManage) {
 		return apperr.Forbidden("only admins and the PMO define portfolios and programs")
 	}
 	return db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {

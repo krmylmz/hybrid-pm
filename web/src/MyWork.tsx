@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type DueBucket, type Me, type MyWork as MyWorkData, type MyWorkItem } from './api'
+import { can, api, ApiError, type DueBucket, type Me, type MyWork as MyWorkData, type MyWorkItem } from './api'
 import Leaves from './Leaves'
 import Timesheet, { Approvals } from './Timesheet'
 import type { MyWorkTab } from './nav'
@@ -46,7 +46,7 @@ function elapsed(ms: number): string {
 
 export default function MyWork({ me, initialTab, pending, onPendingChanged }: { me: Me; initialTab?: MyWorkTab; pending: number; onPendingChanged: () => void }) {
   const [tab, setTab] = useState<MyWorkTab>(initialTab ?? 'list')
-  const readOnly = me.user.role === 'viewer' || me.user.role === 'guest'
+  const readOnly = !can(me, 'data.write') || !can(me, 'time.log')
   return (
     <div className="page">
       <div className="tabs" role="tablist">

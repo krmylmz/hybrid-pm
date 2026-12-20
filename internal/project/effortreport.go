@@ -10,6 +10,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Effort reports (FR-804, ADR 0027): logged hours grouped by up to three of
@@ -99,7 +100,7 @@ func (s *Service) EffortReportOf(ctx context.Context, a Actor, q EffortQuery) (E
 	}
 	out := EffortReport{From: q.From, To: q.To, By: q.By, Status: q.Status, Rows: []EffortRow{}}
 	switch {
-	case tenantWide[a.Role]:
+	case a.Can(perm.ReportsAll):
 		out.Scope = "all"
 	default:
 		out.Scope = "own"
@@ -112,7 +113,7 @@ func (s *Service) EffortReportOf(ctx context.Context, a Actor, q EffortQuery) (E
 		group = append(group, e.key)
 		order = append(order, "min("+e.label+")")
 	}
-	args := []any{q.From, q.To, tenantWide[a.Role], nilIfEmpty(a.UserID)}
+	args := []any{q.From, q.To, a.Can(perm.ReportsAll), nilIfEmpty(a.UserID)}
 	where := []string{`t.entry_date BETWEEN $1::date AND $2::date`, `w.deleted_at IS NULL`,
 		`($3 OR r.user_id = $4 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = w.project_id AND m.user_id = $4 AND m.role = 'pm'))`}
 	if q.Status == "all" {
@@ -134,7 +135,7 @@ func (s *Service) EffortReportOf(ctx context.Context, a Actor, q EffortQuery) (E
 		GROUP BY ` + strings.Join(group, ", ") + `
 		ORDER BY ` + strings.Join(order, ", ") + ` LIMIT ` + strconv.Itoa(maxEffortRows+1)
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		if !tenantWide[a.Role] {
+		if !a.Can(perm.ReportsAll) {
 			var pm bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_member WHERE user_id = $1 AND role = 'pm')`, a.UserID).Scan(&pm); err != nil {
 				return err

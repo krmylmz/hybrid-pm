@@ -12,6 +12,12 @@ INSERT INTO tenant (id, slug, name) VALUES
   ('11111111-1111-1111-1111-111111111111', 'acme', 'Acme'),
   ('22222222-2222-2222-2222-222222222222', 'beta', 'Beta');
 
+-- Roles are tenant data (0026_custom_roles); the fixtures use the six classic ones.
+INSERT INTO app_role (tenant_id, key, name, permissions)
+SELECT t, r, r, CASE WHEN r IN ('admin', 'pmo') THEN ARRAY['project.all', 'data.write'] ELSE '{}' END
+FROM unnest(ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222']::uuid[]) t
+CROSS JOIN unnest(ARRAY['admin', 'pmo', 'pm', 'member', 'viewer', 'guest']) r;
+
 -- RLS: without a tenant the app role sees nothing; with one it sees only its rows;
 -- it cannot write rows for another tenant.
 SET ROLE hpm_test_app;

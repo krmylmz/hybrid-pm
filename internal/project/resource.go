@@ -9,6 +9,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Resources and rate cards (FR-601, ADR 0013). Resources are tenant-wide:
@@ -77,12 +78,19 @@ type RateCardCreate struct {
 	ValidTo    *string  `json:"valid_to"`
 }
 
-// canManageRates: system roles that manage resources and see rates.
-func canManageRates(a Actor) bool { return tenantWide[a.Role] }
+// canManageRates: roles that manage resources and see rates.
+func canManageRates(a Actor) bool { return a.Can(perm.ResourcesManage) }
 
 func requireRates(a Actor) error {
 	if !canManageRates(a) {
-		return apperr.Forbidden("only admins and the PMO manage resources and rates")
+		return apperr.Forbidden("your role cannot manage resources and rates")
+	}
+	return nil
+}
+
+func requireFX(a Actor) error {
+	if !a.Can(perm.FXManage) {
+		return apperr.Forbidden("your role cannot manage exchange rates")
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/auth"
 	"github.com/krmylmz/hybrid-pm/internal/mail"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 	"github.com/krmylmz/hybrid-pm/internal/project"
 	"github.com/krmylmz/hybrid-pm/internal/ratelimit"
 )
@@ -32,7 +33,7 @@ func PrincipalFrom(ctx context.Context) (auth.Principal, bool) {
 
 func actor(r *http.Request) project.Actor {
 	p, _ := PrincipalFrom(r.Context())
-	return project.Actor{TenantID: p.TenantID, UserID: p.UserID, Role: p.Role}
+	return project.Actor{TenantID: p.TenantID, UserID: p.UserID, Role: p.Role, Perms: p.Perms}
 }
 
 type api struct {
@@ -149,6 +150,15 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/users", a.inviteUser)
 	h("PATCH /api/v1/users/{id}", a.updateUser)
 	h("POST /api/v1/users/{id}/resend-invite", a.resendInvite)
+	h("POST /api/v1/users/{id}/password", a.setUserPassword)
+	h("GET /api/v1/permissions", a.permissionCatalog)
+	h("GET /api/v1/roles", a.listRoles)
+	h("POST /api/v1/roles", a.createRole)
+	h("PATCH /api/v1/roles/{key}", a.updateRole)
+	h("DELETE /api/v1/roles/{key}", a.deleteRole)
+	h("GET /api/v1/projects/{key}/blocks", a.listProjectBlocks)
+	h("PUT /api/v1/projects/{key}/blocks/{user_id}", a.blockProjectUser)
+	h("DELETE /api/v1/projects/{key}/blocks/{user_id}", a.unblockProjectUser)
 	h("GET /api/v1/projects", a.listProjects)
 	h("POST /api/v1/projects", a.createProject)
 	h("GET /api/v1/projects/{key}", a.getProject)
@@ -190,10 +200,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/work-items/{ref}/assignments", a.listAssignments)
 	h("PUT /api/v1/work-items/{ref}/assignments/{resource_id}", a.setAssignment)
 	h("DELETE /api/v1/work-items/{ref}/assignments/{resource_id}", a.removeAssignment)
-	h("GET /api/v1/projects/{key}/costs", a.projectCosts)
+	h("GET /api/v1/projects/{key}/costs", need(perm.TabCosts, a.projectCosts))
 	// Budget and budget vs planned vs actual (FR-602, FR-604): project
 	// members read; the project's managers edit lines and thresholds.
-	h("GET /api/v1/projects/{key}/budget", a.projectBudget)
+	h("GET /api/v1/projects/{key}/budget", need(perm.TabBudget, a.projectBudget))
 	h("PATCH /api/v1/projects/{key}/budget", a.setBudgetSettings)
 	h("POST /api/v1/projects/{key}/budget-lines", a.createBudgetLine)
 	h("PATCH /api/v1/budget-lines/{id}", a.updateBudgetLine)
@@ -229,7 +239,7 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/projects/{key}/board", a.board)
 	h("PUT /api/v1/projects/{key}/board/columns", a.setBoardColumns)
 	// Earned value against a costed baseline (FR-607, FR-805).
-	h("GET /api/v1/projects/{key}/earned-value", a.earnedValue)
+	h("GET /api/v1/projects/{key}/earned-value", need(perm.TabCosts, a.earnedValue))
 	// Portfolios and programs (FR-201): everyone reads, admin and pmo define.
 	h("GET /api/v1/portfolios", a.listPortfolios)
 	h("POST /api/v1/portfolios", a.createPortfolio)
@@ -256,10 +266,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/projects/{key}/dashboard", a.projectDashboard)
 	h("GET /api/v1/projects/{key}/progress-history", a.progressHistory)
 	// Effort report (FR-804) and downloads (FR-807): ?format=csv|xlsx.
-	h("GET /api/v1/reports/effort", a.effortReport)
-	h("GET /api/v1/reports/projects", a.projectStatusReport)
+	h("GET /api/v1/reports/effort", need(perm.ScreenReports, a.effortReport))
+	h("GET /api/v1/reports/projects", need(perm.ScreenReports, a.projectStatusReport))
 	// Raise your hand (ADR 0039): the help pool everyone in a project sees.
-	h("GET /api/v1/help-requests", a.listHelpRequests)
+	h("GET /api/v1/help-requests", need(perm.ScreenHelp, a.listHelpRequests))
 	h("GET /api/v1/help-requests/count", a.helpRequestCount)
 	h("POST /api/v1/work-items/{ref}/help-requests", a.raiseHand)
 	h("POST /api/v1/help-requests/{id}/take", a.takeHelpRequest)
@@ -272,11 +282,16 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/time-policy", a.getTimePolicy)
 	h("PUT /api/v1/time-policy", a.updateTimePolicy)
 	// Progress billing / hakediş (ADR 0045).
-	h("GET /api/v1/projects/{key}/billing", a.projectBilling)
+	h("GET /api/v1/projects/{key}/billing", need(perm.TabBilling, a.projectBilling))
 	h("PUT /api/v1/projects/{key}/contract", a.setContract)
 	h("POST /api/v1/projects/{key}/billings", a.createBilling)
 	h("PATCH /api/v1/billings/{id}", a.updateBilling)
 	h("DELETE /api/v1/billings/{id}", a.deleteBilling)
+	h("GET /api/v1/billing-templates", a.listBillingTemplates)
+	h("POST /api/v1/billing-templates", a.createBillingTemplate)
+	h("PUT /api/v1/billing-templates/{id}", a.updateBillingTemplate)
+	h("DELETE /api/v1/billing-templates/{id}", a.deleteBillingTemplate)
+	h("POST /api/v1/projects/{key}/billing-templates/{id}/apply", need(perm.TabBilling, a.applyBillingTemplate))
 	h("POST /api/v1/billings/{id}/approve", a.approveBilling)
 	h("POST /api/v1/projects/{key}/cost-entries", a.createCostEntry)
 	h("DELETE /api/v1/cost-entries/{id}", a.deleteCostEntry)
@@ -288,17 +303,17 @@ func (a *api) routes(mux *http.ServeMux) {
 	// Bulk edit (FR-310): {ids, patch} or {ids, delete: true}, all or nothing.
 	h("POST /api/v1/projects/{key}/work-items/bulk", a.bulkEditWorkItems)
 	// Capacity and resource load (FR-701, FR-702): ?from=&weeks= (<= 26).
-	h("GET /api/v1/capacity", a.capacity)
+	h("GET /api/v1/capacity", need(perm.ScreenResources, a.capacity))
 	// My work (FR-502): the caller's items across projects, ?today=&done=true.
-	h("GET /api/v1/my-work", a.myWork)
-	h("POST /api/v1/timesheet/submit", a.submitTimesheet)
-	h("POST /api/v1/time-entries", a.createTimeEntry)
-	h("PATCH /api/v1/time-entries/{id}", a.updateTimeEntry)
-	h("DELETE /api/v1/time-entries/{id}", a.deleteTimeEntry)
+	h("GET /api/v1/my-work", need(perm.ScreenMyWork, a.myWork))
+	h("POST /api/v1/timesheet/submit", need(perm.TimeLog, a.submitTimesheet))
+	h("POST /api/v1/time-entries", need(perm.TimeLog, a.createTimeEntry))
+	h("PATCH /api/v1/time-entries/{id}", need(perm.TimeLog, a.updateTimeEntry))
+	h("DELETE /api/v1/time-entries/{id}", need(perm.TimeLog, a.deleteTimeEntry))
 	h("GET /api/v1/time-approvals", a.pendingApprovals)
 	h("POST /api/v1/time-approvals", a.decideTimeEntries)
 	// Multi-project Gantt (FR-410): ?projects=A,B or ?portfolio=<id>.
-	h("GET /api/v1/gantt", a.multiGantt)
+	h("GET /api/v1/gantt", need(perm.ScreenPortfolio, a.multiGantt))
 	h("GET /api/v1/projects/{key}/schedule", a.schedule(false))
 	h("POST /api/v1/projects/{key}/schedule", a.schedule(true))
 }
@@ -596,6 +611,7 @@ func (a *api) updateMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Locale      *string `json:"locale"`
 		DisplayName *string `json:"display_name"`
+		Theme       *string `json:"theme"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -609,6 +625,12 @@ func (a *api) updateMe(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.DisplayName != nil {
 		if err := a.auth.SetDisplayName(r.Context(), p, *in.DisplayName); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	if in.Theme != nil {
+		if err := a.auth.SetTheme(r.Context(), p, *in.Theme); err != nil {
 			a.fail(w, r, err)
 			return
 		}
@@ -629,8 +651,8 @@ func (a *api) writeMe(w http.ResponseWriter, r *http.Request, status int, p auth
 
 func (a *api) listUsers(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	if p.Role == "guest" {
-		writeError(w, http.StatusForbidden, "forbidden", "guests cannot list users")
+	if !p.Can(perm.UsersView) && !p.Can(perm.UsersManage) {
+		writeError(w, http.StatusForbidden, "forbidden", "your role cannot see the user list")
 		return
 	}
 	users, err := a.auth.ListUsers(r.Context(), p)

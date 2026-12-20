@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, type Me, type TimePeriod, type TimePeriods as Periods, type TimePolicy } from './api'
+import { api, ApiError, can, type Me, type TimePeriod, type TimePeriods as Periods, type TimePolicy } from './api'
 import { t, locale, num } from './i18n'
 
 // Month-end close of time entry (FR-506, ADR 0043): admins and the PMO close
@@ -32,7 +32,7 @@ function explain(err: unknown): string {
 }
 
 export default function TimePeriods({ me }: { me: Me }) {
-  const isAdmin = me.user.role === 'admin'
+  const isAdmin = can(me, 'period.reopen')
   const [year, setYear] = useState(() => new Date().getFullYear())
   const [data, setData] = useState<Periods | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)

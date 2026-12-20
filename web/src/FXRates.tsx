@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
-import { api, ApiError, type FXRate, type Me } from './api'
+import { can, api, ApiError, type FXRate, type Me } from './api'
 import { t, locale } from './i18n'
 
 // Manual exchange rates (FR-606, ADR 0005). Costs and earned value use the
 // latest rate on or before the day they need, direct or inverse. Everyone
 // sees the rates; admins and the PMO enter, correct and delete them.
 export default function FXRates({ me }: { me: Me }) {
-  const canEdit = me.user.role === 'admin' || me.user.role === 'pmo'
+  const canEdit = can(me, 'fx.manage')
   const base = me.tenant.base_currency || 'TRY'
   const [rates, setRates] = useState<FXRate[] | null>(null)
   const [filter, setFilter] = useState('')

@@ -57,6 +57,14 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   bearer, sha256 stored, acts as its user narrowed by scope (`read` = GET only, enforced in `authenticate`;
   `Principal.TokenID/Scope`). Tokens cannot manage tokens or passwords. `app_user.kind = 'service'`:
   no password, never admin, no sign-in / reset / notifications.
+- Roles (ADR 0046): `app_role` per tenant (six editable presets, `perm.Presets`), permissions from `internal/perm`;
+  check `Principal.Can` / `Actor.Can` / `need(perm, h)` / SQL `app.role_has`, never role names. Someone must keep
+  users.manage + roles.manage (409 `last_admin`). Web `can(me, key)`, Settings "Roller ve yetkiler" (`Roles.tsx`).
+  New permission = key in `internal/perm` + migration granting it. Project roles (pm/member/viewer) unchanged.
+- User admin (ADR 0047): `POST /users/{id}/password` (admin-set password, optional `username`, `must_change_password`),
+  block = status disabled + `blocked_reason`; `project_block` hides one project (`app.project_blocked`,
+  `app.project_visible`; new multi-project queries must skip blocked projects). Themes: `app_user.theme`
+  (light/dark/ocean/forest/sunset), `<html data-theme>`, palettes in `index.css`, picker in Settings > Profil.
 - `internal/auth/reset.go` — `user_token` (single-use e-mailed links:
   password reset, invite), password reset/change; tokens go in the URL fragment.
   `users.go` — invite/accept, user admin (admin-only; last active admin kept).
@@ -105,6 +113,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   cost vs plan (linear over the contract period), avg cost per man-day vs target, margin, forecast; `GET /projects/{key}/billing`
   (managers). Approval (admin/PMO, in order) freezes `snapshot` and closes time + costs up to its date (`checkUnbilled`,
   trigger `HP002` → 409 `billing_closed`), never reopened. Web project tab "Hakediş" (`Billing.tsx`).
+  Templates (ADR 0048): `billing_template` lines (kind, %, position in contract period, ± days), `billingtemplate.go`,
+  apply = `POST /projects/{key}/billing-templates/{id}/apply {replace}`; web `BillingTemplates.tsx`.
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.
@@ -214,4 +224,4 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
 - FX rates: `internal/project/fx.go`, `GET/PUT /fx-rates`, Settings screen (admin/pmo write).
 - Portfolios/programs: `internal/project/portfolio.go` (ADR 0016), admin/pmo define; Portföy screen.
-- Portfolio-level roles and custom permission matrix (FR-107) later.
+- Portfolio-level roles later (custom system-role permission matrix done, ADR 0046).

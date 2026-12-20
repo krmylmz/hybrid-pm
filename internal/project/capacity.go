@@ -11,6 +11,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 	"github.com/krmylmz/hybrid-pm/internal/schedule"
 )
 
@@ -275,7 +276,7 @@ func (s *Service) Capacity(ctx context.Context, a Actor, from string, weeks int)
 		}
 		q := `SELECT ` + resourceCols + ` FROM resource`
 		var args []any
-		if !tenantWide[a.Role] {
+		if !a.Can(perm.ReportsAll) {
 			q += ` WHERE user_id = $1`
 			args = append(args, a.UserID)
 		}

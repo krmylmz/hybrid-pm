@@ -223,6 +223,7 @@ paths:
               type: object
               properties:
                 locale: { type: string, enum: [tr, en] }
+                theme: { type: string, enum: [light, dark, ocean, forest, sunset] }
                 display_name: { type: string, maxLength: 200 }
       responses:
         "200":
@@ -665,8 +666,8 @@ paths:
       description: |
         status: active | disabled. Disabling ends the user's sessions and
         cancels a pending invitation; re-enabling a user who never accepted
-        puts them back to invited. The last active admin cannot be demoted
-        or disabled (409 last_admin).
+        puts them back to invited. At least one active user must keep a role
+        with users.manage and roles.manage (409 last_admin).
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -678,7 +679,9 @@ paths:
               properties:
                 display_name: { type: string }
                 role: { $ref: "#/components/schemas/Role" }
-                status: { type: string, enum: [active, disabled] }
+                status: { type: string, enum: [active, disabled], description: disabled = blocked }
+                blocked_reason: { type: [string, "null"] }
+                username: { type: [string, "null"], description: '"" clears it' }
       responses:
         "200":
           description: Updated
@@ -704,6 +707,261 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /users/{id}/password:
+    post:
+      operationId: setUserPassword
+      summary: Set a user's password (and optionally username); an invited user becomes active (users.manage, ADR 0047)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 10 }
+                username: { type: [string, "null"] }
+                must_change: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Set; the user's sessions and pending links end
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserAdmin" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /permissions:
+    get:
+      operationId: listPermissions
+      summary: The permissions a role can grant, grouped (ADR 0046)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { type: object, properties: { key: { type: string }, group: { type: string } } }
+  /roles:
+    get:
+      operationId: listRoles
+      summary: The organization's roles (users.view, users.manage or roles.manage)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/RoleDef" } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createRole
+      summary: Add a role (roles.manage)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                key: { type: string, description: Optional; derived from the name }
+                name: { type: string }
+                description: { type: [string, "null"] }
+                permissions: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleDef" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /roles/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    patch:
+      operationId: updateRole
+      summary: Rename a role or change its permissions (roles.manage); someone must keep users.manage + roles.manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: [string, "null"] }
+                permissions: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleDef" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "last_admin or role_taken", $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteRole
+      summary: Delete a role; its users move to move_to (required when anyone holds it)
+      parameters:
+        - { name: move_to, in: query, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "role_in_use or last_admin", $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{key}/blocks:
+    get:
+      operationId: listProjectBlocks
+      summary: Users blocked in the project (project managers, ADR 0047)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ProjectBlock" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /projects/{key}/blocks/{user_id}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+      - { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: blockProjectUser
+      summary: Block a user in the project; they lose all access to it until unblocked
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Blocked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectBlock" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unblockProjectUser
+      summary: Lift a project block
+      responses:
+        "204": { description: Unblocked }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /billing-templates:
+    get:
+      operationId: listBillingTemplates
+      summary: Hakediş plan templates of the organization (ADR 0048)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/BillingTemplate" } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createBillingTemplate
+      summary: Add a template (billing.templates)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillingTemplateInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingTemplate" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /billing-templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateBillingTemplate
+      summary: Replace a template (billing.templates); billings planned from it stay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillingTemplateInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingTemplate" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteBillingTemplate
+      summary: Delete a template (billing.templates)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /projects/{key}/billing-templates/{id}/apply:
+    post:
+      operationId: applyBillingTemplate
+      summary: Plan a template's billings in the project (project managers), all or nothing
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                replace: { type: boolean, description: Delete the planned (not approved) billings first }
+                start: { type: string, format: date, description: Default contract start, else today }
+                end: { type: string, format: date, description: Default contract end, else today }
+      responses:
+        "201":
+          description: Planned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api-tokens:
     get:
       tags:
@@ -4397,7 +4655,16 @@ components:
             code: { type: string, examples: [not_found, invalid, unauthenticated, forbidden, key_taken, project_archived] }
             message: { type: string }
             field: { type: string, description: Set on 422 validation errors }
-    Role: { type: string, enum: [admin, pmo, pm, member, viewer, guest], default: member }
+    Role: { type: string, description: "Key of one of the organization's roles (GET /roles, ADR 0046)" }
+    RoleDef:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        permissions: { type: array, items: { type: string } }
+        users: { type: integer, description: Users (not blocked) holding the role }
+        updated_at: { type: string, format: date-time }
     UserAdmin:
       type: object
       properties:
@@ -4405,11 +4672,50 @@ components:
         email: { type: string }
         display_name: { type: string }
         role: { $ref: "#/components/schemas/Role" }
+        role_name: { type: string }
+        username: { type: [string, "null"], description: Optional sign-in name besides the e-mail }
+        can_write: { type: boolean }
         locale: { type: string }
         time_zone: { type: string }
-        status: { type: string, enum: [invited, active, disabled] }
+        status: { type: string, enum: [invited, active, disabled], description: disabled = blocked }
+        blocked_reason: { type: [string, "null"] }
+        must_change_password: { type: boolean }
         created_at: { type: string, format: date-time }
         last_login_at: { type: [string, "null"], format: date-time }
+    TemplateLine:
+      type: object
+      required: [name, kind, percent]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [advance, progress, final] }
+        percent: { type: number }
+        position: { type: number, minimum: 0, maximum: 100, description: "0 = contract start, 100 = contract end" }
+        offset_days: { type: integer }
+    BillingTemplateInput:
+      type: object
+      required: [name, lines]
+      properties:
+        name: { type: string }
+        description: { type: [string, "null"] }
+        lines: { type: array, items: { $ref: "#/components/schemas/TemplateLine" } }
+    BillingTemplate:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        lines: { type: array, items: { $ref: "#/components/schemas/TemplateLine" } }
+        percent: { type: number }
+        updated_at: { type: string, format: date-time }
+    ProjectBlock:
+      type: object
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        email: { type: string }
+        reason: { type: [string, "null"] }
+        blocked_by: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
     InviteInfo:
       type: object
       properties:
@@ -4445,7 +4751,12 @@ components:
             id: { type: string, format: uuid }
             email: { type: string }
             display_name: { type: string }
-            role: { type: string, enum: [admin, pmo, pm, member, viewer, guest] }
+            role: { $ref: "#/components/schemas/Role" }
+            role_name: { type: string }
+            permissions: { type: array, items: { type: string }, description: What the role allows (ADR 0046) }
+            username: { type: [string, "null"] }
+            theme: { type: string, enum: [light, dark, ocean, forest, sunset] }
+            must_change_password: { type: boolean }
             locale: { type: string }
             time_zone: { type: string }
         tenant:
@@ -4514,7 +4825,9 @@ components:
         user_id: { type: string, format: uuid }
         email: { type: string }
         display_name: { type: string }
-        system_role: { type: string, enum: [admin, pmo, pm, member, viewer, guest] }
+        system_role: { $ref: "#/components/schemas/Role" }
+        system_role_name: { type: string }
+        blocked: { type: boolean, description: Blocked in this project (ADR 0047) }
         status: { type: string, enum: [invited, active, disabled] }
         role: { $ref: "#/components/schemas/ProjectRole" }
         access: { $ref: "#/components/schemas/ProjectAccess" }

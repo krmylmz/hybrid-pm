@@ -1,9 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { api, ApiError, type Me } from './api'
+import { api, ApiError, can, type Me } from './api'
 import FXRates from './FXRates'
 import NotificationPrefs from './NotificationPrefs'
 import ApiTokens from './ApiTokens'
 import Users from './Users'
+import Roles from './Roles'
+import BillingTemplates from './BillingTemplates'
+import { ThemePicker } from './theme'
 import Language from './Language'
 import TimePeriods from './TimePeriods'
 import { t } from './i18n'
@@ -12,7 +15,7 @@ import { t } from './i18n'
 // menu of sections, personal ones first, then the organisation's. The open
 // section is remembered per browser.
 
-type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'fx' | 'time'
+type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'roles' | 'fx' | 'time' | 'billing'
 type Section = { id: SectionId; group: 'me' | 'org'; label: string; title: string; desc: string; icon: string; show?: (me: Me) => boolean }
 
 const SECTIONS: Section[] = [
@@ -21,12 +24,13 @@ const SECTIONS: Section[] = [
   { id: 'notifications', group: 'me', icon: '🔔', label: t('Bildirimler'), title: t('Bildirim tercihleri'), desc: t('Hangi olaylardan uygulama içinde ve e-postayla haberdar olacağınızı seçin.') },
   { id: 'api', group: 'me', icon: '🔑', label: t('API erişimi'), title: t('API token\'ları'), desc: t('Betikler ve entegrasyonlar için kişisel erişim anahtarları.') },
   { id: 'organization', group: 'org', icon: '🏢', label: t('Organizasyon'), title: t('Organizasyon'), desc: t('Kiracı bilgileri ve para birimleri.') },
-  { id: 'users', group: 'org', icon: '👥', label: t('Kullanıcılar'), title: t('Kullanıcılar'), desc: t('Davet, rol ve durum yönetimi. Son aktif yönetici korunur.'), show: (me) => me.user.role === 'admin' },
-  { id: 'time', group: 'org', icon: '🗓', label: t('Zaman politikası'), title: t('Zaman politikası'), desc: t('Ay kapanışı ve fazla mesai kuralları: biten ayı kilitleyin, fazla mesainin nasıl sayılıp onaylanacağını belirleyin.'), show: (me) => me.user.role === 'admin' || me.user.role === 'pmo' },
+  { id: 'users', group: 'org', icon: '👥', label: t('Kullanıcılar'), title: t('Kullanıcılar'), desc: t('Davet, rol, kullanıcı adı ve parola, engelleme.'), show: (me) => can(me, 'users.manage') },
+  { id: 'roles', group: 'org', icon: '🛡', label: t('Roller ve yetkiler'), title: t('Roller ve yetkiler'), desc: t('Rolleri ekleyin, yeniden adlandırın, silin; her rolün hangi ekran ve işlevleri kullanacağını işaretleyin. Değişiklik o roldeki kullanıcılara hemen uygulanır.'), show: (me) => can(me, 'roles.manage') },
+  { id: 'time', group: 'org', icon: '🗓', label: t('Zaman politikası'), title: t('Zaman politikası'), desc: t('Ay kapanışı ve fazla mesai kuralları: biten ayı kilitleyin, fazla mesainin nasıl sayılıp onaylanacağını belirleyin.'), show: (me) => can(me, 'period.close') },
+  { id: 'billing', group: 'org', icon: '🧾', label: t('Hakediş şablonları'), title: t('Hakediş şablonları'), desc: t('Projelerin Hakediş sekmesinde uygulanabilen ödeme planı şablonları: avans, ara ve kesin hakediş oranları.'), show: (me) => can(me, 'billing.templates') },
   { id: 'fx', group: 'org', icon: '💱', label: t('Döviz kurları'), title: t('Döviz kurları'), desc: t('Maliyet ve bütçe çevrimlerinde kullanılan elle girilen kurlar.') },
 ]
 
-const ROLE: Record<string, string> = { admin: t('Yönetici'), pmo: 'PMO', pm: t('Proje yöneticisi'), member: t('Üye'), viewer: t('İzleyici'), guest: t('Misafir') }
 const KEY = 'hpm.settings.section'
 
 function initial(me: Me): SectionId {
@@ -85,6 +89,12 @@ export default function Settings({ me, onMe }: { me: Me; onMe: (me: Me) => void 
     case 'users':
       body = <Users meId={me.user.id} />
       break
+    case 'roles':
+      body = <Roles />
+      break
+    case 'billing':
+      body = <BillingTemplates canManage />
+      break
     case 'fx':
       body = <FXRates me={me} />
       break
@@ -139,7 +149,8 @@ function Profile({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
           <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
         </label>
         <Field label={t('E-posta')}>{me.user.email}</Field>
-        <Field label={t('Sistem rolü')}>{ROLE[me.user.role] ?? me.user.role}</Field>
+        {me.user.username && <Field label={t('Kullanıcı adı')}>{me.user.username}</Field>}
+        <Field label={t('Rol')}>{me.user.role_name ?? me.user.role}</Field>
         {msg && (
           <p className={msg.ok ? 'info' : 'error'} role={msg.ok ? 'status' : 'alert'}>
             {msg.text}
@@ -151,13 +162,15 @@ function Profile({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
           </button>
         </div>
       </form>
+      <h3 className="settings-sub">{t('Renk teması')}</h3>
+      <ThemePicker me={me} onMe={onMe} />
       <h3 className="settings-sub">{t('Dil')}</h3>
       <Language signedIn />
     </div>
   )
 }
 
-function Password() {
+export function Password({ onDone }: { onDone?: () => void }) {
   const [form, setForm] = useState({ current: '', next: '', repeat: '' })
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -175,6 +188,7 @@ function Password() {
       await api('POST', '/auth/password', { current_password: form.current, new_password: form.next })
       setForm({ current: '', next: '', repeat: '' })
       setMsg({ ok: true, text: t('Parolanız değiştirildi. Diğer cihazlardaki oturumlar kapatıldı.') })
+      onDone?.()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'invalid_current_password') setMsg({ ok: false, text: t('Mevcut parola hatalı.') })
       else if (err instanceof ApiError && err.field === 'new_password') setMsg({ ok: false, text: t('Yeni parola 10 ile 256 karakter arasında olmalı.') })

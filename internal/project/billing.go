@@ -14,6 +14,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 	"github.com/krmylmz/hybrid-pm/internal/schedule"
 )
 
@@ -466,7 +467,7 @@ func (s *Service) ProjectBillingOf(ctx context.Context, a Actor, key string) (Pr
 		if err != nil {
 			return err
 		}
-		out.ProjectKey, out.CanManage, out.CanApprove = p.Key, p.ArchivedAt == nil, tenantWide[a.Role] && p.ArchivedAt == nil
+		out.ProjectKey, out.CanManage, out.CanApprove = p.Key, p.ArchivedAt == nil, a.Can(perm.BillingApprove) && p.ArchivedAt == nil
 		if out.Contract, err = loadContract(ctx, tx, p.ID); err != nil {
 			return err
 		}
@@ -795,7 +796,7 @@ func (s *Service) DeleteBilling(ctx context.Context, a Actor, id string) error {
 // date must have come; without force, time on or before it must be approved.
 func (s *Service) ApproveBilling(ctx context.Context, a Actor, id string, in BillingApprove) (Billing, error) {
 	var out Billing
-	if !tenantWide[a.Role] {
+	if !a.Can(perm.BillingApprove) {
 		return out, apperr.Forbidden("only admins and PMO approve billings")
 	}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {

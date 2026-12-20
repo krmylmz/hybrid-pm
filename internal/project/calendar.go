@@ -11,6 +11,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Working calendars and personal leave (FR-404, ADR 0024).
@@ -129,7 +130,7 @@ func holidaysOf(country string, year int) []CalendarException {
 }
 
 func requireCalendarAdmin(a Actor) error {
-	if !tenantWide[a.Role] {
+	if !a.Can(perm.CalendarsManage) {
 		return apperr.Forbidden("only admins and the PMO manage calendars")
 	}
 	return nil
@@ -517,7 +518,7 @@ func leaveResource(ctx context.Context, tx pgx.Tx, a Actor, ref string, create b
 	if err != nil {
 		return "", err
 	}
-	if tenantWide[a.Role] || (r.UserID != nil && *r.UserID == a.UserID) {
+	if a.Can(perm.CalendarsManage) || (r.UserID != nil && *r.UserID == a.UserID) {
 		return r.ID, nil
 	}
 	return "", apperr.NotFound("resource")
@@ -551,7 +552,7 @@ func (s *Service) ListLeaves(ctx context.Context, a Actor, resource, from, to st
 				return err
 			}
 			rid = &id
-		} else if !tenantWide[a.Role] {
+		} else if !a.Can(perm.CalendarsManage) {
 			return apperr.Forbidden("only admins and the PMO see everyone's leave")
 		}
 		rows, err := tx.Query(ctx, `SELECT `+leaveCols+` FROM resource_leave l JOIN resource r ON r.id = l.resource_id
@@ -645,7 +646,7 @@ func (s *Service) DeleteLeave(ctx context.Context, a Actor, id string) error {
 		if err != nil {
 			return err
 		}
-		if !tenantWide[a.Role] && (owner == nil || *owner != a.UserID) {
+		if !a.Can(perm.CalendarsManage) && (owner == nil || *owner != a.UserID) {
 			return apperr.NotFound("leave")
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM resource_leave WHERE id = $1`, l.ID); err != nil {

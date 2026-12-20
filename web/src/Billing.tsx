@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
+import BillingTemplates from './BillingTemplates'
+import { placeText, useTemplates } from './templateLines'
 import { api, ApiError, money, type Billing as Bill, type BillingFigures, type BillingKind, type Contract, type CostCategory, type ProjectBilling } from './api'
 import { ColumnChart, Tiles, type Series, type Tile } from './charts'
 import { t, num, dmy, pct as fmtPct, locale } from './i18n'
@@ -55,7 +57,7 @@ function explain(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-export default function Billing({ projectKey }: { projectKey: string }) {
+export default function Billing({ projectKey, canTemplates = false }: { projectKey: string; canTemplates?: boolean }) {
   const [data, setData] = useState<ProjectBilling | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [editContract, setEditContract] = useState(false)
@@ -144,7 +146,7 @@ export default function Billing({ projectKey }: { projectKey: string }) {
               </div>
             )}
             <PlanTable data={data} cur={cur} busy={busy} onApprove={(b) => void approve(b, false)} onDelete={(b) => void run(() => api('DELETE', `/billings/${b.id}`))} />
-            {data.can_manage && <PlanForm projectKey={projectKey} data={data} run={run} />}
+            {data.can_manage && <PlanForm projectKey={projectKey} data={data} run={run} canTemplates={canTemplates} />}
           </section>
 
           {data.billings.length > 0 && <Chart data={data} cur={cur} />}
@@ -394,45 +396,86 @@ function PlanTable({ data, cur, busy, onApprove, onDelete }: { data: ProjectBill
   )
 }
 
-function PlanForm({ projectKey, data, run }: { projectKey: string; data: ProjectBilling; run: Run }) {
+function PlanForm({ projectKey, data, run, canTemplates }: { projectKey: string; data: ProjectBilling; run: Run; canTemplates: boolean }) {
   const [f, setF] = useState({ name: '', kind: 'progress' as BillingKind, percent: '', due_date: '', milestone: '' })
+  const [templates, reloadTemplates] = useTemplates()
+  const [tpl, setTpl] = useState('')
+  const [replace, setReplace] = useState(false)
+  const [manage, setManage] = useState(false)
   async function add(e: FormEvent) {
     e.preventDefault()
     const ok = await run(() => api('POST', `/projects/${projectKey}/billings`, { name: f.name, kind: f.kind, percent: Number(f.percent), due_date: f.due_date, milestone: f.milestone || null }))
     if (ok) setF({ name: '', kind: 'progress', percent: '', due_date: '', milestone: '' })
   }
-  // Template: the usual terms, Advance / Mid (70 %) / Last (usage check and finalise).
-  async function template() {
-    const c = data.contract
-    const start = c?.start_date ?? new Date().toISOString().slice(0, 10)
-    const end = c?.end_date ?? start
-    const mid = new Date((Date.parse(start) + Date.parse(end)) / 2).toISOString().slice(0, 10)
-    await run(async () => {
-      await api('POST', `/projects/${projectKey}/billings`, { name: t('Avans'), kind: 'advance', percent: 10, due_date: start })
-      await api('POST', `/projects/${projectKey}/billings`, { name: t('Ara hakediş'), kind: 'progress', percent: 70, due_date: mid })
-      await api('POST', `/projects/${projectKey}/billings`, { name: t('Final (kullanım kontrolü ve kapanış)'), kind: 'final', percent: 20, due_date: end })
-    }, t('Şablon eklendi: Avans %10, Ara %70, Final %20. Oranları ve tarihleri düzenleyebilirsiniz.'))
+  // Templates (ADR 0048): plan every line of one, dated on the contract period.
+  const chosen = templates.find((x) => x.id === tpl) ?? templates[0]
+  const planned = data.billings.filter((b) => b.status === 'planned').length
+  async function apply() {
+    if (!chosen) return
+    const ok = await run(
+      () => api('POST', `/projects/${projectKey}/billing-templates/${chosen.id}/apply`, { replace: replace && planned > 0 }),
+      t('"{name}" şablonu uygulandı: {n} hakediş planlandı. Oranları ve tarihleri düzenleyebilirsiniz.', { name: chosen.name, n: chosen.lines.length }),
+    )
+    if (ok) setReplace(false)
   }
   return (
-    <form className="inline-form billing-plan-form" onSubmit={add}>
-      <input aria-label={t('Hakediş adı')} placeholder={t('Hakediş adı')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={200} />
-      <select aria-label={t('Tür')} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as BillingKind })}>
-        {(Object.keys(KIND) as BillingKind[]).map((k) => (
-          <option key={k} value={k}>
-            {KIND[k]}
-          </option>
-        ))}
-      </select>
-      <NumberInput aria-label={t('Oran (%)')} placeholder={t('Oran (%)')} value={f.percent} onChange={(v) => setF({ ...f, percent: v })} required className="billing-pct" />
-      <input type="date" aria-label={t('Hakediş tarihi')} value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} required />
-      <input aria-label={t('Kilometre taşı (isteğe bağlı)')} placeholder={t('Kilometre taşı anahtarı (ör. ERP-12)')} value={f.milestone} onChange={(e) => setF({ ...f, milestone: e.target.value })} />
-      <button className="primary">{t('Ekle')}</button>
-      {data.billings.length === 0 && (
-        <button type="button" className="chip" onClick={() => void template()}>
-          {t('Şablon: Avans / Ara %70 / Final')}
-        </button>
-      )}
-    </form>
+    <>
+      <form className="inline-form billing-plan-form" onSubmit={add}>
+        <input aria-label={t('Hakediş adı')} placeholder={t('Hakediş adı')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={200} />
+        <select aria-label={t('Tür')} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as BillingKind })}>
+          {(Object.keys(KIND) as BillingKind[]).map((k) => (
+            <option key={k} value={k}>
+              {KIND[k]}
+            </option>
+          ))}
+        </select>
+        <NumberInput aria-label={t('Oran (%)')} placeholder={t('Oran (%)')} value={f.percent} onChange={(v) => setF({ ...f, percent: v })} required className="billing-pct" />
+        <input type="date" aria-label={t('Hakediş tarihi')} value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} required />
+        <input aria-label={t('Kilometre taşı (isteğe bağlı)')} placeholder={t('Kilometre taşı anahtarı (ör. ERP-12)')} value={f.milestone} onChange={(e) => setF({ ...f, milestone: e.target.value })} />
+        <button className="primary">{t('Ekle')}</button>
+      </form>
+      <div className="bt-apply">
+        <b>{t('Şablondan planla')}</b>
+        {templates.length === 0 ? (
+          <span className="muted small">{t('Tanımlı şablon yok.')}</span>
+        ) : (
+          <>
+            <select aria-label={t('Hakediş şablonu')} value={chosen?.id ?? ''} onChange={(e) => setTpl(e.target.value)}>
+              {templates.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            {planned > 0 && (
+              <label className="check">
+                <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+                {t('Planlı {n} hakedişi sil ve yerine koy', { n: planned })}
+              </label>
+            )}
+            <button type="button" className="primary" onClick={() => void apply()}>
+              {t('Uygula')}
+            </button>
+          </>
+        )}
+        {canTemplates && (
+          <button type="button" className="link" aria-expanded={manage} onClick={() => setManage(!manage)}>
+            {manage ? t('Şablon yönetimini kapat') : t('Şablonları yönet')}
+          </button>
+        )}
+        {chosen && (
+          <ol className="bt-lines bt-preview">
+            {chosen.lines.map((l, i) => (
+              <li key={i}>
+                {l.name} · <b>{pct(l.percent)}</b> · <span className="muted">{placeText(l)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        {!data.contract?.start_date && <p className="muted small">{t('Sözleşmede başlangıç/bitiş tarihi yoksa tarihler bugüne göre verilir.')}</p>}
+      </div>
+      {manage && <BillingTemplates canManage onChanged={reloadTemplates} />}
+    </>
   )
 }
 

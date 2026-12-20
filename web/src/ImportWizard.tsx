@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { api, type Resource, type User } from './api'
+import { api, type Resource, type UserAdmin as User } from './api'
 import { t, num, dmy } from './i18n'
 import { GROUP, noteText, type ImportNote } from './importText'
 
@@ -60,7 +60,7 @@ export default function ImportWizard({ projectKey, onDone }: { projectKey: strin
   const run = useRef(0)
 
   useEffect(() => {
-    api<{ items: User[] }>('GET', '/users').then((r) => setUsers(r.items.filter((u) => u.role !== 'guest'))).catch(() => setUsers([]))
+    api<{ items: User[] }>('GET', '/users').then((r) => setUsers(r.items.filter((u) => u.can_write))).catch(() => setUsers([]))
     api<{ items: Resource[] }>('GET', '/resources').then((r) => setResources(r.items)).catch(() => setResources([]))
   }, [done])
 

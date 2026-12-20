@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Me } from './api'
+import { can, type Me } from './api'
 import Calendars from './Calendars'
 import Capacity from './Capacity'
 import Leaves from './Leaves'
@@ -9,7 +9,7 @@ import { t } from './i18n'
 // "Kaynaklar": resources and rates, capacity heatmap (FR-702), working calendars (FR-404) and, for
 // admin / PMO, everyone's leave (FR-701).
 export default function ResourceHub({ me }: { me: Me }) {
-  const canManage = me.user.role === 'admin' || me.user.role === 'pmo'
+  const canManage = can(me, 'calendars.manage')
   const [tab, setTab] = useState<'resources' | 'capacity' | 'calendars' | 'leaves'>('resources')
   const tabs = [['resources', t('Kaynaklar')], ['capacity', t('Kapasite')], ['calendars', t('Takvimler')], ...(canManage ? [['leaves', t('İzinler')]] : [])] as [typeof tab, string][]
   return (
