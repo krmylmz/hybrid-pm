@@ -88,6 +88,11 @@ type costInputs struct {
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
+// inHundredths reports whether v has at most two decimals. v*100 is not
+// exact in binary (16.67*100 = 1667.0000000000002), so compare with a
+// tolerance far below a hundredth.
+func inHundredths(v float64) bool { return math.Abs(v*100-math.Round(v*100)) < 1e-6 }
+
 // rateOn finds the cost rate of a resource on a day: its own, else its role's.
 func (in *costInputs) rateOn(r Resource, day string) *rateRow {
 	match := func(want func(rateRow) bool) *rateRow {

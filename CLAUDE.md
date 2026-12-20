@@ -194,6 +194,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   reuses `Gantt` with `projects` (no editing, no baselines). Max 50 projects / 20k rows.
 - `internal/migrate` + `migrations/NNNN_name.sql` — tiny embedded migration runner
   (one tx per file, advisory lock, `schema_migrations`).
+- `cmd/demoseed` — demo organization seeder (`make demo`, docs/demo-data.md): 13 projects (MS Project XML and Jira CSV
+  generated from Go specs and imported, hybrid ones built via the API) driven through the real HTTP handler in-process;
+  only history (progress_snapshot, sprint_day, sprint/baseline timestamps) is back-dated with SQL. Dates relative to
+  `-today`. New features should get demo data here; `TestSeed` runs it on a fresh DB.
 - `test/sql/*.sql` — SQL assertion tests (RLS, constraints), run by `make test-sql`.
 - `web/` — SPA. Navigation mirrors the requirements' screen list.
   `web/src/gantt/` — own virtualised SVG Gantt, no npm deps (ADR 0010); gestures

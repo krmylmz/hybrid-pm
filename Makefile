@@ -3,7 +3,7 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 LDFLAGS := -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 DATABASE_URL ?= postgres://hybrid_pm:hybrid_pm_dev@localhost:5432/hybrid_pm?sslmode=disable
 
-.PHONY: help web build run test test-go test-web test-sql fmt lint db-up db-down docker
+.PHONY: help web build run demo test test-go test-web test-sql fmt lint db-up db-down docker
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -16,6 +16,9 @@ build: web ## Build the server binary (with the web app embedded) to bin/
 
 run: ## Run the server (expects `make web` once, and the db for later features)
 	go run -ldflags "$(LDFLAGS)" ./cmd/server
+
+demo: ## Fill an EMPTY database (DATABASE_URL) with the demo organization (docs/demo-data.md)
+	DATABASE_URL="$(DATABASE_URL)" go run ./cmd/demoseed
 
 test: test-go test-web ## Run Go and web checks
 

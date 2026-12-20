@@ -96,7 +96,7 @@ func (in *BillingTemplateInput) validate() error {
 		if !billingKinds[l.Kind] {
 			return apperr.Invalid(field+".kind", "advance, progress or final")
 		}
-		if l.Percent <= 0 || l.Percent > 100 || math.Round(l.Percent*100) != l.Percent*100 {
+		if l.Percent <= 0 || l.Percent > 100 || !inHundredths(l.Percent) {
 			return apperr.Invalid(field+".percent", "more than 0 and at most 100, in hundredths")
 		}
 		if l.Position < 0 || l.Position > 100 {
