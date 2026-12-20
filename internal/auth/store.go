@@ -39,9 +39,9 @@ type Principal struct {
 	UserID    string
 	Role      string
 	Perms     perm.Set // the role's permissions (ADR 0046)
-	SessionID string // browser session; empty for API tokens
-	TokenID   string // API token (ADR 0030); empty for sessions
-	Scope     string // token scope: read or write; empty for sessions
+	SessionID string   // browser session; empty for API tokens
+	TokenID   string   // API token (ADR 0030); empty for sessions
+	Scope     string   // token scope: read or write; empty for sessions
 }
 
 // CanWrite reports whether the caller's role (and, for an API token, its

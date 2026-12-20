@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/krmylmz/hybrid-pm/internal/db"
-	"github.com/krmylmz/hybrid-pm/internal/perm"
 	"github.com/krmylmz/hybrid-pm/internal/mail"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Background jobs (FR-902, FR-904, ADR 0028): e-mail delivery of queued
