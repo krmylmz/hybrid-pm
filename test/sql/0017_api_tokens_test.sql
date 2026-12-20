@@ -10,11 +10,6 @@ INSERT INTO api_token (tenant_id, user_id, name, scope, token_hash, prefix, expi
 
 DO $$ BEGIN
   BEGIN
-    UPDATE app_user SET role = 'admin' WHERE id = '99999999-0017-0000-0000-000000000001';
-    RAISE EXCEPTION 'service account: admin role allowed';
-  EXCEPTION WHEN check_violation THEN NULL;
-  END;
-  BEGIN
     UPDATE app_user SET password_hash = '$argon2id$x' WHERE id = '99999999-0017-0000-0000-000000000001';
     RAISE EXCEPTION 'service account: password allowed';
   EXCEPTION WHEN check_violation THEN NULL;

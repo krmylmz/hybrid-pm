@@ -99,7 +99,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE app_user SET password_hash = $1 WHERE id = $2`, hash, userID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE app_user SET password_hash = $1, must_change_password = false WHERE id = $2`, hash, userID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM user_session WHERE user_id = $1`, userID); err != nil {
@@ -137,7 +137,7 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, current, newP
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE app_user SET password_hash = $1 WHERE id = $2`, hash, p.UserID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE app_user SET password_hash = $1, must_change_password = false WHERE id = $2`, hash, p.UserID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM user_session WHERE user_id = $1 AND id <> $2`, p.UserID, p.SessionID); err != nil {
@@ -204,9 +204,12 @@ func writeAudit(ctx context.Context, tx pgx.Tx, actorID, entity, entityID, actio
 
 // writeAuditChange appends an event with before/after snapshots (nil = none).
 func writeAuditChange(ctx context.Context, tx pgx.Tx, actorID, entity, entityID, action string, before, after any) error {
-	var actor any
+	var actor, eid any
 	if actorID != "" {
 		actor = actorID
+	}
+	if entityID != "" {
+		eid = entityID
 	}
 	enc := func(v any) ([]byte, error) {
 		if v == nil {
@@ -224,7 +227,7 @@ func writeAuditChange(ctx context.Context, tx pgx.Tx, actorID, entity, entityID,
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO audit_log (tenant_id, actor_id, entity, entity_id, action, before, after)
-		VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`, actor, entity, entityID, action, b, a)
+		VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6)`, actor, entity, eid, action, b, a)
 	return err
 }
 

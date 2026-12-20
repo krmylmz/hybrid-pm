@@ -9,6 +9,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Month-end close of time entry (FR-506, ADR 0043). Admin / PMO close a
@@ -140,8 +141,8 @@ func loadPolicy(ctx context.Context, tx pgx.Tx) (TimePolicy, error) {
 }
 
 func requireTenantWide(a Actor, what string) error {
-	if !tenantWide[a.Role] {
-		return apperr.Forbidden("only admins and PMO " + what)
+	if !a.Can(perm.PeriodClose) {
+		return apperr.Forbidden("your role cannot " + what)
 	}
 	return nil
 }
@@ -238,8 +239,8 @@ func closeMonth(ctx context.Context, tx pgx.Tx, a Actor, m time.Time, force, aut
 
 // ReopenPeriod opens a closed month again (admins only, with a reason).
 func (s *Service) ReopenPeriod(ctx context.Context, a Actor, month string, in PeriodReopen) error {
-	if a.Role != "admin" {
-		return apperr.Forbidden("only admins reopen a closed month")
+	if !a.Can(perm.PeriodReopen) {
+		return apperr.Forbidden("your role cannot reopen a closed month")
 	}
 	m, err := monthOf(month)
 	if err != nil {

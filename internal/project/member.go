@@ -9,6 +9,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Project-level roles (FR-106). A caller's access to a project combines
@@ -39,43 +40,35 @@ func (l Access) String() string {
 // MarshalText makes Access appear as "read", "write" or "manage" in JSON.
 func (l Access) MarshalText() ([]byte, error) { return []byte(l.String()), nil }
 
-var (
-	projectRoles = map[string]Access{"pm": AccessManage, "member": AccessWrite, "viewer": AccessRead}
-	// tenantWide: system roles that manage every project of the tenant.
-	tenantWide = map[string]bool{"admin": true, "pmo": true}
-	// readOnly: system roles that never write, whatever the project role.
-	readOnly = map[string]bool{"viewer": true, "guest": true}
-	// creators: system roles that may create projects.
-	creators = map[string]bool{"admin": true, "pmo": true, "pm": true}
-)
+var projectRoles = map[string]Access{"pm": AccessManage, "member": AccessWrite, "viewer": AccessRead}
 
-// accessFor combines the system role with a project role ("" = not a member).
-func accessFor(systemRole, projectRole string) Access {
-	if tenantWide[systemRole] {
-		return AccessManage
-	}
+// accessFor combines the actor's role permissions with a project role
+// ("" = not a member). Blocks are checked by the caller.
+func accessFor(a Actor, projectRole string) Access {
 	l := projectRoles[projectRole]
-	if readOnly[systemRole] && l > AccessRead {
+	if a.Can(perm.ProjectAll) {
+		l = AccessManage
+	}
+	if !a.Can(perm.DataWrite) && l > AccessRead {
 		l = AccessRead
 	}
 	return l
 }
 
-// projectAccess returns the actor's access to a project.
+// projectAccess returns the actor's access to a project: none when the
+// actor is blocked in it (ADR 0047), whatever their role.
 func projectAccess(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (Access, error) {
-	if tenantWide[a.Role] {
-		return AccessManage, nil
-	}
 	var role string
-	err := tx.QueryRow(ctx, `SELECT role FROM project_member WHERE project_id = $1 AND user_id = $2`,
-		projectID, a.UserID).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return AccessNone, nil
-	}
+	var blocked bool
+	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT role FROM project_member WHERE project_id = $1 AND user_id = $2), ''),
+		app.project_blocked($1, $2)`, projectID, nilIfEmpty(a.UserID)).Scan(&role, &blocked)
 	if err != nil {
 		return AccessNone, err
 	}
-	return accessFor(a.Role, role), nil
+	if blocked {
+		return AccessNone, nil
+	}
+	return accessFor(a, role), nil
 }
 
 // require fails unless the actor has at least need on the project: 404
@@ -126,6 +119,8 @@ type Member struct {
 	Status      string    `json:"status"` // invited, active, disabled
 	Role        string    `json:"role"`   // pm, member, viewer
 	Access      Access    `json:"access"` // effective, with the system role applied
+	RoleName    string    `json:"system_role_name"`
+	Blocked     bool      `json:"blocked"` // blocked in this project (ADR 0047): no access
 	AddedAt     time.Time `json:"added_at"`
 	// The member's resource (pilot feedback): which resource carries their
 	// cost rate and capacity; nil when the user has none yet.
@@ -135,14 +130,20 @@ type Member struct {
 }
 
 const memberCols = `u.id, u.email, u.display_name, u.role, u.status, m.role, m.added_at,
+	coalesce((SELECT r.name FROM app_role r WHERE r.key = u.role), u.role),
+	coalesce((SELECT r.permissions FROM app_role r WHERE r.key = u.role), '{}'), app.project_blocked(m.project_id, u.id),
 	(SELECT r.id FROM resource r WHERE r.user_id = u.id), (SELECT r.display_name FROM resource r WHERE r.user_id = u.id),
 	(SELECT r.role_name FROM resource r WHERE r.user_id = u.id)`
 
 func scanMember(row pgx.Row) (Member, error) {
 	var m Member
+	var perms []string
 	err := row.Scan(&m.UserID, &m.Email, &m.DisplayName, &m.SystemRole, &m.Status, &m.Role, &m.AddedAt,
-		&m.ResourceID, &m.ResourceName, &m.ResourceRole)
-	m.Access = accessFor(m.SystemRole, m.Role)
+		&m.RoleName, &perms, &m.Blocked, &m.ResourceID, &m.ResourceName, &m.ResourceRole)
+	m.Access = accessFor(Actor{Perms: perm.Of(perms)}, m.Role)
+	if m.Blocked {
+		m.Access = AccessNone
+	}
 	return m, err
 }
 
@@ -286,7 +287,7 @@ func keepOneManager(ctx context.Context, tx pgx.Tx, projectID, userID string) er
 	var others int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM project_member m JOIN app_user u ON u.id = m.user_id
 		WHERE m.project_id = $1 AND m.role = 'pm' AND m.user_id <> $2
-		  AND u.status = 'active' AND u.role NOT IN ('viewer', 'guest')`,
+		  AND u.status = 'active' AND app.role_has(u.role, 'data.write') AND NOT app.project_blocked($1, u.id)`,
 		projectID, userID).Scan(&others); err != nil {
 		return err
 	}

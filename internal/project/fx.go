@@ -98,7 +98,7 @@ func (s *Service) ListFXRates(ctx context.Context, a Actor, f FXFilter) ([]FXRat
 // earned value read rates when computed, so a change shows at once;
 // costs recorded on time entries keep their snapshot.
 func (s *Service) SetFXRate(ctx context.Context, a Actor, in FXRateInput) (FXRate, error) {
-	if err := requireRates(a); err != nil {
+	if err := requireFX(a); err != nil {
 		return FXRate{}, err
 	}
 	if err := checkPair(in.Base, in.Quote); err != nil {
@@ -145,7 +145,7 @@ func (s *Service) SetFXRate(ctx context.Context, a Actor, in FXRateInput) (FXRat
 
 // DeleteFXRate removes the rate of a pair on a day.
 func (s *Service) DeleteFXRate(ctx context.Context, a Actor, base, quote, day string) error {
-	if err := requireRates(a); err != nil {
+	if err := requireFX(a); err != nil {
 		return err
 	}
 	if checkPair(base, quote) != nil || checkDate("rate_date", &day) != nil {

@@ -173,7 +173,7 @@ func checkMentions(ctx context.Context, tx pgx.Tx, projectID string, ids []strin
 		}
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app_user u WHERE u.id = $1 AND u.status <> 'disabled'
-				AND (u.role IN ('admin', 'pmo') OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = $2 AND m.user_id = u.id)))`,
+				AND app.project_visible($2, u.id))`,
 			id, projectID).Scan(&ok); err != nil {
 			return nil, err
 		}

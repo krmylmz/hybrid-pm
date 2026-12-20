@@ -12,6 +12,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Raise your hand (ADR 0039): someone stuck on a work item asks for help.
@@ -208,7 +209,7 @@ func (s *Service) ListHelpRequests(ctx context.Context, a Actor, q HelpQuery) ([
 		rows, err := tx.Query(ctx, `SELECT `+helpCols+`, coalesce(m.role, '')`+helpFrom+`
 			LEFT JOIN project_member m ON m.project_id = p.id AND m.user_id = $1
 			WHERE w.deleted_at IS NULL AND p.archived_at IS NULL AND h.status = ANY($2)
-			  AND ($3 OR m.user_id IS NOT NULL)
+			  AND ($3 OR m.user_id IS NOT NULL) AND NOT app.project_blocked(p.id, $1)
 			  AND ($4 = '' OR p.key = upper($4))
 			  AND ($5::date IS NULL OR h.created_at >= $5::date)
 			  AND (NOT $6 OR h.requested_by = $1 OR h.helper_id = $1)
@@ -217,7 +218,7 @@ func (s *Service) ListHelpRequests(ctx context.Context, a Actor, q HelpQuery) ([
 				CASE WHEN h.status IN ('open', 'in_progress') THEN CASE h.urgency WHEN 'blocker' THEN 0 WHEN 'high' THEN 1 ELSE 2 END END,
 				CASE WHEN h.status IN ('open', 'in_progress') THEN h.created_at END,
 				h.created_at DESC
-			LIMIT 1000`, nilIfEmpty(a.UserID), statuses, tenantWide[a.Role], q.Project, since, q.Mine, item)
+			LIMIT 1000`, nilIfEmpty(a.UserID), statuses, a.Can(perm.ProjectAll), q.Project, since, q.Mine, item)
 		if err != nil {
 			return err
 		}
@@ -229,7 +230,7 @@ func (s *Service) ListHelpRequests(ctx context.Context, a Actor, q HelpQuery) ([
 				&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &projectID, &role); err != nil {
 				return err
 			}
-			acc := accessFor(a.Role, role)
+			acc := accessFor(a, role)
 			if acc == AccessNone {
 				continue
 			}
@@ -384,8 +385,9 @@ func (s *Service) HelpPoolCount(ctx context.Context, a Actor) (int, error) {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM help_request h JOIN project p ON p.id = h.project_id
 			JOIN work_item w ON w.id = h.work_item_id
 			WHERE h.status IN ('open', 'in_progress') AND w.deleted_at IS NULL AND p.archived_at IS NULL
-			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2))`,
-			tenantWide[a.Role], nilIfEmpty(a.UserID)).Scan(&n)
+			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2))
+			  AND NOT app.project_blocked(p.id, $2)`,
+			a.Can(perm.ProjectAll), nilIfEmpty(a.UserID)).Scan(&n)
 	})
 	return n, err
 }

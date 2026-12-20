@@ -18,6 +18,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Actor is who performs an operation: the tenant scope, the user (for
@@ -26,7 +27,11 @@ type Actor struct {
 	TenantID string
 	UserID   string
 	Role     string
+	Perms    perm.Set // what the role allows (ADR 0046)
 }
+
+// Can reports whether the actor's role grants k.
+func (a Actor) Can(k perm.Key) bool { return a.Perms.Has(k) }
 
 // Service is the project and work item store.
 type Service struct{ Pool *pgxpool.Pool }
@@ -117,7 +122,8 @@ func (s *Service) ListProjects(ctx context.Context, a Actor, includeArchived boo
 		rows, err := tx.Query(ctx, `SELECT `+projectCols+`, coalesce(m.role, '') FROM project
 			LEFT JOIN project_member m ON m.project_id = project.id AND m.user_id = $2
 			WHERE ($1 OR archived_at IS NULL) AND ($3 OR m.user_id IS NOT NULL)
-			ORDER BY key`, includeArchived, nilIfEmpty(a.UserID), tenantWide[a.Role])
+			  AND NOT app.project_blocked(project.id, $2)
+			ORDER BY key`, includeArchived, nilIfEmpty(a.UserID), a.Can(perm.ProjectAll))
 		if err != nil {
 			return err
 		}
@@ -131,7 +137,7 @@ func (s *Service) ListProjects(ctx context.Context, a Actor, includeArchived boo
 			if err != nil {
 				return err
 			}
-			if p.Access = accessFor(a.Role, role); p.Access == AccessNone {
+			if p.Access = accessFor(a, role); p.Access == AccessNone {
 				continue // a membership row with an unknown role
 			}
 			out = append(out, p)
@@ -195,7 +201,7 @@ func (in *ProjectCreate) validate() error {
 // CreateProject creates a project (FR-202). System admin, pmo and pm may
 // create projects; the creator and the owner become its project managers.
 func (s *Service) CreateProject(ctx context.Context, a Actor, in ProjectCreate) (Project, error) {
-	if !creators[a.Role] {
+	if !a.Can(perm.ProjectCreate) {
 		return Project{}, apperr.Forbidden("only admins, PMO and project managers can create projects")
 	}
 	if err := in.validate(); err != nil {

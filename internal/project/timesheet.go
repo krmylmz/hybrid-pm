@@ -13,6 +13,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // Timesheet (FR-503, FR-505..507, ADR 0017). People log hours on work
@@ -143,7 +144,7 @@ func approversOf(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (Pro
 			if err := rows.Scan(&id, &name); err != nil {
 				return err
 			}
-			if id == a.UserID && a.Role != "admin" {
+			if id == a.UserID && !a.Can(perm.TimeSelfApprove) {
 				continue
 			}
 			out.userIDs = append(out.userIDs, id)
@@ -153,14 +154,16 @@ func approversOf(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (Pro
 	}
 	// Project managers who can write (a read-only system role cannot approve).
 	if err := collect(`SELECT u.id, u.display_name FROM project_member m JOIN app_user u ON u.id = m.user_id
-		WHERE m.project_id = $1 AND m.role = 'pm' AND u.status = 'active' AND u.kind = 'human' AND u.role NOT IN ('viewer', 'guest')
+		WHERE m.project_id = $1 AND m.role = 'pm' AND u.status = 'active' AND u.kind = 'human' AND app.role_has(u.role, 'data.write')
+		  AND NOT app.project_blocked($1, u.id)
 		ORDER BY lower(u.display_name)`, projectID); err != nil {
 		return out, err
 	}
 	if len(out.userIDs) == 0 {
 		out.Fallback = true
 		if err := collect(`SELECT id, display_name FROM app_user
-			WHERE role IN ('admin', 'pmo') AND status = 'active' AND kind = 'human' ORDER BY role, lower(display_name)`); err != nil {
+			WHERE app.role_has(role, 'time.approve_all') AND status = 'active' AND kind = 'human'
+			  AND NOT app.project_blocked($1, id) ORDER BY lower(display_name)`, projectID); err != nil {
 			return out, err
 		}
 	}
@@ -710,7 +713,8 @@ func (s *Service) PendingApprovals(ctx context.Context, a Actor) ([]TimeEntry, e
 		rows, err := tx.Query(ctx, `SELECT `+entryCols+entryFrom+`
 			WHERE t.status = 'submitted' AND p.archived_at IS NULL
 			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2 AND m.role = 'pm'))
-			ORDER BY r.display_name, t.entry_date, p.key, w.seq LIMIT 2000`, tenantWide[a.Role], nilIfEmpty(a.UserID))
+			  AND NOT app.project_blocked(p.id, $2)
+			ORDER BY r.display_name, t.entry_date, p.key, w.seq LIMIT 2000`, a.Can(perm.TimeApproveAll), nilIfEmpty(a.UserID))
 		if err != nil {
 			return err
 		}
@@ -766,10 +770,10 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 			if e.Status != "submitted" {
 				return apperr.Conflict("time_not_submitted", "entry "+e.WorkItemKey+" "+e.Date+" is "+e.Status+", not waiting for approval")
 			}
-			if owner != nil && *owner == a.UserID && a.Role != "admin" {
+			if owner != nil && *owner == a.UserID && !a.Can(perm.TimeSelfApprove) {
 				return apperr.Forbidden("you cannot approve your own time")
 			}
-			if in.Action == "approve" && e.OvertimeHours > 0 && pol.OvertimeApproval == "admin_pmo" && !tenantWide[a.Role] {
+			if in.Action == "approve" && e.OvertimeHours > 0 && pol.OvertimeApproval == "admin_pmo" && !a.Can(perm.OvertimeApprove) {
 				return apperr.Forbidden("entry " + e.WorkItemKey + " " + e.Date + " has overtime: admins or PMO approve it")
 			}
 			if in.Action == "approve" {
@@ -836,7 +840,7 @@ func (s *Service) SearchLoggableItems(ctx context.Context, a Actor, q string, li
 		limit = 20
 	}
 	out := []LoggableItem{}
-	if readOnly[a.Role] {
+	if !a.Can(perm.DataWrite) || !a.Can(perm.TimeLog) {
 		return out, nil
 	}
 	q = trimmed(q)
@@ -851,10 +855,11 @@ func (s *Service) SearchLoggableItems(ctx context.Context, a Actor, q string, li
 			FROM work_item w JOIN project p ON p.id = w.project_id
 			WHERE w.deleted_at IS NULL AND p.archived_at IS NULL
 			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2 AND m.role IN ('pm', 'member')))
+			  AND NOT app.project_blocked(p.id, $2)
 			  AND ($3 = '' OR p.key || '-' || w.seq ILIKE $3 || '%' OR w.title ILIKE '%' || $3 || '%' OR p.name ILIKE '%' || $3 || '%'
 			       OR p.key || '-' || w.seq = upper($3))
 			ORDER BY mine DESC, p.key, w.seq LIMIT $4`,
-			tenantWide[a.Role], nilIfEmpty(a.UserID), likeEscape(q), limit)
+			a.Can(perm.ProjectAll), nilIfEmpty(a.UserID), likeEscape(q), limit)
 		if err != nil {
 			return err
 		}

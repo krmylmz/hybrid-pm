@@ -14,6 +14,7 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
+	"github.com/krmylmz/hybrid-pm/internal/perm"
 )
 
 // API tokens and service accounts (FR-1002, ADR 0030). A token acts as its
@@ -90,7 +91,7 @@ func (s *Service) CreateToken(ctx context.Context, p Principal, in TokenInput) (
 		return APIToken{}, "", apperr.Invalid("scope", "read or write")
 	case in.ExpiresInDays < 1 || in.ExpiresInDays > maxTokenDays:
 		return APIToken{}, "", apperr.Invalid("expires_in_days", "between 1 and %d", maxTokenDays)
-	case in.UserID != "" && !p.IsAdmin():
+	case in.UserID != "" && !p.Can(perm.TokensAll):
 		return APIToken{}, "", apperr.Forbidden("only admins create tokens for service accounts")
 	case in.UserID != "" && !IsUUID(in.UserID):
 		return APIToken{}, "", apperr.Invalid("user_id", "must be a service account id")
@@ -142,7 +143,7 @@ func (s *Service) ListTokens(ctx context.Context, p Principal) ([]APIToken, erro
 	out := []APIToken{}
 	err := db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+tokenCols+tokenFrom+` WHERE ($1 OR t.user_id = $2)
-			ORDER BY t.revoked_at IS NOT NULL, t.created_at DESC`, p.IsAdmin(), p.UserID)
+			ORDER BY t.revoked_at IS NOT NULL, t.created_at DESC`, p.Can(perm.TokensAll), p.UserID)
 		if err != nil {
 			return err
 		}
@@ -169,7 +170,7 @@ func (s *Service) RevokeToken(ctx context.Context, p Principal, id string) error
 	}
 	return db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE api_token SET revoked_at = now()
-			WHERE id = $1 AND revoked_at IS NULL AND ($2 OR user_id = $3)`, id, p.IsAdmin(), p.UserID)
+			WHERE id = $1 AND revoked_at IS NULL AND ($2 OR user_id = $3)`, id, p.Can(perm.TokensAll), p.UserID)
 		if err != nil {
 			return err
 		}
@@ -183,18 +184,13 @@ func (s *Service) RevokeToken(ctx context.Context, p Principal, id string) error
 // CreateServiceAccount adds an API-only user (admins only). It cannot
 // sign in, is never an admin and gets no notifications.
 func (s *Service) CreateServiceAccount(ctx context.Context, p Principal, in ServiceAccountInput) (UserAdmin, error) {
-	if !p.IsAdmin() || p.TokenID != "" {
-		return UserAdmin{}, apperr.Forbidden("only admins, signed in, create service accounts")
+	if !p.Can(perm.TokensAll) || p.TokenID != "" {
+		return UserAdmin{}, apperr.Forbidden("only users whose role manages all tokens, signed in, create service accounts")
 	}
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
-	if in.Role == "" {
-		in.Role = "member"
-	}
 	switch {
 	case in.DisplayName == "" || len(in.DisplayName) > 200:
 		return UserAdmin{}, apperr.Invalid("display_name", "required, at most 200 characters")
-	case !validRole(in.Role) || in.Role == "admin":
-		return UserAdmin{}, apperr.Invalid("role", "one of pmo, pm, member, viewer, guest")
 	}
 	tag := make([]byte, 6)
 	if _, err := rand.Read(tag); err != nil {
@@ -202,7 +198,16 @@ func (s *Service) CreateServiceAccount(ctx context.Context, p Principal, in Serv
 	}
 	var u UserAdmin
 	err := db.InTenant(ctx, s.Pool, p.TenantID, func(tx pgx.Tx) error {
-		var err error
+		if in.Role == "" {
+			in.Role = DefaultRole
+		}
+		perms, err := roleOf(ctx, tx, in.Role, "role")
+		if err != nil {
+			return err
+		}
+		if grantsAdmin(perms) {
+			return apperr.Invalid("role", "a service account cannot manage users, roles or tokens")
+		}
 		// .invalid never resolves (RFC 2606): the address can receive no mail.
 		u, err = scanUserAdmin(tx.QueryRow(ctx, `
 			INSERT INTO app_user (tenant_id, email, display_name, role, status, kind)
@@ -226,11 +231,13 @@ func (s *Service) authenticateToken(ctx context.Context, token string) (Principa
 	p := Principal{TenantID: tenantID}
 	err := db.InTenant(ctx, s.Pool, tenantID, func(tx pgx.Tx) error {
 		var lastUsed *time.Time
+		var perms []string
 		err := tx.QueryRow(ctx, `
-			SELECT t.id, t.user_id, u.role, t.scope, t.last_used_at
+			SELECT t.id, t.user_id, u.role, `+rolePerms+`, t.scope, t.last_used_at
 			FROM api_token t JOIN app_user u ON u.id = t.user_id
 			WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now() AND u.status = 'active'`,
-			sum[:]).Scan(&p.TokenID, &p.UserID, &p.Role, &p.Scope, &lastUsed)
+			sum[:]).Scan(&p.TokenID, &p.UserID, &p.Role, &perms, &p.Scope, &lastUsed)
+		p.Perms = perm.Of(perms)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated
 		}
