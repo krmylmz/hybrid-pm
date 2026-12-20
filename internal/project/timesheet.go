@@ -3,7 +3,6 @@ package project
 import (
 	"context"
 	"errors"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -245,7 +244,7 @@ func costSnapshot(ctx context.Context, tx pgx.Tx, resourceID, day string) (*floa
 }
 
 func checkHours(h float64) error {
-	if h <= 0 || h > 24 || math.Round(h*100) != h*100 {
+	if h <= 0 || h > 24 || !inHundredths(h) {
 		return apperr.Invalid("hours", "must be more than 0 and at most 24, in hundredths")
 	}
 	return nil

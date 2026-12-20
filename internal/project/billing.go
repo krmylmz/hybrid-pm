@@ -620,7 +620,7 @@ func checkBillingFields(name, kind string, percent *float64, due string) error {
 	if !billingKinds[kind] {
 		return apperr.Invalid("kind", "advance, progress or final")
 	}
-	if percent == nil || *percent <= 0 || *percent > 100 || math.Round(*percent*100) != *percent*100 {
+	if percent == nil || *percent <= 0 || *percent > 100 || !inHundredths(*percent) {
 		return apperr.Invalid("percent", "more than 0 and at most 100, in hundredths")
 	}
 	if _, err := time.Parse(time.DateOnly, due); err != nil {
