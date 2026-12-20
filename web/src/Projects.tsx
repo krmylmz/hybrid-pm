@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   api,
+  can,
   ApiError,
   ITEM_TYPES,
-  PROJECT_CREATORS,
   PROJECT_ROLE_LABELS,
   PROJECT_ROLES,
   type ItemType,
@@ -11,6 +11,7 @@ import {
   type Project,
   type ProjectAccess,
   type ProjectMember,
+  type ProjectBlock,
   type ProjectRole,
   type ScheduleResult,
   type User,
@@ -75,7 +76,7 @@ export default function Projects({ me }: { me: Me }) {
 
   return (
     <section className="page">
-      {PROJECT_CREATORS.includes(me.user.role) && (
+      {can(me, 'project.create') && (
         <form className="inline-form" onSubmit={create}>
           <input
             aria-label={t('Anahtar')}
@@ -155,6 +156,8 @@ const STATUS_LABEL: Record<Project['status'], string> = { planned: t('Planlandı
 
 const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'billing', 'team', 'import'] as const
 type Tab = (typeof TABS)[number]
+// Money tabs the caller's role must allow (ADR 0046).
+const TAB_PERM: Partial<Record<Tab, string>> = { costs: 'tab.costs', ev: 'tab.costs', budget: 'tab.budget', billing: 'tab.billing' }
 
 // Work item tree (FR-301..303): rows come back in tree order with WBS codes.
 function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey: string; initialTab?: Tab; onBack: () => void }) {
@@ -224,7 +227,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
         {project && <span className="muted"> · {project.name}</span>}
       </h2>
       <div className="tabs" role="tablist">
-        {TABS.filter((k) => (k !== 'import' && k !== 'billing') || canManage).map((k) => (
+        {TABS.filter((k) => ((k !== 'import' && k !== 'billing') || canManage) && (!TAB_PERM[k] || can(me, TAB_PERM[k]))).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {TAB_LABEL[k]}
           </button>
@@ -259,7 +262,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
       {tab === 'board' && <Board key={stamp} projectKey={projectKey} canWrite={canWrite} canManage={canManage} onOpen={setOpen} />}
       {tab === 'sprints' && <SprintReports projectKey={projectKey} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
-      {tab === 'billing' && canManage && <Billing projectKey={projectKey} />}
+      {tab === 'billing' && canManage && <Billing projectKey={projectKey} canTemplates={can(me, 'billing.templates')} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
       {tab === 'import' && canManage && (
         <ImportWizard
@@ -271,7 +274,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
           }}
         />
       )}
-      {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} canResources={me.user.role === 'admin' || me.user.role === 'pmo'} />}
+      {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} canResources={can(me, 'resources.manage')} />}
       {tab === 'list' && (
         <>
         <p className="small">
@@ -356,12 +359,18 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
   const [users, setUsers] = useState<User[]>([])
   const [form, setForm] = useState<{ user_id: string; role: ProjectRole }>({ user_id: '', role: 'member' })
   const [error, setError] = useState<string | null>(null)
+  const [blocks, setBlocks] = useState<ProjectBlock[]>([])
+  const [blocking, setBlocking] = useState<{ user_id: string; reason: string } | null>(null)
 
   const load = useCallback(() => {
     api<{ items: ProjectMember[] }>('GET', `/projects/${projectKey}/members`)
       .then((r) => setMembers(r.items))
       .catch((e: Error) => setError(e.message))
-  }, [projectKey])
+    if (canManage)
+      api<{ items: ProjectBlock[] }>('GET', `/projects/${projectKey}/blocks`)
+        .then((r) => setBlocks(r.items))
+        .catch(() => setBlocks([]))
+  }, [projectKey, canManage])
   useEffect(load, [load])
   useEffect(() => {
     if (!canManage) return
@@ -387,6 +396,15 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
     await setRole(form.user_id, form.role)
     setForm({ ...form, user_id: '' })
   }
+  // Project block (ADR 0047): the user loses this project only.
+  const blockedIds = new Set(blocks.map((b) => b.user_id))
+  async function block(e: FormEvent) {
+    e.preventDefault()
+    if (!blocking?.user_id) return
+    await run(() => api('PUT', `/projects/${projectKey}/blocks/${blocking.user_id}`, { reason: blocking.reason }))
+    setBlocking(null)
+  }
+  const unblock = (userID: string) => run(() => api('DELETE', `/projects/${projectKey}/blocks/${userID}`))
 
   return (
     <>
@@ -417,7 +435,7 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
       {members === null ? (
         <p className="muted">{t('Yükleniyor…')}</p>
       ) : members.length === 0 ? (
-        <p className="muted">{t('Ekipte kimse yok. Yönetici ve PMO tüm projeleri görür.')}</p>
+        <p className="muted">{t('Ekipte kimse yok. Rolü tüm projeleri gören kişiler (ör. Yönetici, PMO) bu projeyi de görür.')}</p>
       ) : (
         <table className="grid">
           <thead>
@@ -432,8 +450,11 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
           </thead>
           <tbody>
             {members.map((m) => (
-              <tr key={m.user_id}>
-                <td>{m.display_name}</td>
+              <tr key={m.user_id} className={m.blocked ? 'row-blocked' : undefined}>
+                <td>
+                  {m.display_name}
+                  {m.blocked && <span className="ustatus ustatus-disabled">{t('Bu projede engelli')}</span>}
+                </td>
                 <td>{m.email}</td>
                 <td>
                   {canManage ? (
@@ -447,7 +468,7 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
                   ) : (
                     PROJECT_ROLE_LABELS[m.role]
                   )}
-                  {m.access === 'read' && m.role !== 'viewer' ? t(' (sistem rolü gereği salt okunur)') : ''}
+                  {m.access === 'read' && m.role !== 'viewer' ? t(' (rolü gereği salt okunur)') : ''}
                 </td>
                 <td>
                   {m.resource_id ? (
@@ -463,17 +484,88 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
                   )}
                 </td>
                 <td>{m.resource_role ?? (m.resource_id ? <span className="muted">{t('rol yok')}</span> : '')}</td>
-                <td>
+                <td className="row-actions">
                   {canManage && (
                     <button className="link" onClick={() => void run(() => api('DELETE', `/projects/${projectKey}/members/${m.user_id}`))}>
                       {t('Çıkar')}
                     </button>
                   )}
+                  {canManage &&
+                    (m.blocked ? (
+                      <button className="link" onClick={() => void unblock(m.user_id)}>
+                        {t('Engeli kaldır')}
+                      </button>
+                    ) : (
+                      <button className="link danger" onClick={() => setBlocking({ user_id: m.user_id, reason: '' })}>
+                        {t('Projede engelle')}
+                      </button>
+                    ))}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {canManage && (
+        <section className="viz-section">
+          <h3>{t('Projeden engellenenler')}</h3>
+          <p className="muted small">{t('Engellenen kişi, rolü ya da ekip üyeliği ne olursa olsun bu projeyi göremez; diğer projeleri etkilenmez. Ekip üyeliği korunur, engel kalkınca erişimi geri gelir.')}</p>
+          {blocking ? (
+            <form className="inline-form" onSubmit={block}>
+              <select aria-label={t('Kişi')} value={blocking.user_id} onChange={(e) => setBlocking({ ...blocking, user_id: e.target.value })} required>
+                <option value="">{t('Kişi seçin')}</option>
+                {users
+                  .filter((u) => !blockedIds.has(u.id))
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.display_name} ({u.email})
+                    </option>
+                  ))}
+              </select>
+              <input aria-label={t('Engelleme nedeni (isteğe bağlı)')} placeholder={t('Engelleme nedeni (isteğe bağlı)')} value={blocking.reason} onChange={(e) => setBlocking({ ...blocking, reason: e.target.value })} maxLength={500} />
+              <button className="primary danger">{t('Projede engelle')}</button>
+              <button type="button" className="chip" onClick={() => setBlocking(null)}>
+                {t('Vazgeç')}
+              </button>
+            </form>
+          ) : (
+            <button className="chip" onClick={() => setBlocking({ user_id: '', reason: '' })}>
+              {t('Birini bu projede engelle')}
+            </button>
+          )}
+          {blocks.length === 0 ? (
+            <p className="muted">{t('Bu projede engellenen kimse yok.')}</p>
+          ) : (
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>{t('Ad')}</th>
+                  <th>{t('Neden')}</th>
+                  <th>{t('Engelleyen')}</th>
+                  <th>{t('Tarih')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {blocks.map((b) => (
+                  <tr key={b.user_id}>
+                    <td>
+                      {b.display_name} <span className="muted small">{b.email}</span>
+                    </td>
+                    <td>{b.reason ?? <span className="muted">—</span>}</td>
+                    <td>{b.blocked_by ?? ''}</td>
+                    <td>{dmy(b.created_at.slice(0, 10))}</td>
+                    <td>
+                      <button className="link" onClick={() => void unblock(b.user_id)}>
+                        {t('Engeli kaldır')}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
       )}
     </>
   )

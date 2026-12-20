@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ROLE_LABELS, type ApiToken, type Me, type Role, type UserAdmin } from './api'
+import { api, can, type ApiToken, type Me, type UserAdmin } from './api'
+import { ADMIN_ONLY, useRoles } from './useRoles'
 import { t, locale } from './i18n'
 
 const day = (s: string) => new Date(s).toLocaleDateString(locale)
@@ -7,11 +8,13 @@ const day = (s: string) => new Date(s).toLocaleDateString(locale)
 // API tokens (FR-1002): personal tokens for scripts and integrations, and
 // for admins service accounts with their own tokens. The secret is shown once.
 export default function ApiTokens({ me }: { me: Me }) {
-  const isAdmin = me.user.role === 'admin'
+  const isAdmin = can(me, 'tokens.all')
+  const [allRoles] = useRoles(isAdmin)
+  const svcRoles = allRoles.filter((r) => !r.permissions.some((p) => ADMIN_ONLY.includes(p)))
   const [tokens, setTokens] = useState<ApiToken[]>([])
   const [services, setServices] = useState<UserAdmin[]>([])
   const [form, setForm] = useState({ name: '', scope: 'read', days: 90, user_id: '' })
-  const [svcForm, setSvcForm] = useState({ display_name: '', role: 'member' as Role })
+  const [svcForm, setSvcForm] = useState({ display_name: '', role: 'member' })
   const [secret, setSecret] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -155,10 +158,10 @@ export default function ApiTokens({ me }: { me: Me }) {
       {isAdmin && (
         <form className="inline-form" onSubmit={createService}>
           <input aria-label={t('Servis hesabı adı')} placeholder={t('Yeni servis hesabı (ör. CI, ERP aktarımı)')} value={svcForm.display_name} onChange={(e) => setSvcForm({ ...svcForm, display_name: e.target.value })} required maxLength={200} />
-          <select aria-label={t('Servis hesabı rolü')} value={svcForm.role} onChange={(e) => setSvcForm({ ...svcForm, role: e.target.value as Role })}>
-            {(['pmo', 'pm', 'member', 'viewer'] as Role[]).map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABELS[r]}
+          <select aria-label={t('Servis hesabı rolü')} value={svcForm.role} onChange={(e) => setSvcForm({ ...svcForm, role: e.target.value })}>
+            {svcRoles.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.name}
               </option>
             ))}
           </select>

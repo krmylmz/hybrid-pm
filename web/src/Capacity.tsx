@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { api, type CapacityReport, type CapacityWeek, type Me } from './api'
+import { can, api, type CapacityReport, type CapacityWeek, type Me } from './api'
 import { t, locale, pct } from './i18n'
 
 // Resource load heatmap (FR-701, FR-702, ADR 0025): person x week, load from
@@ -25,7 +25,7 @@ function title(w: CapacityWeek): string {
 }
 
 export default function Capacity({ me }: { me: Me }) {
-  const manager = me.user.role === 'admin' || me.user.role === 'pmo'
+  const manager = can(me, 'reports.all')
   const [from, setFrom] = useState(() => new Date().toISOString().slice(0, 10))
   const [weeks, setWeeks] = useState(12)
   const [data, setData] = useState<CapacityReport | null>(null)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type Me } from './api'
+import { can, api, ApiError, type Me } from './api'
 import Login from './Login'
 import AcceptInvite from './AcceptInvite'
 import Projects from './Projects'
@@ -8,7 +8,8 @@ import Reports from './Reports'
 import HelpPool from './Help'
 import ResourceHub from './ResourceHub'
 import ResetPassword from './ResetPassword'
-import Settings from './Settings'
+import Settings, { Password } from './Settings'
+import { applyTheme, restoreTheme } from './themes'
 import MyWork from './MyWork'
 import type { MyWorkTab } from './nav'
 import Notifications from './Notifications'
@@ -17,15 +18,18 @@ import { lang, setLang, t } from './i18n'
 type Version = { version: string; commit: string }
 
 // Navigation mirrors the requirements doc ("UI ekranları ve kullanım yerleri").
+// perm: the screen permission a role needs to see the entry (ADR 0046).
 const NAV = [
-  { id: 'my-work', label: t('İşlerim') },
-  { id: 'projects', label: t('Projeler') },
-  { id: 'portfolio', label: t('Portföy') },
-  { id: 'help', label: t('Yardım havuzu') },
-  { id: 'resources', label: t('Kaynaklar') },
-  { id: 'reports', label: t('Raporlar') },
-  { id: 'settings', label: t('Ayarlar') },
+  { id: 'my-work', label: t('İşlerim'), perm: 'screen.my_work' },
+  { id: 'projects', label: t('Projeler'), perm: '' },
+  { id: 'portfolio', label: t('Portföy'), perm: 'screen.portfolio' },
+  { id: 'help', label: t('Yardım havuzu'), perm: 'screen.help' },
+  { id: 'resources', label: t('Kaynaklar'), perm: 'screen.resources' },
+  { id: 'reports', label: t('Raporlar'), perm: 'screen.reports' },
+  { id: 'settings', label: t('Ayarlar'), perm: '' },
 ] as const
+
+restoreTheme()
 
 type NavId = (typeof NAV)[number]['id']
 
@@ -63,6 +67,8 @@ export default function App() {
       })
   }, [])
 
+  useEffect(() => applyTheme(me?.user.theme), [me])
+
   if (inviteToken)
     return (
       <AcceptInvite
@@ -89,6 +95,18 @@ export default function App() {
     )
   if (me === undefined) return null
   if (me === null) return <Login key={notice} onSignedIn={(m) => setMe(adoptLang(m))} notice={notice} />
+  // An administrator chose this password: the user picks their own first (ADR 0047).
+  if (me.user.must_change_password)
+    return (
+      <main className="must-change">
+        <h2>{t('Yeni parolanızı belirleyin')}</h2>
+        <p className="muted">{t('Hesabınızın parolası yönetici tarafından oluşturuldu. Devam etmek için kendi parolanızı seçin.')}</p>
+        <Password onDone={() => setMe({ ...me, user: { ...me.user, must_change_password: false } })} />
+        <button className="link" onClick={() => api('POST', '/auth/logout', {}).finally(() => setMe(null))}>
+          {t('Çıkış yap')}
+        </button>
+      </main>
+    )
   return <Shell me={me} onMe={setMe} onSignedOut={() => setMe(null)} />
 }
 
@@ -117,11 +135,11 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
 
   // Time waiting for the caller's approval: a badge on İşlerim (pilot feedback).
   const loadPending = useCallback(() => {
-    if (!me.user.id || me.user.role === 'viewer' || me.user.role === 'guest') return
+    if (!me.user.id || !can(me, 'data.write')) return
     api<{ items: unknown[] }>('GET', '/time-approvals')
       .then((r) => setPending(r.items.length))
       .catch(() => undefined)
-  }, [me.user.id, me.user.role])
+  }, [me])
   useEffect(() => {
     loadPending()
     const timer = window.setInterval(loadPending, 60_000)
@@ -150,18 +168,20 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
     return () => ctrl.abort()
   }, [])
 
-  const current = NAV.find((n) => n.id === active)!
+  // An API-less dev shell (no user) shows everything.
+  const nav = NAV.filter((n) => !n.perm || !me.user.id || can(me, n.perm))
+  const current = nav.find((n) => n.id === active) ?? nav.find((n) => n.id === 'projects')!
 
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">Hybrid PM</div>
         <nav>
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <button
               key={n.id}
-              className={n.id === active ? 'nav-item active' : 'nav-item'}
-              aria-current={n.id === active ? 'page' : undefined}
+              className={n.id === current.id ? 'nav-item active' : 'nav-item'}
+              aria-current={n.id === current.id ? 'page' : undefined}
               onClick={() => {
                 setMyTab(null)
                 setActive(n.id)
@@ -203,19 +223,19 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
             <kbd title={t('Komut paleti (yakında)')}>{t('Ctrl K')}</kbd>
           </div>
         </header>
-        {active === 'my-work' && me.user.id ? (
+        {current.id === 'my-work' && me.user.id ? (
           <MyWork key={myTab?.n ?? 0} me={me} initialTab={myTab?.tab} pending={pending} onPendingChanged={loadPending} />
-        ) : active === 'projects' && me.user.id ? (
+        ) : current.id === 'projects' && me.user.id ? (
           <Projects me={me} />
-        ) : active === 'portfolio' && me.user.id ? (
+        ) : current.id === 'portfolio' && me.user.id ? (
           <Portfolio me={me} />
-        ) : active === 'resources' && me.user.id ? (
+        ) : current.id === 'resources' && me.user.id ? (
           <ResourceHub me={me} />
-        ) : active === 'help' && me.user.id ? (
+        ) : current.id === 'help' && me.user.id ? (
           <HelpPool onCount={loadHands} />
-        ) : active === 'reports' && me.user.id ? (
+        ) : current.id === 'reports' && me.user.id ? (
           <Reports />
-        ) : active === 'settings' && me.user.id ? (
+        ) : current.id === 'settings' && me.user.id ? (
           <Settings me={me} onMe={onMe} />
         ) : (
           <section className="placeholder">

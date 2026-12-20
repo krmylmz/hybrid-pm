@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
-import { api, ApiError, money, type Me, type RateCard, type Resource, type User } from './api'
+import { can, api, ApiError, money, type Me, type RateCard, type Resource, type User } from './api'
 import { t, num } from './i18n'
 
 // Resources and rate cards (FR-601). Everyone sees the resource list;
 // admins and the PMO add resources, link them to users (a person's resource
 // carries their cost rate and capacity) and manage cost rates.
 export default function Resources({ me }: { me: Me }) {
-  const canManage = me.user.role === 'admin' || me.user.role === 'pmo'
+  const canManage = can(me, 'resources.manage')
   const [resources, setResources] = useState<Resource[] | null>(null)
   const [rates, setRates] = useState<RateCard[]>([])
   const [form, setForm] = useState({ user_id: '', display_name: '', role_name: '', department: '' })

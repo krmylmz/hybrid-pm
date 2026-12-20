@@ -155,6 +155,14 @@ func (s *Service) Signup(ctx context.Context, in SignupInput, userAgent string) 
 				return err
 			}
 		}
+		// ...and the usual hakediş terms as an editable template (ADR 0048).
+		if _, err := tx.Exec(ctx, `INSERT INTO billing_template (tenant_id, name, description, lines) VALUES ($1, $2, $3, $4)`,
+			tenantID, "Avans / Ara %70 / Final", "Avans sözleşme başında, ara hakediş dönem ortasında, final kullanım kontrolü ve kapanışla.",
+			`[{"name": "Avans", "kind": "advance", "percent": 10, "position": 0, "offset_days": 0},
+			  {"name": "Ara hakediş", "kind": "progress", "percent": 70, "position": 50, "offset_days": 0},
+			  {"name": "Final (kullanım kontrolü ve kapanış)", "kind": "final", "percent": 20, "position": 100, "offset_days": 0}]`); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO app_user (tenant_id, email, display_name, role, password_hash, last_login_at)
 			VALUES ($1, $2, $3, $4, $5, now()) RETURNING id`,

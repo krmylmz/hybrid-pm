@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type Me, type ProjectApprovers, type TimeEntry, type TimePolicy, type Timesheet as Sheet, type TimesheetRow } from './api'
+import { can, api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type Me, type ProjectApprovers, type TimeEntry, type TimePolicy, type Timesheet as Sheet, type TimesheetRow } from './api'
 import ItemPicker from './ItemPicker'
 import { t, locale, dmy } from './i18n'
 
@@ -330,7 +330,7 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
   useEffect(load, [load])
 
   if (items === null) return <p className="muted">{t('Yükleniyor…')}</p>
-  const manager = me.user.role === 'admin' || me.user.role === 'pmo'
+  const manager = can(me, 'time.approve_all')
 
   async function decide(action: 'approve' | 'reject') {
     setMsg(null)

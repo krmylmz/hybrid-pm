@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/krmylmz/hybrid-pm/internal/auth"
 	"github.com/krmylmz/hybrid-pm/internal/perm"
@@ -118,4 +119,64 @@ func (a *api) unblockProjectUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- hakediş templates (ADR 0048) ----
+
+func (a *api) listBillingTemplates(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListBillingTemplates(r.Context(), actor(r))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) createBillingTemplate(w http.ResponseWriter, r *http.Request) {
+	var in project.BillingTemplateInput
+	if !decode(w, r, &in) {
+		return
+	}
+	t, err := a.projects.CreateBillingTemplate(r.Context(), actor(r), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, t)
+}
+
+func (a *api) updateBillingTemplate(w http.ResponseWriter, r *http.Request) {
+	var in project.BillingTemplateInput
+	if !decode(w, r, &in) {
+		return
+	}
+	t, err := a.projects.UpdateBillingTemplate(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (a *api) deleteBillingTemplate(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteBillingTemplate(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) applyBillingTemplate(w http.ResponseWriter, r *http.Request) {
+	var in project.ApplyTemplate
+	if !decode(w, r, &in) {
+		return
+	}
+	now := time.Now().UTC()
+	items, err := a.projects.ApplyBillingTemplate(r.Context(), actor(r), r.PathValue("key"), r.PathValue("id"), in,
+		time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"items": items})
 }

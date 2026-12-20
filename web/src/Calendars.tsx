@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, type Calendar, type CalendarDetail, type Me, type Project, type Resource } from './api'
+import { can, api, ApiError, type Calendar, type CalendarDetail, type Me, type Project, type Resource } from './api'
 import { t } from './i18n'
 
 // Working calendars (FR-404, ADR 0024): weekly pattern, hours per day,
@@ -20,7 +20,7 @@ function explain(err: unknown): string {
 }
 
 export default function Calendars({ me }: { me: Me }) {
-  const canManage = me.user.role === 'admin' || me.user.role === 'pmo'
+  const canManage = can(me, 'calendars.manage')
   const [cals, setCals] = useState<Calendar[] | null>(null)
   const [sel, setSel] = useState<string | null>(null)
   const [name, setName] = useState('')

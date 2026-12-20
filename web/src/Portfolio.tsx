@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { api, ApiError, type Me, type Portfolio as PF, type Project } from './api'
+import { can, api, ApiError, type Me, type Portfolio as PF, type Project } from './api'
 import Gantt from './gantt/Gantt'
 import { t } from './i18n'
 
@@ -7,7 +7,7 @@ import { t } from './i18n'
 // project belongs where, and the multi-project Gantt (FR-410) over the
 // chosen projects or a whole portfolio or program.
 export default function Portfolio({ me }: { me: Me }) {
-  const canDefine = me.user.role === 'admin' || me.user.role === 'pmo'
+  const canDefine = can(me, 'portfolios.manage')
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [portfolios, setPortfolios] = useState<PF[]>([])
   const [chosen, setChosen] = useState<Set<string>>(new Set())

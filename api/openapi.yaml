@@ -873,6 +873,95 @@ paths:
         "204": { description: Unblocked }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /billing-templates:
+    get:
+      operationId: listBillingTemplates
+      summary: Hakediş plan templates of the organization (ADR 0048)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/BillingTemplate" } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createBillingTemplate
+      summary: Add a template (billing.templates)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillingTemplateInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingTemplate" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /billing-templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: updateBillingTemplate
+      summary: Replace a template (billing.templates); billings planned from it stay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillingTemplateInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingTemplate" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteBillingTemplate
+      summary: Delete a template (billing.templates)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /projects/{key}/billing-templates/{id}/apply:
+    post:
+      operationId: applyBillingTemplate
+      summary: Plan a template's billings in the project (project managers), all or nothing
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                replace: { type: boolean, description: Delete the planned (not approved) billings first }
+                start: { type: string, format: date, description: Default contract start, else today }
+                end: { type: string, format: date, description: Default contract end, else today }
+      responses:
+        "201":
+          description: Planned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api-tokens:
     get:
       tags:
@@ -4593,6 +4682,31 @@ components:
         must_change_password: { type: boolean }
         created_at: { type: string, format: date-time }
         last_login_at: { type: [string, "null"], format: date-time }
+    TemplateLine:
+      type: object
+      required: [name, kind, percent]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [advance, progress, final] }
+        percent: { type: number }
+        position: { type: number, minimum: 0, maximum: 100, description: "0 = contract start, 100 = contract end" }
+        offset_days: { type: integer }
+    BillingTemplateInput:
+      type: object
+      required: [name, lines]
+      properties:
+        name: { type: string }
+        description: { type: [string, "null"] }
+        lines: { type: array, items: { $ref: "#/components/schemas/TemplateLine" } }
+    BillingTemplate:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        lines: { type: array, items: { $ref: "#/components/schemas/TemplateLine" } }
+        percent: { type: number }
+        updated_at: { type: string, format: date-time }
     ProjectBlock:
       type: object
       properties:
