@@ -623,8 +623,8 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 /* Roles and permissions matrix (ADR 0046) */
 .roles-scroll { overflow-x: auto; max-width: 100%; }
 .roles-matrix { min-width: 640px; }
-.roles-matrix .perm-col { position: sticky; left: 0; background: var(--bg); min-width: 240px; text-align: left; }
-.roles-matrix .role-col { min-width: 110px; text-align: center; vertical-align: top; }
+.roles-matrix .perm-col { position: sticky; left: 0; background: var(--bg); min-width: 210px; text-align: left; }
+.roles-matrix .role-col { min-width: 88px; padding-left: 4px; padding-right: 4px; text-align: center; vertical-align: top; }
 .roles-matrix .role-name { font-weight: 600; color: var(--text); }
 .roles-matrix .group-row th { text-align: left; background: var(--bg-muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
 .roles-matrix td.center { text-align: center; }
@@ -662,7 +662,7 @@ button.link.danger { all: unset; cursor: pointer; color: #d9483b; font-size: 13p
 .billing-plan-form { margin-top: 10px; flex-wrap: wrap; }
 .billing-warn { margin: 12px 0 0; padding-left: 18px; }
 @media (max-width: 1100px) { .billing-dl { grid-template-columns: auto 1fr; } .billing-form { grid-template-columns: 1fr 1fr; } }
-.ustatus { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; }
+.ustatus { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; font-size: 12px; }
 
 /* Hakediş templates (ADR 0048) */
 .bt-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-bottom: 12px; }
@@ -683,3 +683,4 @@ button.link.danger { all: unset; cursor: pointer; color: #d9483b; font-size: 13p
 .bt-apply label.check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .bt-apply .bt-preview { flex-basis: 100%; }
 .bt-apply p { flex-basis: 100%; margin: 0; }
+.actions-cell > button + button { margin-left: 12px; }

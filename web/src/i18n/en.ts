@@ -1365,6 +1365,7 @@ const en: Record<string, string> = {
   'Okyanus': 'Ocean',
   'Orman': 'Forest',
   'Gün batımı': 'Sunset',
+  'E-posta veya kullanıcı adı': 'E-mail or username',
 }
 
 export default en

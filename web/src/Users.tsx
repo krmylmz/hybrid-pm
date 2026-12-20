@@ -159,11 +159,11 @@ export default function Users({ meId }: { meId: string }) {
                   </select>
                 </td>
                 <td>
-                  <span className={`ustatus ustatus-${u.status}`}>{STATUS_LABELS[u.status]}</span>
+                  <span className={`ustatus ustatus-${u.status}`} style={{ marginLeft: 0 }}>{STATUS_LABELS[u.status]}</span>
                   {u.status === 'disabled' && u.blocked_reason && <div className="muted small">{u.blocked_reason}</div>}
                   {u.must_change_password && u.status === 'active' && <div className="muted small">{t('İlk girişte parola değiştirecek')}</div>}
                 </td>
-                <td className="row-actions">
+                <td className="actions-cell">
                   {u.status === 'invited' && (
                     <button className="link" onClick={() => void resend(u)}>
                       {t('Daveti yeniden gönder')}

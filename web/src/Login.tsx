@@ -67,8 +67,8 @@ export default function Login({ onSignedIn, notice }: { onSignedIn: (me: Me) => 
           </>
         )}
         <label>
-          {t('E-posta')}
-          <input type="email" value={form.email} onChange={set('email')} required autoComplete="email" />
+          {mode === 'login' ? t('E-posta veya kullanıcı adı') : t('E-posta')}
+          <input type={mode === 'login' ? 'text' : 'email'} value={form.email} onChange={set('email')} required autoComplete={mode === 'login' ? 'username' : 'email'} />
         </label>
         {mode !== 'forgot' && (
           <label>

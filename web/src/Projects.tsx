@@ -484,7 +484,7 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
                   )}
                 </td>
                 <td>{m.resource_role ?? (m.resource_id ? <span className="muted">{t('rol yok')}</span> : '')}</td>
-                <td className="row-actions">
+                <td className="actions-cell">
                   {canManage && (
                     <button className="link" onClick={() => void run(() => api('DELETE', `/projects/${projectKey}/members/${m.user_id}`))}>
                       {t('Çıkar')}
