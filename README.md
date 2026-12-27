@@ -3,6 +3,7 @@
 Waterfall ve agile işleri tek veri modelinde yöneten, efor, maliyet ve kapasiteyi
 anlık gösteren, sade arayüzlü ve API-first proje yönetim platformu.
 
+- Kullanım kılavuzu: [docs/kilavuz](docs/kilavuz/README.md)
 - Kapsam ve fonksiyon listesi: [docs/requirements.md](docs/requirements.md)
 - Mimari kararlar: [docs/adr](docs/adr)
 - API taslağı: [api/openapi.yaml](api/openapi.yaml)
