@@ -2233,6 +2233,79 @@ paths:
                       $ref: '#/components/schemas/Trip'
         '401':
           $ref: '#/components/responses/Error'
+  /per-diem-rates:
+    get:
+      tags:
+      - Travel
+      operationId: listPerDiemRates
+      summary: "Daily allowance per country"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PerDiemRate'
+        '401':
+          $ref: '#/components/responses/Error'
+  /per-diem-rates/{country}:
+    put:
+      tags:
+      - Travel
+      operationId: setPerDiemRate
+      summary: "Enter or replace a country's daily allowance (fx.manage)"
+      parameters:
+      - name: country
+        in: path
+        required: true
+        schema: { type: string, description: ISO 3166 two-letter code }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, currency]
+              properties:
+                amount: { type: number }
+                currency: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PerDiemRate'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Travel
+      operationId: deletePerDiemRate
+      summary: "Remove a country's daily allowance; plans that followed it keep the last amount (fx.manage)"
+      parameters:
+      - name: country
+        in: path
+        required: true
+        schema: { type: string, description: ISO 3166 two-letter code }
+      responses:
+        '204':
+          description: No Content
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /my-travel-documents:
     get:
       tags:
@@ -6121,9 +6194,18 @@ components:
       type: object
       properties:
         days: { type: [integer, 'null'] }
+    PerDiemRate:
+      type: object
+      properties:
+        country: { type: string }
+        amount: { type: number }
+        currency: { type: string }
+        updated_by: { type: [string, 'null'] }
+        updated_at: { type: string, format: date-time }
     TripCost:
       type: object
       properties:
+        from_table: { type: boolean, description: 'per diem only: follow the per diem table until the trip is activated; unit_amount and currency are then ignored on input' }
         kind: { $ref: '#/components/schemas/TravelKind' }
         quantity: { type: number, description: 'nights, days or pieces' }
         unit_amount: { type: number }
@@ -6682,7 +6764,7 @@ components:
       properties:
         kind:
           type: string
-          description: off, holiday, leave
+          description: off, holiday, leave, trip
         from:
           type: string
         to:

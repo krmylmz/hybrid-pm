@@ -203,3 +203,23 @@ func (a *api) userTravelDocuments(w http.ResponseWriter, r *http.Request) {
 	out, err := a.projects.UserTravelDocuments(r.Context(), actor(r), r.PathValue("id"))
 	a.reply(w, r, http.StatusOK, out, err)
 }
+
+// Per diem table (ADR 0054).
+
+func (a *api) listPerDiemRates(w http.ResponseWriter, r *http.Request) {
+	out, err := a.projects.ListPerDiemRates(r.Context(), actor(r))
+	a.reply(w, r, http.StatusOK, map[string]any{"items": out}, err)
+}
+
+func (a *api) setPerDiemRate(w http.ResponseWriter, r *http.Request) {
+	var in project.PerDiemInput
+	if !decode(w, r, &in) {
+		return
+	}
+	out, err := a.projects.SetPerDiemRate(r.Context(), actor(r), r.PathValue("country"), in)
+	a.reply(w, r, http.StatusOK, out, err)
+}
+
+func (a *api) deletePerDiemRate(w http.ResponseWriter, r *http.Request) {
+	a.replyNone(w, r, a.projects.DeletePerDiemRate(r.Context(), actor(r), r.PathValue("country")))
+}

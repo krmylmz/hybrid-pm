@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import ExportButton from './ExportButton'
 import NumberInput from './NumberInput'
-import { api, money, type ProjectMember, type ProjectTravel, type TravelKind, type Trip, type TripCost, type TripTraveller, type WorkItem } from './api'
+import { api, money, type PerDiemRate, type ProjectMember, type ProjectTravel, type TravelKind, type Trip, type TripCost, type TripTraveller, type WorkItem } from './api'
 import { Tiles } from './charts'
 import { t, dmy, num } from './i18n'
 import { budgetSheet, tripRows, tripSheet } from './travelSheets'
@@ -13,26 +13,30 @@ import { COUNTRIES, DOC_STATUS, DOC_TONE, TRAVEL_KIND, TRAVEL_KINDS, TRAVEL_UNIT
 // actual costs; the traveller answers in İşlerim > Seyahatlerim.
 
 // One estimate row per heading; an empty amount is left out, an empty
-// quantity follows the dates.
-type CostRow = { kind: TravelKind; quantity: string; amount: string; currency: string }
+// quantity follows the dates. table: the per diem of the country applies,
+// where there is one, instead of a typed amount.
+type CostRow = { kind: TravelKind; quantity: string; amount: string; currency: string; table: boolean }
+type Rate = { amount: number; currency: string } | undefined
 
-const emptyRows = (): CostRow[] => TRAVEL_KINDS.map((kind) => ({ kind, quantity: '', amount: '', currency: '' }))
+const emptyRows = (): CostRow[] => TRAVEL_KINDS.map((kind) => ({ kind, quantity: '', amount: '', currency: '', table: kind === 'per_diem' }))
+const rateOf = (rates: PerDiemRate[], country: string): Rate => rates.find((r) => r.country === country)
 
 function rowsOf(costs: TripCost[]): CostRow[] {
-  const have = costs.map((c) => ({ kind: c.kind, quantity: String(c.quantity), amount: String(c.unit_amount), currency: c.currency }))
+  const have = costs.map((c) => ({ kind: c.kind, quantity: String(c.quantity), amount: String(c.unit_amount), currency: c.currency, table: c.from_table }))
   return TRAVEL_KINDS.flatMap((k) => {
     const mine = have.filter((r) => r.kind === k)
-    return mine.length > 0 ? mine : [{ kind: k, quantity: '', amount: '', currency: '' }]
+    return mine.length > 0 ? mine : [{ kind: k, quantity: '', amount: '', currency: '', table: false }]
   })
 }
 
-function costsOf(rows: CostRow[], from: string, to: string, currency: string): TripCost[] {
+function costsOf(rows: CostRow[], from: string, to: string, currency: string, rate: Rate): TripCost[] {
   return rows
+    .map((r) => (r.table && rate ? { ...r, amount: String(rate.amount), currency: rate.currency } : { ...r, table: false }))
     .filter((r) => r.amount !== '')
-    .map((r) => ({ kind: r.kind, quantity: r.quantity === '' ? defaultQuantity(r.kind, from, to) : Number(r.quantity), unit_amount: Number(r.amount), currency: r.currency || currency }))
+    .map((r) => ({ from_table: r.table, kind: r.kind, quantity: r.quantity === '' ? defaultQuantity(r.kind, from, to) : Number(r.quantity), unit_amount: Number(r.amount), currency: r.currency || currency }))
 }
 
-function CostRows({ rows, onChange, from, to, currency }: { rows: CostRow[]; onChange: (rows: CostRow[]) => void; from: string; to: string; currency: string }) {
+function CostRows({ rows, onChange, from, to, currency, rate }: { rows: CostRow[]; onChange: (rows: CostRow[]) => void; from: string; to: string; currency: string; rate: Rate }) {
   const set = (i: number, patch: Partial<CostRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   return (
     <div className="table-scroll">
@@ -46,21 +50,31 @@ function CostRows({ rows, onChange, from, to, currency }: { rows: CostRow[]; onC
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              <td>{TRAVEL_KIND[r.kind]}</td>
-              <td>
-                <NumberInput aria-label={t('{kind}: miktar', { kind: TRAVEL_KIND[r.kind] })} size={5} placeholder={num(defaultQuantity(r.kind, from, to))} value={r.quantity} onChange={(v) => set(i, { quantity: v })} />{' '}
-                <span className="muted small">{TRAVEL_UNIT[r.kind]}</span>
-              </td>
-              <td>
-                <NumberInput aria-label={t('{kind}: birim tutar', { kind: TRAVEL_KIND[r.kind] })} size={12} value={r.amount} onChange={(v) => set(i, { amount: v })} />
-              </td>
-              <td>
-                <input aria-label={t('{kind}: para birimi', { kind: TRAVEL_KIND[r.kind] })} size={4} maxLength={3} placeholder={currency} value={r.currency} onChange={(e) => set(i, { currency: e.target.value.toUpperCase() })} />
-              </td>
-            </tr>
-          ))}
+          {rows.map((r, i) => {
+            const table = r.table ? rate : undefined
+            return (
+              <tr key={i}>
+                <td>
+                  {TRAVEL_KIND[r.kind]}
+                  {r.kind === 'per_diem' && rate && (
+                    <label className="trip-check small">
+                      <input type="checkbox" checked={r.table} onChange={(e) => set(i, { table: e.target.checked, amount: '', currency: '' })} /> {t('Tablodan')}
+                    </label>
+                  )}
+                </td>
+                <td>
+                  <NumberInput aria-label={t('{kind}: miktar', { kind: TRAVEL_KIND[r.kind] })} size={5} placeholder={num(defaultQuantity(r.kind, from, to))} value={r.quantity} onChange={(v) => set(i, { quantity: v })} />{' '}
+                  <span className="muted small">{TRAVEL_UNIT[r.kind]}</span>
+                </td>
+                <td>
+                  <NumberInput aria-label={t('{kind}: birim tutar', { kind: TRAVEL_KIND[r.kind] })} size={12} disabled={!!table} value={table ? String(table.amount) : r.amount} onChange={(v) => set(i, { amount: v })} />
+                </td>
+                <td>
+                  <input aria-label={t('{kind}: para birimi', { kind: TRAVEL_KIND[r.kind] })} size={4} maxLength={3} placeholder={currency} disabled={!!table} value={table ? table.currency : r.currency} onChange={(e) => set(i, { currency: e.target.value.toUpperCase() })} />
+                </td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -75,6 +89,7 @@ export default function Travel({ projectKey, canManage }: { projectKey: string; 
   const [days, setDays] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const [rates, setRates] = useState<PerDiemRate[]>([])
   const load = useCallback(() => {
     api<ProjectTravel>('GET', `/projects/${projectKey}/travel`)
       .then(setD)
@@ -83,6 +98,9 @@ export default function Travel({ projectKey, canManage }: { projectKey: string; 
   useEffect(load, [load])
   useEffect(() => {
     if (!canManage) return
+    api<{ items: PerDiemRate[] }>('GET', '/per-diem-rates')
+      .then((r) => setRates(r.items))
+      .catch(() => setRates([]))
     api<{ items: ProjectMember[] }>('GET', `/projects/${projectKey}/members`)
       .then((r) => setMembers(r.items.filter((m) => m.status !== 'disabled')))
       .catch(() => setMembers([]))
@@ -162,6 +180,7 @@ export default function Travel({ projectKey, canManage }: { projectKey: string; 
       </div>
       {planning && (
         <PlanForm
+          rates={rates}
           members={members}
           items={items}
           currency={d.currency}
@@ -171,13 +190,13 @@ export default function Travel({ projectKey, canManage }: { projectKey: string; 
       )}
       {d.trips.length === 0 && !planning && <p className="muted">{t('Henüz seyahat yok.')}</p>}
       {d.trips.map((trip) => (
-        <TripCard key={trip.id} asOf={d.as_of} trip={trip} members={members} canManage={canManage} run={run} />
+        <TripCard rates={rates} key={trip.id} asOf={d.as_of} trip={trip} members={members} canManage={canManage} run={run} />
       ))}
     </>
   )
 }
 
-function PlanForm({ members, items, currency, onSave, onCancel }: { members: ProjectMember[]; items: WorkItem[]; currency: string; onSave: (body: object) => Promise<unknown>; onCancel: () => void }) {
+function PlanForm({ members, items, currency, onSave, onCancel, rates }: { rates: PerDiemRate[]; members: ProjectMember[]; items: WorkItem[]; currency: string; onSave: (body: object) => Promise<unknown>; onCancel: () => void }) {
   const [f, setF] = useState({ purpose: '', city: '', country: 'TR', work_item: '', note: '', from: '', to: '' })
   const [visa, setVisa] = useState(false)
   const [who, setWho] = useState<string[]>([])
@@ -187,7 +206,7 @@ function PlanForm({ members, items, currency, onSave, onCancel }: { members: Pro
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
-    const costs = costsOf(rows, f.from, f.to, currency)
+    const costs = costsOf(rows, f.from, f.to, currency, rateOf(rates, f.country))
     await onSave({
       purpose: f.purpose,
       city: f.city,
@@ -259,7 +278,7 @@ function PlanForm({ members, items, currency, onSave, onCancel }: { members: Pro
         <span className="muted small">{t('Kişiye göre değişiyorsa kaydettikten sonra kişinin satırında ayarlayın.')}</span>
       </label>
       <h4>{t('Kişi başına tahmini gider')}</h4>
-      <CostRows rows={rows} onChange={setRows} from={f.from} to={f.to} currency={currency} />
+      <CostRows rows={rows} onChange={setRows} from={f.from} to={f.to} currency={currency} rate={rateOf(rates, f.country)} />
       <p className="muted small">
         {f.from && f.to ? t('{n} gün. Miktarı boş bırakırsanız tarihlerden hesaplanır.', { n: dayCount(f.from, f.to) }) : t('Miktarı boş bırakırsanız tarihlerden hesaplanır.')} {t('Tarihleri ve giderleri kaydettikten sonra her kişi için ayrı değiştirebilirsiniz.')}
       </p>
@@ -277,7 +296,7 @@ function PlanForm({ members, items, currency, onSave, onCancel }: { members: Pro
 
 type Run = (fn: () => Promise<unknown>) => Promise<boolean>
 
-function TripCard({ asOf, trip, members, canManage, run }: { asOf: string; trip: Trip; members: ProjectMember[]; canManage: boolean; run: Run }) {
+function TripCard({ asOf, trip, members, canManage, run, rates }: { rates: PerDiemRate[]; asOf: string; trip: Trip; members: ProjectMember[]; canManage: boolean; run: Run }) {
   const [edit, setEdit] = useState<{ purpose: string; city: string; country: string; note: string } | null>(null)
   const [adding, setAdding] = useState('')
   const drafts = trip.travellers.filter((v) => v.status === 'draft')
@@ -365,7 +384,7 @@ function TripCard({ asOf, trip, members, canManage, run }: { asOf: string; trip:
           </thead>
           <tbody>
             {trip.travellers.map((v) => (
-              <TravellerRows key={v.id} asOf={asOf} v={v} trip={trip} canManage={canManage} run={run} />
+              <TravellerRows rates={rates} key={v.id} asOf={asOf} v={v} trip={trip} canManage={canManage} run={run} />
             ))}
           </tbody>
         </table>
@@ -385,7 +404,7 @@ function TripCard({ asOf, trip, members, canManage, run }: { asOf: string; trip:
                 const user_id = e.target.value
                 setAdding('')
                 // Same dates and estimates as the first person; both can be changed after.
-                if (user_id) void run(() => api('POST', `/trips/${trip.id}/travellers`, { user_id, start_date: model.start_date, end_date: model.end_date, costs: model.costs, visa_required: model.visa_required }))
+                if (user_id) void run(() => api('POST', `/trips/${trip.id}/travellers`, { user_id, start_date: model.start_date, end_date: model.end_date, costs: costsOf(rowsOf(model.costs), model.start_date, model.end_date, trip.currency, rateOf(rates, trip.country)), visa_required: model.visa_required }))
               }}
             >
               <option value="">{t('+ Kişi ekle')}</option>
@@ -402,7 +421,7 @@ function TripCard({ asOf, trip, members, canManage, run }: { asOf: string; trip:
   )
 }
 
-function TravellerRows({ asOf, v, trip, canManage, run }: { asOf: string; v: TripTraveller; trip: Trip; canManage: boolean; run: Run }) {
+function TravellerRows({ asOf, v, trip, canManage, run, rates }: { rates: PerDiemRate[]; asOf: string; v: TripTraveller; trip: Trip; canManage: boolean; run: Run }) {
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState<'activate' | 'cancel' | null>(null)
   const move = (step: string) => run(() => api('POST', `/trip-travellers/${v.id}/${step}`, {})).then(() => setConfirm(null))
@@ -481,7 +500,7 @@ function TravellerRows({ asOf, v, trip, canManage, run }: { asOf: string; v: Tri
       {open && (
         <tr className="trip-detail">
           <td colSpan={canManage ? 7 : 6}>
-            <TravellerDetail key={`${v.start_date}${v.end_date}${v.status}`} v={v} trip={trip} canManage={canManage} run={run} />
+            <TravellerDetail rates={rates} key={`${v.start_date}${v.end_date}${v.status}`} v={v} trip={trip} canManage={canManage} run={run} />
           </td>
         </tr>
       )}
@@ -489,12 +508,15 @@ function TravellerRows({ asOf, v, trip, canManage, run }: { asOf: string; v: Tri
   )
 }
 
-function TravellerDetail({ v, trip, canManage, run }: { v: TripTraveller; trip: Trip; canManage: boolean; run: Run }) {
+function TravellerDetail({ v, trip, canManage, run, rates }: { rates: PerDiemRate[]; v: TripTraveller; trip: Trip; canManage: boolean; run: Run }) {
   const editable = canManage && v.status !== 'done' && v.status !== 'cancelled'
   const [dates, setDates] = useState({ from: v.start_date, to: v.end_date })
   const [visa, setVisa] = useState(v.visa_required)
   const [rows, setRows] = useState(() => rowsOf(v.costs))
   const [x, setX] = useState({ date: v.start_date, kind: 'ticket' as TravelKind, amount: '', currency: '', description: '' })
+  // Active: the amount fixed on activation.
+  const fixed = v.status === 'active' ? v.costs.find((c) => c.from_table) : undefined
+  const rate = fixed ? { amount: fixed.unit_amount, currency: fixed.currency } : rateOf(rates, trip.country)
   const asked = v.status === 'pending' || v.status === 'accepted' || v.status === 'active'
   const moved = dates.from !== v.start_date || dates.to !== v.end_date
 
@@ -506,7 +528,7 @@ function TravellerDetail({ v, trip, canManage, run }: { v: TripTraveller; trip: 
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              void run(() => api('PATCH', `/trip-travellers/${v.id}`, { start_date: dates.from, end_date: dates.to, costs: costsOf(rows, dates.from, dates.to, trip.currency), visa_required: visa }))
+              void run(() => api('PATCH', `/trip-travellers/${v.id}`, { start_date: dates.from, end_date: dates.to, costs: costsOf(rows, dates.from, dates.to, trip.currency, rate), visa_required: visa }))
             }}
           >
             <div className="trip-fields">
@@ -522,7 +544,7 @@ function TravellerDetail({ v, trip, canManage, run }: { v: TripTraveller; trip: 
             <label className="trip-check">
               <input type="checkbox" checked={visa} onChange={(e) => setVisa(e.target.checked)} /> {t('Vize gerekiyor')}
             </label>
-            <CostRows rows={rows} onChange={setRows} from={dates.from} to={dates.to} currency={trip.currency} />
+            <CostRows rows={rows} onChange={setRows} from={dates.from} to={dates.to} currency={trip.currency} rate={rate} />
             {moved && asked && <p className="trip-warn">{t('Tarih değiştiği için kişiden yeniden yanıt istenecek.')}</p>}
             <button className="chip">{t('Planı kaydet')}</button>
           </form>

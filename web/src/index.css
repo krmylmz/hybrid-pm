@@ -468,6 +468,7 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .tc-off { background: var(--bg-muted); }
 .tc-holiday { background: color-mix(in srgb, var(--text-muted) 22%, var(--bg)); }
 .tc-leave { background: repeating-linear-gradient(135deg, color-mix(in srgb, #e0a100 40%, var(--bg)) 0 4px, color-mix(in srgb, #e0a100 18%, var(--bg)) 4px 8px); }
+.tc-trip { background: linear-gradient(to top, #2f9ec4 0 4px, color-mix(in srgb, #2f9ec4 16%, var(--bg)) 4px); }
 .tc-abs.part { top: auto; height: 5px; }
 .tc-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
 .tc-now { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); min-width: 2px; }
@@ -481,9 +482,9 @@ button.link:focus-visible { outline: 2px solid var(--accent); }
 .tc-cells { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
 .tc-cell { min-width: 0; min-height: 48px; display: flex; flex-direction: column; gap: 3px; padding: 5px; }
 .tc-cell + .tc-cell { border-left: 1px solid var(--border); }
-.tc-cell.today:not(.tc-leave, .tc-holiday, .tc-off) { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+.tc-cell.today:not(.tc-leave, .tc-holiday, .tc-off, .tc-trip) { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
 .tc-tag { font-size: 12px; color: var(--text-muted); }
-.tc-tag.leave { color: var(--text); font-weight: 500; }
+.tc-tag.leave, .tc-tag.trip { color: var(--text); font-weight: 500; }
 .tc-chip { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; padding: 2px 6px; font-size: 12px; }
 .tc-chip b { font-weight: 600; }
 .tc-chip ul { flex-basis: 100%; list-style: none; margin: 2px 0; padding: 0; }
@@ -944,3 +945,4 @@ body.printing { overflow: hidden; }
 .docs-cit .tag button { border: 0; background: none; padding: 0; cursor: pointer; color: var(--text-muted); font-size: 15px; line-height: 1; }
 .docs-form td { vertical-align: middle; }
 .docs-form .extra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trip-cost-form input:disabled { background: var(--bg-muted); color: var(--text-muted); }

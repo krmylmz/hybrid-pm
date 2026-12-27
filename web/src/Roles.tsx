@@ -37,7 +37,7 @@ const PERM_LABELS: Record<string, [string, string]> = {
   'resources.manage': [t('Kaynak ve ücret kartları'), t('Kaynakları ve saat ücretlerini yönetir')],
   'calendars.manage': [t('Takvim ve izin yönetimi'), t('Çalışma takvimleri, herkesin izinleri')],
   'portfolios.manage': [t('Portföy tanımlama'), t('Portföy ve programları tanımlar')],
-  'fx.manage': [t('Döviz kurları'), t('Kur girer ve siler')],
+  'fx.manage': [t('Döviz kurları ve harcırah'), t('Kur ve harcırah tutarı girer, siler')],
   'time.log': [t('Zaman girişi'), t('Kendi zamanını girer ve onaya gönderir')],
   'time.approve_all': [t('Tüm zaman onayları'), t('Her projede zaman onaylar')],
   'time.self_approve': [t('Kendi zamanını onaylama'), t('Kendi kayıtlarını onaylayabilir')],

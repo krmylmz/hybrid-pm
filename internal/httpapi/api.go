@@ -196,6 +196,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("GET /api/v1/fx-rates", a.listFXRates)
 	h("PUT /api/v1/fx-rates", a.setFXRate)
 	h("DELETE /api/v1/fx-rates/{base}/{quote}/{date}", a.deleteFXRate)
+	h("GET /api/v1/per-diem-rates", a.listPerDiemRates)
+	h("PUT /api/v1/per-diem-rates/{country}", a.setPerDiemRate)
+	h("DELETE /api/v1/per-diem-rates/{country}", a.deletePerDiemRate)
 	// Assignments and planned cost (FR-603).
 	h("GET /api/v1/work-items/{ref}/assignments", a.listAssignments)
 	h("PUT /api/v1/work-items/{ref}/assignments/{resource_id}", a.setAssignment)
