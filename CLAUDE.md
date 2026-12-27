@@ -218,6 +218,9 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   generated from Go specs and imported, hybrid ones built via the API) driven through the real HTTP handler in-process;
   only history (progress_snapshot, sprint_day, sprint/baseline timestamps) is back-dated with SQL. Dates relative to
   `-today`. New features should get demo data here; `TestSeed` runs it on a fresh DB.
+- `scripts/local.sh` — Docker-only local run for the owner's Mac (update = pull, build, restart, keeps data;
+  `demo` = also drop + reseed the DB via the Dockerfile `demoseed` target; `--port N` = one app container per port;
+  DB container `hpm-pg` on 5433, app reaches it via host.docker.internal). POSIX sh (macOS).
 - `test/sql/*.sql` — SQL assertion tests (RLS, constraints), run by `make test-sql`.
 - `web/` — SPA. Navigation mirrors the requirements' screen list.
   `web/src/gantt/` — own virtualised SVG Gantt, no npm deps (ADR 0010); gestures

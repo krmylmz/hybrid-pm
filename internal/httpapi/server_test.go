@@ -89,6 +89,15 @@ func TestSPAFallback(t *testing.T) {
 	}
 }
 
+func TestIndexIsRevalidated(t *testing.T) {
+	for _, u := range []string{"/", "/projects/HPM/plan"} {
+		rec := get(t, newTestHandler(), u)
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Fatalf("%s: cache-control = %q, want no-cache", u, got)
+		}
+	}
+}
+
 func TestAssetsAreImmutable(t *testing.T) {
 	rec := get(t, newTestHandler(), "/assets/app-1.js")
 	if rec.Code != http.StatusOK {

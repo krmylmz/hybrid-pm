@@ -166,6 +166,10 @@ func spaHandler(web fs.FS) http.Handler {
 		}
 		if strings.HasPrefix(p, "assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			// index.html (and the SPA fallback) names the current hashed assets:
+			// always revalidate it, or a browser keeps showing the old build after an update.
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		files.ServeHTTP(w, r)
 	})
