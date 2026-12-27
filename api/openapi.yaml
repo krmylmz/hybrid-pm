@@ -2233,6 +2233,71 @@ paths:
                       $ref: '#/components/schemas/Trip'
         '401':
           $ref: '#/components/responses/Error'
+  /my-travel-documents:
+    get:
+      tags:
+      - Travel
+      operationId: myTravelDocuments
+      summary: "The caller's own citizenships and travel documents (not with an API token)"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelDocuments'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Travel
+      operationId: setMyTravelDocuments
+      summary: "Replace the caller's own citizenships and travel documents (not with an API token)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TravelDocuments'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelDocuments'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /users/{id}/travel-documents:
+    get:
+      tags:
+      - Travel
+      operationId: userTravelDocuments
+      summary: "Someone's travel documents; needs the permission travel.documents (not with an API token)"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelDocuments'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /reports/travel:
     get:
       tags:
@@ -6063,9 +6128,40 @@ components:
         quantity: { type: number, description: 'nights, days or pieces' }
         unit_amount: { type: number }
         currency: { type: string, description: 'default: the project currency' }
+    TravelDocuments:
+      type: object
+      properties:
+        citizenships: { type: array, items: { type: string }, description: ISO 3166 two-letter codes }
+        documents:
+          type: array
+          items:
+            type: object
+            required: [kind, area]
+            properties:
+              kind: { type: string, enum: [passport, visa, residence, licence] }
+              area: { type: string, description: 'issuing country, or where a visa / residence permit is valid (a country or SCHENGEN)' }
+              valid_from: { type: [string, 'null'], format: date }
+              valid_until: { type: [string, 'null'], format: date }
+              visa_type: { type: [string, 'null'] }
+              entries: { type: [string, 'null'], enum: [single, multiple, null] }
+              classes: { type: array, items: { type: string }, description: 'driving licence classes such as B, C1' }
+              international: { type: boolean }
     TripTraveller:
       type: object
       properties:
+        visa_required: { type: boolean, description: 'set by the planner; always false for readers who neither manage the project nor travel' }
+        documents:
+          type: object
+          description: whether the documents fit the trip; managers only get the status
+          properties:
+            status: { type: string, enum: [not_needed, ok, expiring, missing] }
+            checks:
+              type: array
+              items:
+                type: object
+                properties:
+                  kind: { type: string, enum: [passport, visa, licence] }
+                  status: { type: string, enum: [ok, expiring, missing] }
         id: { type: string }
         resource_id: { type: string }
         user_id: { type: [string, 'null'] }
@@ -6129,12 +6225,14 @@ components:
       required: [user_id, start_date, end_date]
       properties:
         user_id: { type: string, description: someone on the project's team }
+        visa_required: { type: boolean }
         start_date: { type: string, format: date }
         end_date: { type: string, format: date }
         costs: { type: array, items: { $ref: '#/components/schemas/TripCost' } }
     TravellerPatch:
       type: object
       properties:
+        visa_required: { type: boolean }
         start_date: { type: string, format: date }
         end_date: { type: string, format: date }
         costs: { type: array, items: { $ref: '#/components/schemas/TripCost' }, description: replaces all estimates }

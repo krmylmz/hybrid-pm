@@ -121,6 +121,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   `computeTravel` (actual, reserved = active, queued = pending/accepted, remaining) and `computeTravelDays`
   (`project.travel_days`). Moving dates or place of an answered plan asks the person again. Over budget only warns.
   Permission `tab.travel`; web `Travel.tsx` (project tab), `MyTrips.tsx` (İşlerim), `reports/TravelReport.tsx`, words in `travelText.ts`.
+  Travel documents (ADR 0053, `traveldocs.go`): `user_citizenship` + `travel_document`, edited by the person
+  (`/my-travel-documents`, no API tokens), read with `travel.documents`; managers get only `documents.status` per
+  traveller (`checkDocuments`, added on reads via `addVerdicts`, never in audited write results). Contents never go to
+  audit, notifications, e-mail or exports. Web `TravelDocuments.tsx`.
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.

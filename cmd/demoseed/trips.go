@@ -19,6 +19,7 @@ type tripPerson struct {
 	from, to int    // days from this Monday
 	state    string // draft, pending, accepted, active, done, declined
 	reason   string // why declined
+	visa     bool
 	costs    []tripCost
 	// actual costs, on the first day of the trip
 	spent []tripCost
@@ -71,15 +72,45 @@ func tripPlans() []tripPlan {
 			{key: "kerem", from: -28, to: -24, state: "done", costs: duisburg, spent: []tripCost{{"ticket", 0, 398, "EUR"}, {"accommodation", 0, 480, "EUR"}, {"per_diem", 0, 225, "EUR"}, {"visa", 0, 90, "EUR"}, {"other", 0, 65, "EUR"}}},
 		}},
 		{project: "LOJ", item: "Saha kurulumu (400 araç)", purpose: "2. parti araç kurulumu", city: "Duisburg", land: "DE", note: "Depo hafta içi 07:00–16:00 açık; güvenlik ayakkabısı zorunlu.", who: []tripPerson{
-			{key: "can", from: 0, to: 6, state: "active", costs: week, spent: []tripCost{{"ticket", 0, 405, "EUR"}}},
-			{key: "oguz", from: 21, to: 25, state: "pending", costs: duisburg},
-			{key: "kerem", from: 9, to: 13, state: "declined", reason: "Bu tarihlerde yıllık iznim var; bir hafta sonrası uygun.", costs: duisburg},
+			{key: "can", from: 0, to: 6, state: "active", visa: true, costs: week, spent: []tripCost{{"ticket", 0, 405, "EUR"}}},
+			{key: "oguz", from: 21, to: 25, state: "pending", visa: true, costs: duisburg},
+			{key: "kerem", from: 9, to: 13, state: "declined", visa: true, reason: "Bu tarihlerde yıllık iznim var; bir hafta sonrası uygun.", costs: duisburg},
 		}},
 	}
 }
 
+// travelDocuments (ADR 0053): every traveller enters their own, so the trips
+// show each verdict: fine, passport expiring, visa missing.
+func (s *seeder) travelDocuments() {
+	in := func(months int) string { return ds(s.today.AddDate(0, months, 0)) }
+	passport := func(country string, months int) map[string]any {
+		return map[string]any{"kind": "passport", "area": country, "valid_until": in(months)}
+	}
+	schengen := func(months int) map[string]any {
+		return map[string]any{"kind": "visa", "area": "SCHENGEN", "visa_type": "C (iş)", "entries": "multiple", "valid_from": in(-3), "valid_until": in(months)}
+	}
+	licence := func(country string, international bool, classes ...string) map[string]any {
+		return map[string]any{"kind": "licence", "area": country, "valid_until": in(60), "classes": classes, "international": international}
+	}
+	for key, d := range map[string][]map[string]any{
+		"can":    {passport("TR", 50), schengen(9), licence("TR", true, "B")},
+		"kerem":  {passport("TR", 4), schengen(3), licence("TR", false, "B", "C")},
+		"oguz":   {passport("TR", 30), licence("TR", false, "B")},
+		"zeynep": {licence("TR", false, "B")},
+		"gizem":  {passport("TR", 80), licence("TR", false, "B")},
+		"kim":    {passport("KR", 70)},
+	} {
+		home := "TR"
+		if key == "kim" {
+			home = "KR"
+		}
+		s.must(s.as(key), "PUT", "/my-travel-documents", map[string]any{"citizenships": []string{home}, "documents": d}, nil)
+	}
+}
+
 func (s *seeder) businessTrips() {
-	s.step("business trips and travel budgets")
+	s.step("business trips, travel budgets and documents")
+	s.travelDocuments()
 	labels := map[string]string{"ticket": "Uçak ve tren biletleri", "accommodation": "Konaklama", "per_diem": "Harcırah", "vehicle": "Araç kiralama",
 		"visa": "Vize başvuru ücretleri", "other": "Diğer seyahat giderleri"}
 	for _, b := range travelBudgets {
@@ -112,7 +143,7 @@ func (s *seeder) businessTrips() {
 			for _, c := range w.costs {
 				costs = append(costs, map[string]any{"kind": c.kind, "quantity": c.quantity, "unit_amount": c.amount, "currency": c.currency})
 			}
-			who = append(who, map[string]any{"user_id": s.users[w.key].id, "start_date": ds(day(w.from)), "end_date": ds(day(w.to)), "costs": costs})
+			who = append(who, map[string]any{"user_id": s.users[w.key].id, "start_date": ds(day(w.from)), "end_date": ds(day(w.to)), "costs": costs, "visa_required": w.visa})
 		}
 		body["travellers"] = who
 		var trip struct {

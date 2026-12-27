@@ -43,6 +43,7 @@ const (
 	TokensAll   Key = "tokens.all"   // everyone's API tokens, service accounts
 
 	ResourcesManage  Key = "resources.manage"  // resources and rate cards
+	TravelDocuments  Key = "travel.documents"  // everyone's citizenship, passport, visas, licence (read)
 	CalendarsManage  Key = "calendars.manage"  // working calendars, everyone's leave
 	PortfoliosManage Key = "portfolios.manage" // define portfolios
 	FXManage         Key = "fx.manage"         // exchange rates
@@ -73,7 +74,7 @@ var Catalog = []Def{
 	{DataWrite, "projects"}, {ProjectCreate, "projects"}, {ProjectAll, "projects"},
 	{TabBudget, "projects"}, {TabCosts, "projects"}, {TabBilling, "projects"}, {TabTravel, "projects"},
 	{UsersView, "people"}, {UsersManage, "people"}, {RolesManage, "people"}, {TokensAll, "people"},
-	{ResourcesManage, "people"}, {CalendarsManage, "people"}, {PortfoliosManage, "people"}, {FXManage, "people"},
+	{ResourcesManage, "people"}, {TravelDocuments, "people"}, {CalendarsManage, "people"}, {PortfoliosManage, "people"}, {FXManage, "people"},
 	{TimeLog, "time"}, {TimeApproveAll, "time"}, {TimeSelfApprove, "time"}, {OvertimeApprove, "time"},
 	{PeriodClose, "time"}, {PeriodReopen, "time"},
 	{BillingApprove, "finance"}, {BillingTemplates, "finance"}, {ReportsAll, "finance"},

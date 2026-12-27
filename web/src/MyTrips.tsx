@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, money, type Trip } from './api'
 import { t, dmy, num } from './i18n'
-import { TRAVEL_KIND, TRAVEL_UNIT, TRIP_STATUS, TRIP_TONE, countryName, tripError } from './travelText'
+import { MyDocuments } from './TravelDocuments'
+import { DOC_ADVICE, TRAVEL_KIND, TRAVEL_UNIT, TRIP_STATUS, TRIP_TONE, countryName, tripError } from './travelText'
 
 // "Seyahatlerim" (ADR 0052): trips planned for the caller. A plan waits for
 // their answer; the project manager activates it once they accept.
@@ -68,6 +69,13 @@ export default function MyTrips() {
               {c.kind === 'leave' ? t('Bu tarihlerde izniniz var: {from} – {to}', { from: dmy(c.start_date), to: dmy(c.end_date) }) : t('Bu tarihlerde başka bir seyahatiniz var: {from} – {to}', { from: dmy(c.start_date), to: dmy(c.end_date) })}
             </p>
           ))}
+          {v.documents?.checks?.map((c) =>
+            c.status === 'ok' ? null : (
+              <p key={c.kind} className="trip-warn">
+                {DOC_ADVICE[c.kind][c.status]}
+              </p>
+            ),
+          )}
           {v.status === 'pending' && declining?.id !== v.id && (
             <div className="help-actions">
               <button className="primary" onClick={() => void answer(v.id, 'accept', {})}>
@@ -97,6 +105,7 @@ export default function MyTrips() {
           )}
         </article>
       ))}
+      <MyDocuments onSaved={load} />
     </section>
   )
 }
