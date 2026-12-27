@@ -42,7 +42,7 @@ func normalHours(ctx context.Context, tx pgx.Tx, p TimePolicy, resourceID, day s
 	if p.OvertimeDailyHours != nil {
 		daily = *p.OvertimeDailyHours
 	}
-	dh, err := calendarDayHours(ctx, tx, calID)
+	dh, _, err := calendarExceptions(ctx, tx, calID)
 	if err != nil {
 		return 0, err
 	}

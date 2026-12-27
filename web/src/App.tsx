@@ -7,6 +7,7 @@ import Portfolio from './Portfolio'
 import Reports from './Reports'
 import HelpPool from './Help'
 import ResourceHub from './ResourceHub'
+import TeamCalendar from './TeamCalendar'
 import ResetPassword from './ResetPassword'
 import Settings, { Password } from './Settings'
 import { applyTheme, restoreTheme } from './themes'
@@ -23,6 +24,7 @@ const NAV = [
   { id: 'my-work', label: t('İşlerim'), perm: 'screen.my_work' },
   { id: 'projects', label: t('Projeler'), perm: '' },
   { id: 'portfolio', label: t('Portföy'), perm: 'screen.portfolio' },
+  { id: 'calendar', label: t('Takvim'), perm: 'screen.calendar' },
   { id: 'help', label: t('Yardım havuzu'), perm: 'screen.help' },
   { id: 'resources', label: t('Kaynaklar'), perm: 'screen.resources' },
   { id: 'reports', label: t('Raporlar'), perm: 'screen.reports' },
@@ -229,6 +231,8 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
           <Projects me={me} />
         ) : current.id === 'portfolio' && me.user.id ? (
           <Portfolio me={me} />
+        ) : current.id === 'calendar' && me.user.id ? (
+          <TeamCalendar />
         ) : current.id === 'resources' && me.user.id ? (
           <ResourceHub me={me} />
         ) : current.id === 'help' && me.user.id ? (

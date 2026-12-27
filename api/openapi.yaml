@@ -3283,6 +3283,39 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /team-calendar:
+    get:
+      tags:
+      - Resources and cost
+      operationId: teamCalendar
+      summary: Team calendar, who works on which project, is off or is free (ADR 0051)
+      description: >-
+        Roles with reports.all or project.all see everyone; others see themselves and the people of their projects.
+        Projects the caller cannot see have an empty project_key; leave_kind is null unless the caller may know it.
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: first day (date, default today)
+      - name: to
+        in: query
+        schema:
+          type: string
+        description: last day (date, default from + 6, at most 371 days)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamCalendar'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
   /my-work:
     get:
       tags:
@@ -5575,6 +5608,123 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+    TeamCalendar:
+      type: object
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        scope:
+          type: string
+          description: all, team, own
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamProject'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamRow'
+    TeamProject:
+      type: object
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        slot:
+          type: integer
+          description: stable number that picks the colour
+    TeamRow:
+      type: object
+      properties:
+        resource_id:
+          type: string
+        name:
+          type: string
+        role_name:
+          type:
+          - string
+          - 'null'
+        department:
+          type:
+          - string
+          - 'null'
+        generic:
+          type: boolean
+        me:
+          type: boolean
+        bars:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamBar'
+        absences:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamAbsence'
+        busy_days:
+          type: integer
+        free_days:
+          type: integer
+        leave_days:
+          type: integer
+          description: whole days
+    TeamBar:
+      type: object
+      properties:
+        project_key:
+          type: string
+          description: empty when the caller cannot see the project
+        from:
+          type: string
+        to:
+          type: string
+        hours:
+          type:
+          - number
+          - 'null'
+          description: per day, null without planned hours
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamItem'
+    TeamItem:
+      type: object
+      properties:
+        key:
+          type: string
+        title:
+          type: string
+        hours:
+          type:
+          - number
+          - 'null'
+    TeamAbsence:
+      type: object
+      properties:
+        kind:
+          type: string
+          description: off, holiday, leave
+        from:
+          type: string
+        to:
+          type: string
+        note:
+          type: string
+          description: holiday name
+        leave_kind:
+          type:
+          - string
+          - 'null'
+        hours:
+          type:
+          - number
+          - 'null'
+          description: part-day leave, hours per day
+        planned:
+          type: boolean
+          description: work is planned on these days
     CapacityReport:
       type: object
       properties:
