@@ -4520,6 +4520,125 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /help-requests/{id}/comments:
+    get:
+      tags:
+      - Help
+      operationId: listHelpComments
+      summary: Comments on a help request, oldest first (ADR 0049)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HelpComment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - Help
+      operationId: addHelpComment
+      summary: Comment on a help request; notifies the requester, the helper and earlier commenters
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpComment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /help-comments/{id}:
+    patch:
+      tags:
+      - Help
+      operationId: updateHelpComment
+      summary: Edit own comment on a help request
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpComment'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Help
+      operationId: deleteHelpComment
+      summary: Delete own comment on a help request (managers any)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
   /projects/{key}/progress-history:
     get:
       tags:
@@ -5168,12 +5287,42 @@ components:
         created_at:
           type: string
           format: date-time
+        comments:
+          type: integer
+          description: number of comments
         mine:
           type: boolean
         can_take:
           type: boolean
         can_close:
           type: boolean
+    HelpComment:
+      type: object
+      properties:
+        id:
+          type: string
+        help_request_id:
+          type: string
+        work_item_id:
+          type: string
+        author_id:
+          type: string
+        author:
+          type: string
+        body:
+          type: string
+          description: at most 5000 characters
+        mentions:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type: string
+          format: date-time
+          nullable: true
     HelpClose:
       type: object
       properties:

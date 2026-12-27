@@ -275,6 +275,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/help-requests/{id}/take", a.takeHelpRequest)
 	h("POST /api/v1/help-requests/{id}/resolve", a.closeHelpRequest(true))
 	h("POST /api/v1/help-requests/{id}/cancel", a.closeHelpRequest(false))
+	h("GET /api/v1/help-requests/{id}/comments", a.listHelpComments)
+	h("POST /api/v1/help-requests/{id}/comments", a.addHelpComment)
+	h("PATCH /api/v1/help-comments/{id}", a.updateHelpComment)
+	h("DELETE /api/v1/help-comments/{id}", a.deleteHelpComment)
 	// Month-end close of time entry and time rules (FR-506, ADR 0043).
 	h("GET /api/v1/time-periods", a.listTimePeriods)
 	h("POST /api/v1/time-periods/{month}/close", a.closeTimePeriod)

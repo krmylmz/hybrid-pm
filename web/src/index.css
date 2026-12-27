@@ -822,6 +822,92 @@ button.link.danger { all: unset; cursor: pointer; color: #d9483b; font-size: 13p
 .bt-apply p { flex-basis: 100%; margin: 0; }
 .actions-cell > button + button { margin-left: 12px; }
 
+/* Tab tools: Excel and print buttons (ADR 0050) */
+.tab-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.tab-tools h3 { margin: 0 auto 0 0; }
+.tools { display: inline-flex; gap: 8px; margin-left: auto; }
+.chip.tool { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.chip.tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.chip.tool:hover:not(:disabled), a.button:hover { border-color: var(--accent); color: var(--accent); }
+.il-tools .tool { margin-left: auto; }
+a.button, label.button { display: inline-block; cursor: pointer; border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; color: var(--text); text-decoration: none; }
+a.button:focus-visible, .chip.tool:focus-visible, .help-talk:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.imp .imp-title { margin-top: 0; }
+label.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.imp-source { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.imp-source h3, .imp-source p { margin: 0; }
+.imp-source > :last-child { margin-top: auto; }
+
+/* Comments on help requests (ADR 0049) */
+.help-talk { all: unset; cursor: pointer; display: inline-block; margin-top: 8px; font-size: 13px; color: var(--accent); }
+.help-comments { margin-top: 6px; padding: 4px 10px 10px; background: var(--bg-muted); border-radius: 8px; }
+.help-comment-actions { display: inline-flex; gap: 8px; margin-left: 8px; }
+.help-comments textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+.help-comments .wp-new-comment { margin-top: 8px; }
+
+/* Print preview and layouts (ADR 0050). The sheets are paper: always light. */
+.print-root { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--bg-muted); outline: none; }
+.print-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 12px 18px; background: var(--bg); border-bottom: 1px solid var(--border); }
+.print-bar label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-muted); }
+.print-bar label.grow { flex: 1 1 180px; }
+.print-bar label.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 8px; }
+.print-actions { display: inline-flex; gap: 8px; }
+.print-stage { flex: 1; overflow: auto; padding: 24px; }
+.print-sheets {
+  color-scheme: light; margin: 0 auto; font-size: 12px; color: var(--text);
+  --bg: #ffffff; --bg-muted: #f3f5f8; --border: #d9dde4; --text: #16181d; --text-muted: #5f6673; --accent: #2f6fed; --accent-soft: #e8efff;
+}
+:root .print-sheets .viz { --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; }
+.print-page { box-sizing: content-box; width: 100%; margin: 0 0 24px -10mm; padding: 10mm; background: #fff; box-shadow: 0 1px 10px rgb(0 0 0 / 0.18); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.print-msg { font-size: 14px; color: #b3261e; }
+.print-header { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 8px; margin-bottom: 10px; border-bottom: 2px solid var(--accent); }
+.print-header h1 { margin: 0; font-size: 17px; line-height: 1.25; }
+.print-org { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--accent); }
+.print-sub, .print-note, .print-meta { font-size: 11px; color: var(--text-muted); }
+.print-meta { text-align: right; white-space: nowrap; }
+.print-flow .grid th, .print-flow .grid td { padding: 4px 6px; }
+.print-flow button.link { color: inherit; font-size: inherit; cursor: default; }
+.print-flow tr, .print-flow .viz-card, .print-flow .viz-tile, .print-flow .dash-card, .print-flow .viz-bar-row { break-inside: avoid; }
+.print-flow h3 { break-after: avoid; }
+.print-flow .viz-tiles { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.print-flow .viz-tile .v { font-size: 18px; }
+.gp { display: flex; flex-direction: column; overflow: hidden; }
+.gp .print-header { height: 62px; flex: none; box-sizing: border-box; overflow: hidden; }
+.gp .print-header h1, .gp .print-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp-table { display: flex; border: 1px solid var(--border); border-width: 1px 0 0; }
+.gp-grid { flex: none; border-right: 1px solid var(--text-muted); font-size: 10px; }
+.gp-row { display: flex; align-items: center; gap: 4px; padding-left: 4px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.gp-row > span { flex: none; overflow: hidden; text-overflow: ellipsis; }
+.gp-row > .gp-name { flex: 1 1 0; min-width: 0; }
+.gp-row .n { text-align: right; padding-right: 4px; }
+.gp-row.sum { font-weight: 600; }
+.gp-row.crit { color: #c23a2e; }
+.gp-cols { align-items: flex-end; padding-bottom: 3px; color: var(--text-muted); background: var(--bg-muted); font-weight: 500; }
+.gp-chart { flex: none; overflow: hidden; }
+.gp-chart svg { display: block; overflow: hidden; }
+.gp-axis { position: relative; background: var(--bg-muted); border-bottom: 1px solid var(--border); overflow: hidden; }
+.gp-axis > div { position: absolute; top: 50%; height: 50%; padding-left: 2px; border-left: 1px solid var(--border); font-size: 9px; line-height: 16px; white-space: nowrap; overflow: hidden; color: var(--text-muted); }
+.gp-axis > .top { top: 0; font-weight: 600; color: var(--text); }
+.gp-row .var { font-size: inherit; }
+.gp-line { stroke: var(--border); stroke-width: 0.6; }
+.gp .g-dep { stroke-width: 0.8; cursor: default; }
+.gp-foot { display: flex; justify-content: space-between; margin-top: auto; padding-top: 6px; font-size: 10px; color: var(--text-muted); }
+.lg.gp-sum { background: var(--text); height: 5px; }
+.lg.gp-today { width: 0; height: 10px; border-left: 2px dashed #e0a100; border-radius: 0; vertical-align: -1px; }
+body.printing { overflow: hidden; }
+@media print {
+  /* The page margins take the root's background, dark themes included. */
+  :root:has(body.printing) { color-scheme: light; background: #fff; }
+  body.printing { overflow: visible; background: #fff; }
+  body.printing > *:not(.print-root) { display: none !important; }
+  .print-root { position: static; display: block; background: #fff; }
+  .print-bar { display: none; }
+  .print-stage { overflow: visible; padding: 0; }
+  .print-sheets { margin: 0; }
+  .print-page { margin: 0; padding: 0; box-shadow: none; }
+  .print-page.gp + .gp { break-before: page; }
+}
+
 /* Business trips (ADR 0052) */
 .lvl.blue { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 .table-scroll { overflow-x: auto; }

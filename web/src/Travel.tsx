@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import ExportButton from './ExportButton'
 import NumberInput from './NumberInput'
 import { api, money, type ProjectMember, type ProjectTravel, type TravelKind, type Trip, type TripCost, type TripTraveller, type WorkItem } from './api'
 import { Tiles } from './charts'
 import { t, dmy, num } from './i18n'
+import { budgetSheet, tripRows, tripSheet } from './travelSheets'
 import { TravelTable } from './TravelTable'
 import { COUNTRIES, TRAVEL_KIND, TRAVEL_KINDS, TRAVEL_UNIT, TRIP_STATUS, TRIP_TONE, countryName, dayCount, defaultQuantity, tripError } from './travelText'
 
@@ -109,6 +111,9 @@ export default function Travel({ projectKey, canManage }: { projectKey: string; 
   const tot = d.total
   return (
     <>
+      <div className="tab-tools">
+        <ExportButton name={`${projectKey}-${t('seyahat')}`} sheets={() => [budgetSheet(d), tripSheet(tripRows(d.trips))]} />
+      </div>
       <div className="viz">
         <Tiles
           items={[

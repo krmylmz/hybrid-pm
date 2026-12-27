@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, money, type DashboardItem, type ProgressHistory, type ProjectDashboard } from './api'
 import { t, locale, pct, dmy } from './i18n'
 import { ColumnChart } from './charts'
+import { PrintReport } from './PrintDialog'
 
 // Project dashboard (FR-801, ADR 0026): progress, milestones, budget vs
 // actual, late and soon-due items, effort and the active sprint.
@@ -57,7 +58,7 @@ function Items({ items, onOpen, empty, late }: { items: DashboardItem[]; onOpen:
   )
 }
 
-export default function Dashboard({ projectKey, onOpen }: { projectKey: string; onOpen: (key: string) => void }) {
+export default function Dashboard({ projectKey, title, onOpen }: { projectKey: string; title: string; onOpen: (key: string) => void }) {
   const [d, setD] = useState<ProjectDashboard | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [hist, setHist] = useState<ProgressHistory | null>(null)
@@ -76,7 +77,7 @@ export default function Dashboard({ projectKey, onOpen }: { projectKey: string; 
   const p = d.progress
   const b = d.budget
 
-  return (
+  const body = (
     <section className="dash">
       <div className="dash-cards">
         <div className="dash-card">
@@ -179,5 +180,13 @@ export default function Dashboard({ projectKey, onOpen }: { projectKey: string; 
         </div>
       </div>
     </section>
+  )
+  return (
+    <>
+      <div className="tab-tools">
+        <PrintReport title={t('{title}: proje özeti', { title })}>{body}</PrintReport>
+      </div>
+      {body}
+    </>
   )
 }

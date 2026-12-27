@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
 import { api, money, type CostItem, type ProjectCosts, type Resource } from './api'
 import { t, num } from './i18n'
+import ExportButton from './ExportButton'
+import { sheet } from './xlsx'
 
 // Planned cost per work item (FR-603): assignments (planned hours per
 // resource) x the cost rate valid on the item's planned start, rolled up
@@ -45,8 +47,32 @@ export default function Costs({ projectKey, canWrite }: { projectKey: string; ca
   const cur = costs.currency
   const item = costs.items.find((i) => i.id === selected) ?? null
 
+  const exportSheets = () => [
+    sheet(t('Maliyet'), [
+      { label: t('WBS'), width: 10, value: (c) => c.wbs },
+      { label: t('Anahtar'), width: 12, value: (c) => c.key },
+      { label: t('Başlık'), width: 48, value: (c) => c.title },
+      { label: t('Oran tarihi'), kind: 'date', value: (c) => c.rate_date },
+      { label: t('Planlanan (sa)'), kind: 'num', value: (c) => c.planned_hours },
+      { label: t('Planlanan maliyet ({cur})', { cur }), kind: 'money', width: 24, value: (c) => (c.planned_hours ? c.planned_cost : null) },
+      { label: t('Uyarı'), width: 40, value: (c) => c.warnings?.join('; ') },
+    ], costs.items),
+    sheet(t('Atamalar'), [
+      { label: t('Anahtar'), width: 12, value: (x) => x.item.key },
+      { label: t('Başlık'), width: 48, value: (x) => x.item.title },
+      { label: t('Kaynak'), width: 26, value: (x) => x.a.resource },
+      { label: t('Saat'), kind: 'num', value: (x) => x.a.planned_hours },
+      { label: t('Oran'), kind: 'money', value: (x) => x.a.rate },
+      { label: t('Oran para birimi'), value: (x) => x.a.rate_currency },
+      { label: t('Maliyet ({cur})', { cur }), kind: 'money', value: (x) => x.a.cost },
+    ], costs.items.flatMap((i) => i.assignments.map((a) => ({ item: i, a })))),
+  ]
+
   return (
     <>
+      <div className="tab-tools">
+        <ExportButton name={`${projectKey}-${t('maliyet')}`} sheets={exportSheets} />
+      </div>
       <p className="muted">
         {t('Planlanan toplam:')}{' '}<strong>{money(costs.planned_cost, cur)}</strong>{' '}{t('· {planned_hours} sa', { planned_hours: num(costs.planned_hours) })}
         {!costs.complete && t(' · ⚠ bazı atamaların oranı veya kuru yok, toplam eksik')}

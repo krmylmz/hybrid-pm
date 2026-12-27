@@ -4,6 +4,8 @@ import { api, money, type BudgetFigures, type BudgetLevel, type BudgetLine, type
 import { TRAVEL_KIND, TRAVEL_KINDS } from './travelText'
 import { TravelTable } from './TravelTable'
 import { t, locale, num, pct as fmtPct } from './i18n'
+import ExportButton from './ExportButton'
+import { sheet } from './xlsx'
 
 const LEVEL: Record<BudgetLevel, string> = { none: t('bütçe yok'), green: 'yolunda', amber: t('uyarı'), red: t('aşım') }
 const CATEGORY = { labor: t('İşçilik'), expense: t('İşçilik dışı') }
@@ -15,6 +17,8 @@ const emptyForm: LineForm = { work_item: '', category: 'labor', label: '', amoun
 
 // Project and phase budget (FR-602) against planned cost and approved time
 // (FR-604). Managers edit lines and thresholds; everyone in the project reads.
+const typeOf = (l: BudgetLine) => (l.travel_kind ? `${t('Seyahat')} · ${TRAVEL_KIND[l.travel_kind]}` : CATEGORY[l.category])
+
 export default function Budget({ projectKey, canManage }: { projectKey: string; canManage: boolean }) {
   const [b, setB] = useState<ProjectBudget | null>(null)
   const [items, setItems] = useState<WorkItem[]>([])
@@ -85,9 +89,35 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
   if (!b) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">{t('Yükleniyor…')}</p>
   const cur = b.currency
   const tot = b.total
+  const exportSheets = () => [
+    sheet<BudgetFigures & { wbs: string; title: string }>(t('Bütçe'), [
+      { label: t('WBS'), width: 10, value: (r) => r.wbs },
+      { label: t('İş'), width: 48, value: (r) => r.title },
+      { label: t('Bütçe ({cur})', { cur }), kind: 'money', width: 18, value: (r) => r.budget },
+      { label: t('Planlanan ({cur})', { cur }), kind: 'money', width: 18, value: (r) => r.planned_cost },
+      { label: t('Gerçekleşen ({cur})', { cur }), kind: 'money', width: 18, value: (r) => r.actual_cost + r.actual_expense },
+      { label: t('Kalan ({cur})', { cur }), kind: 'money', width: 18, value: (r) => r.remaining },
+      { label: t('Bütçe (sa)'), kind: 'num', value: (r) => r.labor_budget_hours },
+      { label: t('Planlanan (sa)'), kind: 'num', value: (r) => r.planned_hours },
+      { label: t('Gerçekleşen (sa)'), kind: 'num', value: (r) => r.actual_hours },
+      { label: t('Durum'), value: (r) => LEVEL[r.level] },
+    ], [{ ...tot, wbs: '', title: t('Proje toplamı') }, ...b.items.map((r) => ({ ...r, title: `${r.key} ${r.title}` }))]),
+    sheet(t('Bütçe kalemleri'), [
+      { label: t('Kapsam'), width: 40, value: (l) => (l.work_item_id === null ? t('Proje') : l.work_item_key ? `${l.work_item_key} ${l.work_item_title}` : t('silinmiş iş')) },
+      { label: t('Tür'), width: 24, value: (l) => typeOf(l) },
+      { label: t('Kalem'), width: 32, value: (l) => l.label },
+      { label: t('Tutar'), kind: 'money', value: (l) => l.amount },
+      { label: t('Para birimi'), width: 12, value: (l) => l.currency },
+      { label: t('Saat'), kind: 'num', value: (l) => l.hours },
+      { label: t('Not'), width: 40, value: (l) => l.note },
+    ], b.lines),
+  ]
 
   return (
     <>
+      <div className="tab-tools">
+        <ExportButton name={`${projectKey}-${t('butce')}`} sheets={exportSheets} />
+      </div>
       <div className="ev-tiles">
         <Tile k={t('Toplam bütçe')} v={money(tot.budget, cur)} s={t('işçilik {labor_budget} · dışı {expense_budget}', { labor_budget: money(tot.labor_budget, cur), expense_budget: money(tot.expense_budget, cur) })} />
         <Tile k={t('Planlanan işçilik')} v={money(tot.planned_cost, cur)} s={t('{planned_pct} · {planned_hours} sa', { planned_pct: pct(tot.planned_pct), planned_hours: num(tot.planned_hours) })} />
@@ -157,7 +187,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
           {b.lines.map((l) => (
             <tr key={l.id}>
               <td>{l.work_item_id === null ? t('Proje') : l.work_item_key ? `${l.work_item_key} ${l.work_item_title}` : t('silinmiş iş')}</td>
-              <td>{l.travel_kind ? `${t('Seyahat')} · ${TRAVEL_KIND[l.travel_kind]}` : CATEGORY[l.category]}</td>
+              <td>{typeOf(l)}</td>
               <td>{l.label}</td>
               <td>{money(l.amount, l.currency)}</td>
               <td>{num(l.hours)}</td>
