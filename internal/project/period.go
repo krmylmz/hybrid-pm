@@ -147,9 +147,9 @@ func loadPolicy(ctx context.Context, tx pgx.Tx) (TimePolicy, error) {
 	return p, err
 }
 
-func requireTenantWide(a Actor, what string) error {
+func requireTenantWide(a Actor, refusal string) error {
 	if !a.Can(perm.PeriodClose) {
-		return apperr.Forbidden("your role cannot " + what)
+		return apperr.Forbidden(refusal)
 	}
 	return nil
 }
@@ -157,7 +157,7 @@ func requireTenantWide(a Actor, what string) error {
 // TimePeriodsOf lists the twelve months of a year (period.close).
 func (s *Service) TimePeriodsOf(ctx context.Context, a Actor, year int, now time.Time) (TimePeriods, error) {
 	out := TimePeriods{Year: year, Months: []TimePeriod{}}
-	if err := requireTenantWide(a, "manage time periods"); err != nil {
+	if err := requireTenantWide(a, "your role cannot manage time periods"); err != nil {
 		return out, err
 	}
 	if year < 2000 || year > 2200 {
@@ -210,7 +210,7 @@ func (s *Service) TimePeriodsOf(ctx context.Context, a Actor, year int, now time
 // ClosePeriod closes an ended month (admin / PMO). Without force it refuses
 // while entries of the month are still draft, submitted or rejected.
 func (s *Service) ClosePeriod(ctx context.Context, a Actor, month string, in PeriodClose, now time.Time) error {
-	if err := requireTenantWide(a, "close time periods"); err != nil {
+	if err := requireTenantWide(a, "your role cannot close time periods"); err != nil {
 		return err
 	}
 	m, err := monthOf(month)
@@ -290,7 +290,7 @@ func (s *Service) TimePolicyOf(ctx context.Context, a Actor) (TimePolicy, error)
 
 // UpdateTimePolicy changes the tenant's time rules (admin / PMO).
 func (s *Service) UpdateTimePolicy(ctx context.Context, a Actor, in TimePolicyPatch) (TimePolicy, error) {
-	if err := requireTenantWide(a, "change time rules"); err != nil {
+	if err := requireTenantWide(a, "your role cannot change time rules"); err != nil {
 		return TimePolicy{}, err
 	}
 	var p TimePolicy

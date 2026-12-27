@@ -66,22 +66,23 @@ func (a *api) effortReport(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	t := export.Table{Sheet: "Efor " + out.From + " " + out.To}
+	l := wordsFor(r)
+	t := export.Table{Sheet: l.t("Efor") + " " + out.From + " " + out.To}
 	for _, d := range out.By {
-		t.Header = append(t.Header, dimHeader[d])
+		t.Header = append(t.Header, l.t(dimHeader[d]))
 	}
-	t.Header = append(t.Header, "Saat", "Faturalanır saat", "Onaylı saat", "Kayıt")
+	t.Header = append(t.Header, l.row("Saat", "Faturalanır saat", "Onaylı saat", "Kayıt")...)
 	for _, row := range out.Rows {
 		cells := make([]any, 0, len(t.Header))
-		for i, l := range row.Labels {
-			if out.By[i] == "activity" && activityLabel[l] != "" {
-				l = activityLabel[l]
+		for i, v := range row.Labels {
+			if out.By[i] == "activity" && activityLabel[v] != "" {
+				v = l.t(activityLabel[v])
 			}
-			cells = append(cells, l)
+			cells = append(cells, v)
 		}
 		t.Rows = append(t.Rows, append(cells, row.Hours, row.Billable, row.Approved, row.Entries))
 	}
-	a.sendTable(w, r, format, "efor-"+out.From+"-"+out.To, t)
+	a.sendTable(w, r, format, l.t("efor")+"-"+out.From+"-"+out.To, t)
 }
 
 // Work item list download (FR-807).
@@ -92,8 +93,14 @@ func (a *api) exportWorkItems(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	t := export.Table{Sheet: key, Header: []string{"Anahtar", "WBS", "Tür", "Başlık", "Durum", "Öncelik", "Atanan",
-		"Başlangıç", "Bitiş", "Son tarih", "Süre (gün)", "Tahmin (sa)", "Kalan (sa)", "Story point", "Tamamlanma %", "Açıklama"}}
+	names, err := a.projects.StatusNames(r.Context(), actor(r), key)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	l := wordsFor(r)
+	t := export.Table{Sheet: key, Header: l.row("Anahtar", "WBS", "Tür", "Başlık", "Durum", "Öncelik", "Sorumlu",
+		"Başlangıç", "Bitiş", "Son tarih", "Süre (iş günü)", "Tahmin (sa)", "Kalan (sa)", "Story point", "Tamamlanma %", "Açıklama")}
 	for _, it := range items {
 		var dur, pct any
 		if it.DurationDays != nil {
@@ -102,12 +109,12 @@ func (a *api) exportWorkItems(w http.ResponseWriter, r *http.Request) {
 		if it.PercentComplete != nil {
 			pct = *it.PercentComplete
 		}
-		t.Rows = append(t.Rows, []any{it.Key, it.WBS, it.Type, it.Title, it.Status, it.Priority, it.Assignee,
+		t.Rows = append(t.Rows, []any{it.Key, it.WBS, l.t(itemTypeLabel[it.Type]), it.Title, l.column(names.Of(it.Status)), it.Priority, it.Assignee,
 			it.StartDate, it.FinishDate, it.Deadline, dur, it.EstimateHours, it.RemainingHours, it.StoryPoints, pct, it.Description})
 	}
 	format := r.URL.Query().Get("format")
 	if format == "" {
 		format = "xlsx"
 	}
-	a.sendTable(w, r, format, key+"-is-listesi", t)
+	a.sendTable(w, r, format, key+"-"+l.t("is-listesi"), t)
 }

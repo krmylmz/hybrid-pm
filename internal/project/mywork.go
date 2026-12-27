@@ -32,6 +32,7 @@ type MyWorkItem struct {
 	ProjectKey         string   `json:"project_key"`
 	ProjectName        string   `json:"project_name"`
 	Status             string   `json:"status"`
+	StatusName         string   `json:"status_name"` // its board column
 	Done               bool     `json:"done"`
 	Priority           int      `json:"priority"`
 	StartDate          *string  `json:"start_date"`
@@ -170,6 +171,7 @@ func (s *Service) MyWorkList(ctx context.Context, a Actor, today string, withDon
 		}
 		access := map[string]Access{}
 		done := map[string]map[string]bool{}
+		names := map[string]StatusNames{}
 		for _, r := range all {
 			acc, ok := access[r.pid]
 			if !ok {
@@ -187,9 +189,12 @@ func (s *Service) MyWorkList(ctx context.Context, a Actor, today string, withDon
 					return err
 				}
 				done[r.pid] = ds
+				if names[r.pid], err = statusNames(ctx, tx, r.pid); err != nil {
+					return err
+				}
 			}
 			it := r.it
-			it.Done = ds[it.Status]
+			it.Done, it.StatusName = ds[it.Status], names[r.pid].Of(it.Status)
 			if it.Done && !withDone {
 				continue
 			}

@@ -87,7 +87,7 @@ func newApprovalWorld(t *testing.T) approvalWorld {
 	return w
 }
 
-// Program and portfolio managers see the projects under them, read only;
+// Program and portfolio managers edit the projects under them, and no others;
 // a project manager changes only the projects they are assigned to.
 func TestManagersSeeTheirProjects(t *testing.T) {
 	w := newApprovalWorld(t)
@@ -96,21 +96,39 @@ func TestManagersSeeTheirProjects(t *testing.T) {
 			Items []struct{ Key, Access string }
 		}
 		c.must(http.StatusOK, "GET", "/api/v1/projects", nil, &l)
-		if len(l.Items) != 1 || l.Items[0].Key != "HPM" || l.Items[0].Access != "read" {
+		if len(l.Items) != 1 || l.Items[0].Key != "HPM" || l.Items[0].Access != "manage" {
 			t.Fatalf("%s manager's projects: %+v", name, l.Items)
 		}
 		c.must(http.StatusOK, "GET", "/api/v1/projects/HPM/budget", nil, nil)
-		if s := c.do("PATCH", "/api/v1/projects/HPM", map[string]any{"name": "z"}, nil); s != http.StatusForbidden {
-			t.Fatalf("%s manager edits the project: %d", name, s)
+		// Budgets are left to the pm by default: their change does not wait.
+		c.must(http.StatusCreated, "POST", "/api/v1/projects/HPM/budget-lines", map[string]any{"category": "expense", "label": name, "amount": 10}, nil)
+		c.must(http.StatusOK, "PATCH", "/api/v1/projects/HPM", map[string]any{"name": name}, nil)
+		c.must(http.StatusOK, "PATCH", "/api/v1/work-items/"+w.task.Key, map[string]any{"title": name}, nil)
+		var picker struct{ Items []struct{ Key string } }
+		c.must(http.StatusOK, "GET", "/api/v1/timesheet/items?q=", nil, &picker)
+		if len(picker.Items) != 1 || picker.Items[0].Key != w.task.Key {
+			t.Fatalf("%s manager's loggable items: %+v", name, picker.Items)
 		}
-		if s := c.do("PATCH", "/api/v1/work-items/"+w.task.Key, map[string]any{"title": "z"}, nil); s != http.StatusForbidden {
-			t.Fatalf("%s manager edits an item: %d", name, s)
+		if s := c.do("PATCH", "/api/v1/projects/OTHER", map[string]any{"name": "z"}, nil); s != http.StatusNotFound {
+			t.Fatalf("%s manager edits another project: %d", name, s)
 		}
 		if s := c.do("GET", "/api/v1/projects/OTHER", nil, nil); s != http.StatusNotFound {
 			t.Fatalf("%s manager sees another project: %d", name, s)
 		}
 	}
 	w.pm.must(http.StatusOK, "PATCH", "/api/v1/projects/HPM", map[string]any{"name": "pm's"}, nil)
+	// The pm cannot shut out the manager above them.
+	var pf struct {
+		Items []struct {
+			OwnerID string `json:"owner_id"`
+		}
+	}
+	w.pm.must(http.StatusOK, "GET", "/api/v1/portfolios", nil, &pf)
+	for _, p := range pf.Items {
+		if s := w.pm.do("PUT", "/api/v1/projects/HPM/blocks/"+p.OwnerID, map[string]any{}, nil); s != http.StatusForbidden {
+			t.Fatalf("pm blocks the manager above: %d", s)
+		}
+	}
 	if s := w.pm.do("PATCH", "/api/v1/projects/OTHER", map[string]any{"name": "z"}, nil); s != http.StatusNotFound {
 		t.Fatalf("pm edits a project they are not assigned to: %d", s)
 	}

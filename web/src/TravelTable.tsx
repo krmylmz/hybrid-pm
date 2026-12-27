@@ -11,7 +11,7 @@ export function TravelTable({ s }: { s: TravelSummary }) {
         <table className="grid">
           <thead>
             <tr>
-              <th>{t('Başlık')}</th>
+              <th>{t('Gider başlığı')}</th>
               <th className="num">{t('Bütçe')}</th>
               <th className="num">{t('Gerçekleşen')}</th>
               <th className="num" title={t('Aktif seyahatlerin henüz harcanmamış tahmini')}>{t('Ayrılmış')}</th>

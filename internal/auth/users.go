@@ -102,9 +102,10 @@ func (s *Service) Invite(ctx context.Context, p Principal, in InviteInput) (User
 		}
 		var err error
 		u, err = scanUserAdmin(tx.QueryRow(ctx, `
-			INSERT INTO app_user (tenant_id, email, display_name, role, status)
-			VALUES ($1, $2, $3, $4, 'invited') RETURNING `+userAdminCols,
-			p.TenantID, in.Email, in.DisplayName, in.Role))
+			INSERT INTO app_user (tenant_id, email, display_name, role, status, locale)
+			VALUES ($1, $2, $3, $4, 'invited',
+				coalesce((SELECT locale FROM app_user WHERE id = $5), 'tr')) RETURNING `+userAdminCols,
+			p.TenantID, in.Email, in.DisplayName, in.Role, p.UserID)) // starts in the inviter's language
 		if isUniqueViolation(err) {
 			return ErrEmailTaken
 		}

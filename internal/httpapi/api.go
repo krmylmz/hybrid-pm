@@ -441,9 +441,9 @@ func decodeMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool 
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		msg := "invalid JSON body"
+		msg := "invalid JSON body" //servertext
 		if !errors.Is(err, io.EOF) {
-			msg += ": " + err.Error()
+			msg = "invalid JSON body: " + err.Error() //servertext
 		}
 		writeError(w, http.StatusBadRequest, "bad_request", msg)
 		return false

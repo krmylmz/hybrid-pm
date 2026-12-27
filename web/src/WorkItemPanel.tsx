@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Highlighted, MentionBox } from './mentions'
-import { api, upload, CONSTRAINT_TYPES, type Activity, type ConstraintType, type Dependency, type WorkItem, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
-import { t, locale, colName } from './i18n'
+import { api, upload, CONSTRAINT_TYPES, ITEM_TYPE_LABEL, type ItemType, type Activity, type ConstraintType, type Dependency, type WorkItem, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
+import { t, locale, colName, dmy, num, pct as fmtPct } from './i18n'
 import { CONSTRAINT_LABEL, DEP_LABEL } from './constraints'
 import { RaiseHand } from './RaiseHand'
 
@@ -10,12 +10,21 @@ type Tab = 'details' | 'comments' | 'activity'
 const FIELD_LABEL: Record<string, string> = {
   title: t('Başlık'), description: t('Açıklama'), status: t('Durum'), priority: t('Öncelik'), assignee: t('Sorumlu'), type: t('Tip'),
   start_date: t('Başlangıç'), finish_date: t('Bitiş'), deadline: t('Son tarih'), duration_days: t('Süre'), estimate_hours: t('Tahmin (sa)'),
-  remaining_hours: t('Kalan (sa)'), story_points: 'SP', percent_complete: t('Tamamlanma %'), sprint_id: t('Sprint'), parent_id: t('Üst öğe'),
+  remaining_hours: t('Kalan (sa)'), story_points: t('Story point'), percent_complete: t('Tamamlanma %'), sprint_id: t('Sprint'), parent_id: t('Üst öğe'),
   sort_order: t('Sıra'), constraint_type: t('Kısıt'), constraint_date: t('Kısıt tarihi'),
 }
-const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: t('kontrol maddesi'), assignment: 'atama', time_entry: t('zaman girişi'), work_item: t('iş'), help_request: t('yardım talebi'), help_comment: t('yardım talebi yorumu') }
-const ACTION_LABEL: Record<string, string> = { create: 'ekledi', update: t('değiştirdi'), delete: 'sildi', plan: t('sprint planladı'), take: t('üstlendi'), resolved: t('çözdü'), cancelled: t('geri çekti') }
-const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v))
+const ENTITY_LABEL: Record<string, string> = { comment: t('yorum'), attachment: t('dosya'), checklist_item: t('kontrol maddesi'), assignment: t('atama'), time_entry: t('zaman girişi'), work_item: t('iş'), help_request: t('yardım talebi'), help_comment: t('yardım talebi yorumu') }
+const ACTION_LABEL: Record<string, string> = { create: t('ekledi'), update: t('değiştirdi'), delete: t('sildi'), approve: t('onayladı'), reject: t('reddetti'), plan: t('sprint planladı'), take: t('üstlendi'), resolved: t('çözdü'), cancelled: t('geri çekti') }
+// show words one value of a change: names for codes, local dates and numbers.
+function show(field: string, v: unknown, statuses: Map<string, string>): string {
+  if (v === null || v === undefined || v === '') return '—'
+  if (typeof v === 'number') return field === 'percent_complete' ? fmtPct(num(v)) : num(v)
+  if (typeof v !== 'string') return JSON.stringify(v)
+  if (field === 'status') return statuses.get(v) ?? v
+  if (field === 'type') return ITEM_TYPE_LABEL[v as ItemType] ?? v
+  if (field === 'constraint_type') return CONSTRAINT_LABEL[v as ConstraintType] ?? v
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? dmy(v) : v
+}
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? t('{v} KB', { v: (n / 1024).toFixed(1) }) : t('{v} MB', { v: (n / (1 << 20)).toFixed(1) }))
 const when = (s: string) => new Date(s).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })
 
@@ -75,7 +84,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
   }
 
   const statusOptions = item && !statuses.some((s) => s.status === item.status) ? [...statuses, { status: item.status, name: item.status }] : statuses
-  const num = (v: string) => (v === '' ? null : Number(v))
+  const toNum = (v: string) => (v === '' ? null : Number(v))
 
   return (
     <aside className="wp-panel" role="dialog" aria-label={t('İş öğesi ayrıntısı')}>
@@ -168,7 +177,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
                     ['percent_complete', t('Tamamlanma %'), item.percent_complete],
                   ] as const
                 ).map(([f, label, v]) => (
-                  <NumField key={f} label={label} value={v} stamp={item.updated_at} disabled={!canWrite} onSave={(s) => void patch({ [f]: num(s) })} />
+                  <NumField key={f} label={label} value={v} stamp={item.updated_at} disabled={!canWrite} onSave={(s) => void patch({ [f]: toNum(s) })} />
                 ))}
               </dl>
               <Links item={item} projectKey={projectKey} canWrite={canWrite} onChanged={onChanged} />
@@ -179,7 +188,7 @@ export default function WorkItemPanel({ itemRef, projectKey, canWrite, onClose, 
             </>
           )}
           {tab === 'comments' && <Comments itemRef={itemRef} members={members} />}
-          {tab === 'activity' && <History itemRef={itemRef} />}
+          {tab === 'activity' && <History itemRef={itemRef} statuses={statuses} />}
         </>
       )}
     </aside>
@@ -541,7 +550,8 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
   )
 }
 
-function History({ itemRef }: { itemRef: string }) {
+function History({ itemRef, statuses }: { itemRef: string; statuses: { status: string; name: string }[] }) {
+  const names = new Map(statuses.map((s) => [s.status, s.name]))
   const [items, setItems] = useState<Activity[] | null>(null)
   useEffect(() => {
     api<{ items: Activity[] }>('GET', `/work-items/${itemRef}/activity`)
@@ -554,13 +564,13 @@ function History({ itemRef }: { itemRef: string }) {
       {items.map((a, i) => (
         <li key={i}>
           <div className="muted">
-            <strong>{a.actor ?? 'sistem'}</strong> · {when(a.at)}
+            <strong>{a.actor ?? t('sistem')}</strong> · {when(a.at)}
           </div>
           {a.entity === 'work_item' && a.changes ? (
             <ul>
               {a.changes.map((c) => (
                 <li key={c.field}>
-                  {FIELD_LABEL[c.field] ?? c.field}: <s>{show(c.from)}</s> → {show(c.to)}
+                  {FIELD_LABEL[c.field] ?? c.field}: <s>{show(c.field, c.from, names)}</s> → {show(c.field, c.to, names)}
                 </li>
               ))}
             </ul>
@@ -587,9 +597,9 @@ function summaryText(entity: string, s: Record<string, unknown>): string {
     case 'checklist_item':
       return `${pick('text')}${s.done ? ' ✓' : ''}`
     case 'assignment':
-      return t('{pick} {pick2} sa', { pick: pick('resource'), pick2: pick('planned_hours') })
+      return t('{pick} {pick2} sa', { pick: pick('resource'), pick2: num(Number(pick('planned_hours'))) })
     case 'time_entry':
-      return t('{pick} {pick2} sa', { pick: pick('date'), pick2: pick('hours') })
+      return t('{pick} {pick2} sa', { pick: dmy(pick('date')), pick2: num(Number(pick('hours'))) })
     default:
       return ''
   }

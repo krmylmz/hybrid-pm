@@ -183,10 +183,10 @@ func Parse(data []byte) (File, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Strict = true
 	if err := dec.Decode(&p); err != nil {
-		return File{}, fmt.Errorf("not an MS Project XML file: %w", err)
+		return File{}, fmt.Errorf("not an MS Project XML file: %w", err) //servertext
 	}
 	if p.XMLName.Space != Namespace {
-		return File{}, fmt.Errorf("not an MS Project XML file: root element must be Project in %s", Namespace)
+		return File{}, fmt.Errorf("not an MS Project XML file: root element must be Project in %s", Namespace) //servertext
 	}
 	hpd := HoursPerDay
 	if p.MinutesPerDay > 0 {
@@ -201,7 +201,7 @@ func Parse(data []byte) (File, error) {
 			continue
 		}
 		if len(f.Tasks) == MaxTasks {
-			return File{}, fmt.Errorf("more than %d tasks", MaxTasks)
+			return File{}, fmt.Errorf("more than %d tasks", MaxTasks) //servertext
 		}
 		t := Task{UID: x.UID, Name: strings.TrimSpace(x.Name), OutlineLevel: x.OutlineLevel, Summary: x.Summary == 1,
 			Milestone: x.Milestone == 1, Start: day(x.Start), Finish: day(x.Finish), PercentComplete: x.PercentComplete,

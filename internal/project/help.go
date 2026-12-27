@@ -233,7 +233,7 @@ func (s *Service) ListHelpRequests(ctx context.Context, a Actor, q HelpQuery) ([
 				&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &h.Comments, &projectID, &role, &overseen); err != nil {
 				return err
 			}
-			acc := max(accessFor(a, role), overseeAccess(overseen))
+			acc := accessFor(a, effectiveRole(role, overseen))
 			if acc == AccessNone {
 				continue
 			}

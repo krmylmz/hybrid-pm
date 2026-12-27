@@ -142,7 +142,7 @@ func (s *Service) ListProjects(ctx context.Context, a Actor, includeArchived boo
 			if err != nil {
 				return err
 			}
-			if p.Access = max(accessFor(a, role), overseeAccess(overseen)); p.Access == AccessNone {
+			if p.Access = accessFor(a, effectiveRole(role, overseen)); p.Access == AccessNone {
 				continue // a membership row with an unknown role
 			}
 			out = append(out, p)

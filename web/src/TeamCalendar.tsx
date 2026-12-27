@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'reac
 import { api, LEAVE_KIND_LABELS, type TeamAbsence, type TeamBar, type TeamCalendar as Report, type TeamRow } from './api'
 import { addDays, addMonths, daysBetween, diffDays, fmtDay, isoWeekday, mondayOf, today } from './dates'
 import { dmy, num, t } from './i18n'
+import { builtin } from './i18n/server'
 
 // Team calendar (ADR 0051): people as rows, days as columns; a cell shows the
 // projects the person works on, leave, a day off, or nothing (free). Day and
@@ -65,7 +66,7 @@ const inRange = (x: { from: string; to: string }, day: string) => x.from <= day 
 
 function absenceText(a: TeamAbsence): string {
   if (a.kind === 'off') return t('Çalışma günü değil')
-  if (a.kind === 'holiday') return a.note ? t('Tatil: {note}', { note: a.note }) : t('Tatil')
+  if (a.kind === 'holiday') return a.note ? t('Tatil: {note}', { note: builtin(a.note) }) : t('Tatil')
   if (a.kind === 'trip') return a.note ? t('Seyahatte: {place}', { place: a.note }) : t('Seyahatte')
   const kind = a.leave_kind ? LEAVE_KIND_LABELS[a.leave_kind] : ''
   const text = a.hours ? t('İzinli, günde {hours} sa', { hours: num(a.hours) }) : t('İzinde')

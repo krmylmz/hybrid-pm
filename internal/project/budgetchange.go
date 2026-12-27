@@ -98,7 +98,11 @@ func changeBudget(ctx context.Context, tx pgx.Tx, a Actor, projectID string, bef
 	step := budgetStep(before, after)
 	ok := step == ""
 	if !ok {
-		if ok, err = canDecide(ctx, tx, a, projectID, step); err != nil {
+		// The actor manages the project (callers check). A step left to the
+		// project manager needs nobody else, so it does not wait either when a
+		// program or portfolio manager makes the change.
+		if err := tx.QueryRow(ctx, `SELECT app.can_decide($1, $2, $3) OR 'pm' = ANY (app.approval_levels($1, $3))`,
+			projectID, nilIfEmpty(a.UserID), step).Scan(&ok); err != nil {
 			return nil, nil, err
 		}
 	}

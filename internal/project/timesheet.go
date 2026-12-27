@@ -852,7 +852,8 @@ func (s *Service) SearchLoggableItems(ctx context.Context, a Actor, q string, li
 				(coalesce(w.assignee_id = $2, false) OR EXISTS (SELECT 1 FROM assignment a JOIN me ON me.id = a.resource_id WHERE a.work_item_id = w.id)) AS mine
 			FROM work_item w JOIN project p ON p.id = w.project_id
 			WHERE w.deleted_at IS NULL AND p.archived_at IS NULL
-			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2 AND m.role IN ('pm', 'member')))
+			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2 AND m.role IN ('pm', 'member'))
+			       OR app.project_overseen(p.id, $2))
 			  AND NOT app.project_blocked(p.id, $2)
 			  AND ($3 = '' OR p.key || '-' || w.seq ILIKE $3 || '%' OR w.title ILIKE '%' || $3 || '%' OR p.name ILIKE '%' || $3 || '%'
 			       OR p.key || '-' || w.seq = upper($3))

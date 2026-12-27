@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type BillingKind } from './api'
 import { t, num } from './i18n'
+import { builtin } from './i18n/server'
 
 // Hakediş templates (ADR 0048): types and helpers shared by the template
 // editor and the project's Hakediş tab.
@@ -19,7 +20,7 @@ export function useTemplates(): [BillingTemplate[], () => void] {
   const [items, setItems] = useState<BillingTemplate[]>([])
   const load = useCallback(() => {
     api<{ items: BillingTemplate[] }>('GET', '/billing-templates')
-      .then((r) => setItems(r.items))
+      .then((r) => setItems(r.items.map((x) => ({ ...x, name: builtin(x.name), description: builtin(x.description) ?? null, lines: x.lines.map((l) => ({ ...l, name: builtin(l.name) })) }))))
       .catch(() => setItems([]))
   }, [])
   useEffect(load, [load])

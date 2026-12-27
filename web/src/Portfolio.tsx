@@ -114,7 +114,7 @@ export default function Portfolio({ me }: { me: Me }) {
           {msg.text}
         </p>
       )}
-      <p className="muted small">{t('Portföy ya da program yöneticisi, altındaki bütün projeleri görür (değiştiremez) ve onay kurallarının ona verdiği adımları onaylar. Proje yöneticisi yalnızca atandığı projeleri düzenler; istediğiniz kadar projeye atanabilir.')}</p>
+      <p className="muted small">{t('Portföy ya da program yöneticisi, altındaki bütün projeleri o projelerin yöneticisi gibi düzenler ve onay kurallarının ona verdiği adımları onaylar. Proje yöneticisi yalnızca atandığı projeleri düzenler; istediğiniz kadar projeye atanabilir.')}</p>
       {portfolios.length === 0 ? (
         <p className="muted">{t('Henüz portföy tanımlanmadı.')}</p>
       ) : (

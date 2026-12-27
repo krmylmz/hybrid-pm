@@ -19,6 +19,8 @@ import (
 //   - everyone else sees only the projects they are a member of: pm
 //     manages the project (settings, members, archive, saving the
 //     schedule), member edits work items and links, viewer reads;
+//   - the manager of a portfolio or program manages the projects under it
+//     like their pm (ADR 0055);
 //   - a system viewer or guest stays read-only whatever the project role.
 //
 // A project the caller cannot read answers 404, as if it did not exist.
@@ -68,16 +70,16 @@ func projectAccess(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (A
 	if blocked {
 		return AccessNone, nil
 	}
-	return max(accessFor(a, role), overseeAccess(overseen)), nil
+	return accessFor(a, effectiveRole(role, overseen)), nil
 }
 
-// overseeAccess: the manager of a portfolio or program sees the projects
-// under it, without changing them (ADR 0055).
-func overseeAccess(overseen bool) Access {
+// effectiveRole: the manager of a portfolio or program has the rights of a
+// project manager in every project under it, member or not (ADR 0055).
+func effectiveRole(role string, overseen bool) string {
 	if overseen {
-		return AccessRead
+		return "pm"
 	}
-	return AccessNone
+	return role
 }
 
 // require fails unless the actor has at least need on the project: 404

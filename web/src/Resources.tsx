@@ -37,7 +37,6 @@ export default function Resources({ me }: { me: Me }) {
   const explain = (err: unknown) => {
     if (err instanceof ApiError && err.code === 'rate_period_overlap') return t('Bu kaynak veya rol için bu dönemle çakışan bir oran var.')
     if (err instanceof ApiError && err.code === 'resource_user_taken') return t('Bu kullanıcı başka bir kaynağa bağlı. Önce oradaki bağlantıyı kaldırın.')
-    if (err instanceof ApiError && err.field) return `${err.field}: ${err.message}`
     return err instanceof Error ? err.message : String(err)
   }
 

@@ -15,8 +15,8 @@ work without "all projects".
 
 ## Decision
 - **Managers.** `portfolio.owner_id` is the manager of the portfolio or
-  program. They see every project below it (nested programs included) and
-  change nothing by that. Project managers stay project members with role
+  program. They have the rights of a project manager in every project below
+  it (nested programs included), without being on its team, and none elsewhere. Project managers stay project members with role
   `pm`, on any number of projects, and edit only those.
 - **Rules.** `approval_rule`: per step, the levels that decide it. A project's
   own rule wins over the organization's default, which wins over the built-in
@@ -32,7 +32,8 @@ work without "all projects".
 - Built-in defaults keep what was: time, overtime and budgets go to the
   project managers; billings and the month close to the permission holders.
   `time_policy.overtime_approval = admin_pmo` became an organization rule.
-- **Budget changes.** Whoever may decide the step changes the line at once.
+- **Budget changes.** Whoever may decide the step changes the line at once; so
+  does a program or portfolio manager when the step is left to the project manager.
   Otherwise the change is stored as `budget_change` and answered with 202; the
   budget stays as it is until someone approves. One waiting change per line.
   Label and note need no approval; another currency counts as an increase.
@@ -44,6 +45,9 @@ work without "all projects".
   moves the project elsewhere: a project manager must not pick their approver.
 - **Inbox.** İşlerim > Onaylar shows time, budget changes and due billings;
   approvers are notified (`budget_requested`, `billing_due`).
+
+- A project manager cannot block the project's program or portfolio manager;
+  only `portfolios.manage` can.
 
 ## Consequences
 - No sequential chain (first the project, then the portfolio manager) and no

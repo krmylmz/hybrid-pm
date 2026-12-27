@@ -315,7 +315,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
         {error && <p className="error" role="alert">{error}</p>}
         {sched && (
           <p className="muted">
-            {t('Planlanan bitiş: {finish_date} · {changed} öğenin tarihi değişti · kritik yoldaki öğeler kalın', { finish_date: sched.finish_date, changed: sched.changed })}
+            {t('Planlanan bitiş: {finish_date} · {changed} öğenin tarihi değişti · kritik yoldaki öğeler kalın', { finish_date: dmy(sched.finish_date), changed: sched.changed })}
             {sched.warnings?.length ? ` · ${sched.warnings.join('; ')}` : ''}
           </p>
         )}

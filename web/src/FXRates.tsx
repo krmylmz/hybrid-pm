@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
 import { can, api, ApiError, type FXRate, type Me } from './api'
-import { t, locale } from './i18n'
+import { t, dmy, locale } from './i18n'
 
 // Manual exchange rates (FR-606, ADR 0005). Costs and earned value use the
 // latest rate on or before the day they need, direct or inverse. Everyone
@@ -34,7 +34,7 @@ export default function FXRates({ me }: { me: Me }) {
     setMsg(null)
     try {
       const r = await api<FXRate>('PUT', '/fx-rates', { ...form, rate: Number(form.rate) })
-      setMsg({ ok: true, text: t('1 {base} = {rate} {quote} ({rate_date}) kaydedildi.', { base: r.base, rate: r.rate, quote: r.quote, rate_date: r.rate_date }) })
+      setMsg({ ok: true, text: t('1 {base} = {rate} {quote} ({rate_date}) kaydedildi.', { base: r.base, rate: r.rate, quote: r.quote, rate_date: dmy(r.rate_date) }) })
       setForm({ ...form, rate: '' })
       load()
     } catch (err) {
@@ -100,7 +100,7 @@ export default function FXRates({ me }: { me: Me }) {
                 <td>{r.entered_by ?? r.source}</td>
                 <td>
                   {canEdit && (
-                    <button className="link" onClick={() => void remove(r)} aria-label={t('{base}/{quote} {rate_date} sil', { base: r.base, quote: r.quote, rate_date: r.rate_date })}>
+                    <button className="link" onClick={() => void remove(r)} aria-label={t('{base}/{quote} {rate_date} sil', { base: r.base, quote: r.quote, rate_date: dmy(r.rate_date) })}>
                       {t('Sil')}
                     </button>
                   )}

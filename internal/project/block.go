@@ -110,6 +110,14 @@ func (s *Service) BlockUser(ctx context.Context, a Actor, key, userID string, in
 		if wide && !a.Can(perm.UsersManage) {
 			return apperr.Forbidden("this user's role sees every project: only a user administrator can block them")
 		}
+		// Its program or portfolio manager may be the project's approver.
+		var overseen bool
+		if err := tx.QueryRow(ctx, `SELECT app.project_overseen($1, $2)`, p.ID, userID).Scan(&overseen); err != nil {
+			return err
+		}
+		if overseen && !a.Can(perm.PortfoliosManage) {
+			return apperr.Forbidden("this user manages the project's portfolio or program: only those who define portfolios can block them")
+		}
 		// A blocked project manager no longer manages: keep another one.
 		var pm bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_member WHERE project_id = $1 AND user_id = $2 AND role = 'pm')`,

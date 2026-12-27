@@ -91,6 +91,7 @@ type BacklogItem struct {
 	Type           string   `json:"type"`
 	Title          string   `json:"title"`
 	Status         string   `json:"status"`
+	StatusName     string   `json:"status_name"` // its board column
 	Priority       int      `json:"priority"`
 	StoryPoints    *float64 `json:"story_points"`
 	EstimateHours  *float64 `json:"estimate_hours"`
@@ -143,6 +144,43 @@ func doneStatuses(ctx context.Context, tx pgx.Tx, projectID string) (map[string]
 		}
 	}
 	return out, nil
+}
+
+// StatusNames maps a project's status codes to their board column names.
+type StatusNames map[string]string
+
+// Of names a status; one without a column keeps its code.
+func (n StatusNames) Of(status string) string {
+	if v, ok := n[status]; ok {
+		return v
+	}
+	return status
+}
+
+func statusNames(ctx context.Context, tx pgx.Tx, projectID string) (StatusNames, error) {
+	cols, err := boardColumns(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := StatusNames{}
+	for _, c := range cols {
+		out[c.Status] = c.Name
+	}
+	return out, nil
+}
+
+// StatusNames returns the status names of a project the caller can see.
+func (s *Service) StatusNames(ctx context.Context, a Actor, projectKey string) (StatusNames, error) {
+	var out StatusNames
+	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		p, err := projectFor(ctx, tx, a, projectKey, AccessRead)
+		if err != nil {
+			return err
+		}
+		out, err = statusNames(ctx, tx, p.ID)
+		return err
+	})
+	return out, err
 }
 
 func setKeys(m map[string]bool) []string {
@@ -553,6 +591,10 @@ const backlogFrom = ` FROM work_item w JOIN project p ON p.id = w.project_id
 // loadBacklog reads the plannable items of a project in backlog order:
 // rank, then priority, then creation.
 func loadBacklog(ctx context.Context, tx pgx.Tx, projectID string, done map[string]bool) ([]BacklogItem, error) {
+	names, err := statusNames(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT `+backlogCols+backlogFrom+`
 		WHERE w.project_id = $1 AND w.deleted_at IS NULL AND w.item_type = ANY($2::text[])
 		ORDER BY w.backlog_rank NULLS LAST, w.priority, w.seq`, projectID, backlogTypes)
@@ -567,7 +609,7 @@ func loadBacklog(ctx context.Context, tx pgx.Tx, projectID string, done map[stri
 			&b.RemainingHours, &b.AssigneeID, &b.Assignee, &b.EpicID, &b.EpicKey, &b.EpicTitle, &b.SprintID, &b.UpdatedAt); err != nil {
 			return nil, err
 		}
-		b.Done = done[b.Status]
+		b.Done, b.StatusName = done[b.Status], names.Of(b.Status)
 		out = append(out, b)
 	}
 	return out, rows.Err()

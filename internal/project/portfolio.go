@@ -15,8 +15,8 @@ import (
 // group; a program sits under a portfolio or another program. Projects join
 // one through their portfolio_id (PATCH /projects/{key}, project managers).
 // Everyone signed in sees the structure (names only); portfolios.manage
-// defines it. The owner is its manager: they see every project under it and
-// decide the steps its projects' approval rules give them (ADR 0055).
+// defines it. The owner is its manager: they manage every project under it
+// like its project manager and decide the steps its projects' approval rules give them (ADR 0055).
 
 // Portfolio is a portfolio or a program.
 type Portfolio struct {

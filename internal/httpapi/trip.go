@@ -137,19 +137,23 @@ func (a *api) travelReport(w http.ResponseWriter, r *http.Request) {
 		a.reply(w, r, http.StatusOK, out, err)
 		return
 	}
+	l := wordsFor(r)
 	if view == "trips" {
-		t := export.Table{Sheet: "Seyahatler " + out.AsOf, Header: []string{"Proje", "Kişi", "Amaç", "Şehir", "Ülke", "Başlangıç", "Bitiş", "Gün",
-			"Durum", "Tahmin", "Gerçekleşen", "Para birimi"}}
+		t := export.Table{Sheet: l.t("Seyahatler") + " " + out.AsOf, Header: l.row("Proje", "Kişi", "Amaç", "Şehir", "Ülke", "Gidiş", "Dönüş", "Gün",
+			"Durum", "Tahmin", "Gerçekleşen", "Para birimi")}
 		for _, x := range out.Trips {
 			t.Rows = append(t.Rows, []any{x.ProjectKey, x.Name, x.Purpose, x.City, x.Country, x.StartDate, x.EndDate, x.Days,
-				tripStatusLabel[x.Status], x.Estimate, x.Actual, x.Currency})
+				l.t(tripStatusLabel[x.Status]), x.Estimate, x.Actual, x.Currency})
 		}
-		a.sendTable(w, r, format, "seyahatler-"+out.AsOf, t)
+		a.sendTable(w, r, format, l.t("seyahatler")+"-"+out.AsOf, t)
 		return
 	}
-	t := export.Table{Sheet: "Seyahat bütçesi " + out.AsOf, Header: []string{"Proje", "Ad", "Para birimi", "Bütçe", "Gerçekleşen", "Ayrılmış", "Kalan", "Sırada",
-		"Gün bütçesi", "Kullanılan gün", "Ayrılmış gün", "Kalan gün", "Bütçe (" + out.Currency + ")", "Gerçekleşen (" + out.Currency + ")",
-		"Ayrılmış (" + out.Currency + ")", "Kalan (" + out.Currency + ")"}}
+	head := l.row("Proje", "Ad", "Para birimi", "Bütçe", "Gerçekleşen", "Ayrılmış", "Kalan", "Sırada",
+		"Gün bütçesi", "Kullanılan gün", "Ayrılmış gün", "Kalan gün")
+	for _, h := range l.row("Bütçe", "Gerçekleşen", "Ayrılmış", "Kalan") {
+		head = append(head, h+" ("+out.Currency+")")
+	}
+	t := export.Table{Sheet: l.t("Seyahat bütçesi") + " " + out.AsOf, Header: head}
 	for _, p := range out.Projects {
 		cells := []any{p.ProjectKey, p.ProjectName, p.Currency, p.Total.Budget, p.Total.Actual, p.Total.Reserved, p.Total.Remaining, p.Total.Queued,
 			intOrNil(p.Days.Budget), p.Days.Used, p.Days.Reserved, intOrNil(p.Days.Remaining)}
@@ -160,7 +164,7 @@ func (a *api) travelReport(w http.ResponseWriter, r *http.Request) {
 		}
 		t.Rows = append(t.Rows, cells)
 	}
-	a.sendTable(w, r, format, "seyahat-butcesi-"+out.AsOf, t)
+	a.sendTable(w, r, format, l.t("seyahat-butcesi")+"-"+out.AsOf, t)
 }
 
 func intOrNil(v *int) any {

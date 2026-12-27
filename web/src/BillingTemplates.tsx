@@ -38,7 +38,7 @@ export default function BillingTemplates({ canManage, onChanged }: { canManage: 
 
   const explain = (err: unknown) => {
     if (err instanceof ApiError && err.code === 'template_taken') return t('Bu adla bir şablon zaten var.')
-    if (err instanceof ApiError && err.field === 'lines') return err.message.includes('final') ? t('Bir şablonda en fazla bir final hakediş olabilir.') : t('Satırların oranları toplamı %100’ü aşamaz.')
+    if (err instanceof ApiError && err.field === 'lines') return err.raw.includes('final') ? t('Bir şablonda en fazla bir final hakediş olabilir.') : t('Satırların oranları toplamı %100’ü aşamaz.')
     if (err instanceof ApiError && err.field?.endsWith('.percent')) return t('Oran 0’dan büyük ve en fazla 100 olmalı.')
     if (err instanceof ApiError && err.field?.endsWith('.position')) return t('Konum 0 (sözleşme başı) ile 100 (sözleşme sonu) arasında olmalı.')
     if (err instanceof ApiError && err.field?.endsWith('.name')) return t('Her satırın bir adı olmalı.')

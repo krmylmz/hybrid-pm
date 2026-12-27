@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type DragEvent } from 'react'
-import { api, type Board as BoardData, type BoardCard, type BoardColumn } from './api'
-import { t, colName } from './i18n'
+import { api, ITEM_TYPE_LABEL, type ItemType, type Board as BoardData, type BoardCard, type BoardColumn } from './api'
+import { t, locale, num, colName } from './i18n'
 
 type Lane = 'none' | 'assignee' | 'epic'
 const TYPE_ICON: Record<string, string> = { story: '📗', task: '☑️', bug: '🐞' }
@@ -52,7 +52,7 @@ export default function Board({ projectKey, canWrite, canManage, onOpen }: { pro
   if (!board) return error ? <p className="error" role="alert">{error}</p> : <p className="muted">{t('Yükleniyor…')}</p>
 
   const laneOf = (c: BoardCard) => (lane === 'assignee' ? (c.assignee ?? t('Atanmadı')) : lane === 'epic' ? (c.epic_title ?? t('Epic yok')) : '')
-  const lanes = lane === 'none' ? [''] : [...new Set(board.cards.map(laneOf))].sort((a, b) => a.localeCompare(b, 'tr'))
+  const lanes = lane === 'none' ? [''] : [...new Set(board.cards.map(laneOf))].sort((a, b) => a.localeCompare(b, locale))
   const sp = board.sprint
 
   return (
@@ -121,10 +121,10 @@ export default function Board({ projectKey, canWrite, canManage, onOpen }: { pro
                       </button>
                       {c.epic_title && lane !== 'epic' && <span className="bl-epic">{c.epic_title}</span>}
                       <div className="bd-meta">
-                        <span title={c.type}>{TYPE_ICON[c.type] ?? '•'}</span>
+                        <span title={ITEM_TYPE_LABEL[c.type as ItemType] ?? c.type}>{TYPE_ICON[c.type] ?? '•'}</span>
                         <span className="bl-key">{c.key}</span>
                         <span className="bd-who">{lane !== 'assignee' ? (c.assignee ?? '') : ''}</span>
-                        {c.remaining_hours !== null && <span className="muted">{c.remaining_hours}{' '}{t('sa')}</span>}
+                        {c.remaining_hours !== null && <span className="muted">{num(c.remaining_hours)}{' '}{t('sa')}</span>}
                         {c.story_points !== null && <span className="bl-points">{c.story_points}</span>}
                       </div>
                     </div>
@@ -186,7 +186,7 @@ function ColumnEditor({ cols, setCols, onSave }: { cols: BoardColumn[]; setCols:
                 </button>
               </td>
               <td>
-                <input aria-label={t('Ad')} value={c.name} onChange={(e) => set(i, { name: e.target.value })} />
+                <input aria-label={t('Ad')} value={colName(c.name)} onChange={(e) => set(i, { name: e.target.value })} />
               </td>
               <td>
                 <input aria-label={t('Durum kodu')} size={12} value={c.status} onChange={(e) => set(i, { status: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} />

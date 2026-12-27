@@ -1,19 +1,47 @@
 import { t, locale } from './i18n'
+import { serverText, worded } from './i18n/server'
+
 // Thin client for /api/v1. The session lives in an HttpOnly cookie, so
 // requests only need same-origin credentials and a JSON content type.
 
 export type ApiErrorBody = { error: { code: string; message: string; field?: string } }
 
+// message is worded in the reader's language (i18n/server.ts); raw is what
+// the server sent, for code that tells cases apart.
 export class ApiError extends Error {
   status: number
   code: string
   field?: string
+  raw: string
   constructor(status: number, body: ApiErrorBody | null) {
-    super(body?.error.message ?? `HTTP ${status}`)
+    super(body?.error ? serverText(body.error.message, body.error.field) : t('Sunucu yanıt veremedi (HTTP {status}). Lütfen biraz sonra tekrar deneyin.', { status }))
+    this.raw = body?.error?.message ?? ''
     this.status = status
-    this.code = body?.error.code ?? 'http_error'
-    this.field = body?.error.field
+    this.code = body?.error?.code ?? 'http_error'
+    this.field = body?.error?.field
   }
+}
+
+// request sends one call and reads the JSON answer; its warnings are worded
+// in the reader's language.
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  let res: Response
+  let text: string
+  try {
+    res = await fetch(`/api/v1${path}`, { credentials: 'same-origin', ...init })
+    text = await res.text()
+  } catch {
+    throw new Error(t('Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.'))
+  }
+  let data: unknown = null
+  try {
+    if (text) data = JSON.parse(text, text.includes('"warnings":["') ? worded : undefined)
+  } catch {
+    // Not the API's answer, e.g. a proxy's error page.
+    throw new ApiError(res.status, null)
+  }
+  if (!res.ok) throw new ApiError(res.status, data as ApiErrorBody | null)
+  return data as T
 }
 
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -21,16 +49,11 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   // a body still says it is JSON and sends an empty object.
   const write = method === 'POST' || method === 'PUT' || method === 'PATCH'
   if (write && body === undefined) body = {}
-  const res = await fetch(`/api/v1${path}`, {
+  return request<T>(path, {
     method,
-    credentials: 'same-origin',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  const text = await res.text()
-  const data: unknown = text ? JSON.parse(text) : null
-  if (!res.ok) throw new ApiError(res.status, data as ApiErrorBody | null)
-  return data as T
 }
 
 export type User = { id: string; email: string; display_name: string; role: string; locale?: string }
@@ -493,6 +516,7 @@ export type BacklogItem = {
   type: ItemType
   title: string
   status: string
+  status_name: string
   priority: number
   story_points: number | null
   estimate_hours: number | null
@@ -556,16 +580,11 @@ export type Activity = { at: string; actor: string | null; entity: string; actio
 
 // upload sends a file as the raw body (the API's one non-JSON write).
 export async function upload<T>(path: string, file: File): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+  return request<T>(path, {
     method: 'POST',
-    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-File-Type': file.type || 'application/octet-stream' },
     body: file,
   })
-  const text = await res.text()
-  const data = text ? JSON.parse(text) : null
-  if (!res.ok) throw new ApiError(res.status, data)
-  return data as T
 }
 
 // My work (FR-502): the caller's items across projects.
@@ -578,6 +597,7 @@ export type MyWorkItem = {
   project_key: string
   project_name: string
   status: string
+  status_name: string
   done: boolean
   priority: number
   start_date: string | null
