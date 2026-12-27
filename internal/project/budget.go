@@ -22,7 +22,8 @@ import (
 //     (travel, licences, subcontracting) have an amount only.
 //   - Planned = planned labor cost and hours of the current plan (FR-603).
 //   - Actual = approved time: hours, and the cost snapshotted on each entry.
-//     Direct expenses (FR-605) do not exist yet, so actual expense is 0.
+//     Actual expense = the project's other actual costs (cost_entry, ADR
+//     0045 and 0050); a travel cost of a trip on a work item counts there.
 //   - Everything is shown in the project currency. A line in another
 //     currency is converted with the manual FX rate on or before the "as of"
 //     day (today); time at the rate on or before its entry day. A missing FX
@@ -37,7 +38,8 @@ type BudgetLine struct {
 	WorkItemID    *string   `json:"work_item_id"` // nil: the whole project
 	WorkItemKey   *string   `json:"work_item_key"`
 	WorkItemTitle *string   `json:"work_item_title"`
-	Category      string    `json:"category"` // labor, expense
+	Category      string    `json:"category"`    // labor, expense
+	TravelKind    *string   `json:"travel_kind"` // expense lines of the travel budget (TravelKinds)
 	Label         string    `json:"label"`
 	Amount        float64   `json:"amount"`
 	Hours         *float64  `json:"hours"` // labor only
@@ -47,23 +49,25 @@ type BudgetLine struct {
 }
 
 type BudgetLineCreate struct {
-	WorkItem *string  `json:"work_item"` // id or key; nil = project level
-	Category string   `json:"category"`
-	Label    string   `json:"label"`
-	Amount   *float64 `json:"amount"`
-	Hours    *float64 `json:"hours"`
-	Currency string   `json:"currency"` // default: the project currency
-	Note     *string  `json:"note"`
+	WorkItem   *string  `json:"work_item"` // id or key; nil = project level
+	Category   string   `json:"category"`
+	TravelKind *string  `json:"travel_kind"`
+	Label      string   `json:"label"`
+	Amount     *float64 `json:"amount"`
+	Hours      *float64 `json:"hours"`
+	Currency   string   `json:"currency"` // default: the project currency
+	Note       *string  `json:"note"`
 }
 
 type BudgetLinePatch struct {
-	WorkItem Opt[string]  `json:"work_item"`
-	Category Opt[string]  `json:"category"`
-	Label    Opt[string]  `json:"label"`
-	Amount   Opt[float64] `json:"amount"`
-	Hours    Opt[float64] `json:"hours"`
-	Currency Opt[string]  `json:"currency"`
-	Note     Opt[string]  `json:"note"`
+	WorkItem   Opt[string]  `json:"work_item"`
+	Category   Opt[string]  `json:"category"`
+	TravelKind Opt[string]  `json:"travel_kind"`
+	Label      Opt[string]  `json:"label"`
+	Amount     Opt[float64] `json:"amount"`
+	Hours      Opt[float64] `json:"hours"`
+	Currency   Opt[string]  `json:"currency"`
+	Note       Opt[string]  `json:"note"`
 }
 
 // BudgetSettings are a project's variance thresholds in percent of budget.
@@ -83,7 +87,7 @@ type BudgetFigures struct {
 	PlannedHours     float64  `json:"planned_hours"`
 	ActualCost       float64  `json:"actual_cost"`
 	ActualHours      float64  `json:"actual_hours"`
-	ActualExpense    float64  `json:"actual_expense"` // 0 until direct expenses (FR-605)
+	ActualExpense    float64  `json:"actual_expense"` // other actual costs (cost_entry)
 	Remaining        float64  `json:"remaining"`      // budget - actual
 	PlanVariance     float64  `json:"plan_variance"`  // budget - planned (negative: over budget)
 	PlannedPct       *float64 `json:"planned_pct"`    // planned labor cost / labor budget
@@ -108,14 +112,15 @@ type BudgetRow struct {
 
 // ProjectBudget is a project's budget lines and the comparison.
 type ProjectBudget struct {
-	ProjectKey string        `json:"project_key"`
-	Currency   string        `json:"currency"`
-	AsOf       string        `json:"as_of"`
-	WarnPct    int           `json:"warn_pct"`
-	AlertPct   int           `json:"alert_pct"`
-	Lines      []BudgetLine  `json:"lines"`
-	Total      BudgetFigures `json:"total"`
-	Items      []BudgetRow   `json:"items"`
+	ProjectKey string         `json:"project_key"`
+	Currency   string         `json:"currency"`
+	AsOf       string         `json:"as_of"`
+	WarnPct    int            `json:"warn_pct"`
+	AlertPct   int            `json:"alert_pct"`
+	Lines      []BudgetLine   `json:"lines"`
+	Total      BudgetFigures  `json:"total"`
+	Items      []BudgetRow    `json:"items"`
+	Travel     *TravelSummary `json:"travel"` // nil: no travel budget, trips or costs
 	// Complete is false when an amount was left out for a missing FX rate
 	// or a cost rate (planned or actual).
 	Complete bool     `json:"complete"`
@@ -130,11 +135,13 @@ type budgetLineIn struct {
 	hours    float64
 }
 
-// actualIn is approved time on one item, project currency.
+// actualIn is approved time or another actual cost on one item ("" =
+// project level), project currency.
 type actualIn struct {
-	itemID string
-	hours  float64
-	cost   float64
+	itemID  string
+	hours   float64
+	cost    float64
+	expense float64
 }
 
 func pct(a, b float64) *float64 {
@@ -226,9 +233,11 @@ func computeBudget(items []WorkItem, costs ProjectCosts, lines []budgetLineIn, a
 	for _, ac := range actuals {
 		total.ActualHours += ac.hours
 		total.ActualCost += ac.cost
+		total.ActualExpense += ac.expense
 		if i, ok := idx[ac.itemID]; ok {
 			figs[i].ActualHours += ac.hours
 			figs[i].ActualCost += ac.cost
+			figs[i].ActualExpense += ac.expense
 		}
 	}
 	// Planned figures already include the subtree.
@@ -247,6 +256,7 @@ func computeBudget(items []WorkItem, costs ProjectCosts, lines []budgetLineIn, a
 				pf.ExpenseBudget += f.ExpenseBudget
 				pf.ActualHours += f.ActualHours
 				pf.ActualCost += f.ActualCost
+				pf.ActualExpense += f.ActualExpense
 				budgeted[j] = budgeted[j] || budgeted[i]
 			}
 		}
@@ -267,14 +277,14 @@ func computeBudget(items []WorkItem, costs ProjectCosts, lines []budgetLineIn, a
 }
 
 const budgetLineCols = `b.id, b.work_item_id, CASE WHEN w.id IS NULL THEN NULL ELSE p.key || '-' || w.seq END, w.title,
-	b.category, b.label, b.amount::float8, b.hours::float8, b.currency, b.note, b.updated_at`
+	b.category, b.travel_kind, b.label, b.amount::float8, b.hours::float8, b.currency, b.note, b.updated_at`
 
 const budgetLineFrom = ` FROM budget_line b JOIN project p ON p.id = b.project_id
 	LEFT JOIN work_item w ON w.id = b.work_item_id AND w.deleted_at IS NULL`
 
 func scanBudgetLine(row pgx.Row) (BudgetLine, error) {
 	var l BudgetLine
-	err := row.Scan(&l.ID, &l.WorkItemID, &l.WorkItemKey, &l.WorkItemTitle, &l.Category, &l.Label,
+	err := row.Scan(&l.ID, &l.WorkItemID, &l.WorkItemKey, &l.WorkItemTitle, &l.Category, &l.TravelKind, &l.Label,
 		&l.Amount, &l.Hours, &l.Currency, &l.Note, &l.UpdatedAt)
 	return l, err
 }
@@ -290,7 +300,7 @@ func getBudgetLine(ctx context.Context, tx pgx.Tx, id string, forUpdate bool) (B
 	}
 	var l BudgetLine
 	var projectID string
-	err := tx.QueryRow(ctx, q, id).Scan(&l.ID, &l.WorkItemID, &l.WorkItemKey, &l.WorkItemTitle, &l.Category, &l.Label,
+	err := tx.QueryRow(ctx, q, id).Scan(&l.ID, &l.WorkItemID, &l.WorkItemKey, &l.WorkItemTitle, &l.Category, &l.TravelKind, &l.Label,
 		&l.Amount, &l.Hours, &l.Currency, &l.Note, &l.UpdatedAt, &projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, "", apperr.NotFound("budget line")
@@ -411,6 +421,18 @@ func (s *Service) ProjectBudget(ctx context.Context, a Actor, projectKey string)
 			out.Complete = false
 			out.Warnings = append(out.Warnings, warn...)
 		}
+		tr, err := loadTravel(ctx, tx, p, conv, out.Lines, asOf, out.WarnPct, out.AlertPct)
+		if err != nil {
+			return err
+		}
+		actuals = append(actuals, tr.expenses...)
+		if len(tr.costWarnings) > 0 {
+			out.Complete = false
+			out.Warnings = append(out.Warnings, tr.costWarnings...)
+		}
+		if tr.used() {
+			out.Travel = &tr.TravelSummary
+		}
 		items, err := loadTree(ctx, tx, p.ID)
 		if err != nil {
 			return err
@@ -489,6 +511,11 @@ func (s *Service) CreateBudgetLine(ctx context.Context, a Actor, projectKey stri
 			return BudgetLine{}, err
 		}
 	}
+	if in.TravelKind != nil {
+		if err := checkLineTravel(in.Category, *in.TravelKind); err != nil {
+			return BudgetLine{}, err
+		}
+	}
 	if in.Currency != "" && !currencyRe.MatchString(in.Currency) {
 		return BudgetLine{}, apperr.Invalid("currency", "must be an ISO 4217 code such as EUR")
 	}
@@ -515,9 +542,9 @@ func (s *Service) CreateBudgetLine(ctx context.Context, a Actor, projectKey stri
 		}
 		var id string
 		if err := tx.QueryRow(ctx, `INSERT INTO budget_line (tenant_id, project_id, work_item_id, category, label,
-				amount, hours, currency, note)
-			VALUES (app.current_tenant(), $1, $2, $3, $4, round($5::numeric, 2), round($6::numeric, 2), $7, $8) RETURNING id`,
-			p.ID, itemID, in.Category, label, *in.Amount, in.Hours, cur, nullIfBlank(in.Note)).Scan(&id); err != nil {
+				amount, hours, currency, note, travel_kind)
+			VALUES (app.current_tenant(), $1, $2, $3, $4, round($5::numeric, 2), round($6::numeric, 2), $7, $8, $9) RETURNING id`,
+			p.ID, itemID, in.Category, label, *in.Amount, in.Hours, cur, nullIfBlank(in.Note), in.TravelKind).Scan(&id); err != nil {
 			return mapDBError(err)
 		}
 		if l, _, err = getBudgetLine(ctx, tx, id, false); err != nil {
@@ -547,6 +574,14 @@ func (s *Service) UpdateBudgetLine(ctx context.Context, a Actor, id string, in B
 			}
 			category = in.Category.V
 			u.set("category", "", category)
+		}
+		if in.TravelKind.Set && in.TravelKind.Valid {
+			if err := checkLineTravel(category, in.TravelKind.V); err != nil {
+				return err
+			}
+			u.set("travel_kind", "", in.TravelKind.V)
+		} else if in.TravelKind.Set || category != "expense" {
+			u.set("travel_kind", "::text", nil)
 		}
 		if in.Label.Set {
 			label, err := validBudgetLabel(in.Label.V)

@@ -115,6 +115,12 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   trigger `HP002` → 409 `billing_closed`), never reopened. Web project tab "Hakediş" (`Billing.tsx`).
   Templates (ADR 0048): `billing_template` lines (kind, %, position in contract period, ± days), `billingtemplate.go`,
   apply = `POST /projects/{key}/billing-templates/{id}/apply {replace}`; web `BillingTemplates.tsx`.
+- `internal/project/trip.go` + `travelreport.go` — business trips (ADR 0052): `trip` → `trip_traveller` (draft → pending →
+  accepted → active → done / cancelled; decline = back to draft with a reason) → `trip_cost` estimates. Travel budget =
+  `budget_line.travel_kind` (six `TravelKinds`), actuals = `cost_entry` with `travel_kind` + `trip_traveller_id`; pure
+  `computeTravel` (actual, reserved = active, queued = pending/accepted, remaining) and `computeTravelDays`
+  (`project.travel_days`). Moving dates or place of an answered plan asks the person again. Over budget only warns.
+  Permission `tab.travel`; web `Travel.tsx` (project tab), `MyTrips.tsx` (İşlerim), `reports/TravelReport.tsx`, words in `travelText.ts`.
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.

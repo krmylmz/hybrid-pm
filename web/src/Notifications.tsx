@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, NOTIFICATION_LABEL, type AppNotification, type NotificationPage, type Project } from './api'
 import WorkItemPanel from './WorkItemPanel'
-import { goTo } from './nav'
+import { goProject, goTo } from './nav'
 import { t, locale } from './i18n'
 import { noteText } from './noteText'
 
@@ -58,6 +58,17 @@ export default function Notifications() {
     if (n.kind === 'time_submitted' || n.kind === 'time_approved' || n.kind === 'time_rejected') {
       setOpen(false)
       goTo(n.kind === 'time_submitted' ? 'approvals' : 'sheet')
+      return
+    }
+    // Trips: the traveller answers in İşlerim, managers see the answer in the project.
+    if (n.kind === 'trip_proposed' || n.kind === 'trip_activated' || n.kind === 'trip_cancelled') {
+      setOpen(false)
+      goTo('trips')
+      return
+    }
+    if ((n.kind === 'trip_accepted' || n.kind === 'trip_declined') && n.project_key) {
+      setOpen(false)
+      goProject({ key: n.project_key, tab: 'travel' })
       return
     }
     if (!n.work_item_key || !n.project_key) return

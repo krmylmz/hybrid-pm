@@ -109,6 +109,8 @@ func renderNote(locale, kind, title string, body *string, params map[string]any)
 		if kind == "time_submitted" {
 			title = pStr(params, "who") + " · " + pStr(params, "project") + " · " + noteDate(locale, pStr(params, "from")) + "–" + noteDate(locale, pStr(params, "to"))
 		}
+	case "trip_proposed", "trip_accepted", "trip_activated", "trip_cancelled":
+		out = pStr(params, "place") + " · " + noteDate(locale, pStr(params, "from")) + "–" + noteDate(locale, pStr(params, "to"))
 	case "time_rejected":
 		title = pStr(params, "item") + " · " + noteDate(locale, pStr(params, "date"))
 		return title, body // the body is the approver's reason

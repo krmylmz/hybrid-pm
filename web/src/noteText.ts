@@ -43,6 +43,11 @@ export function noteText(x: AppNotification): { title: string; body: string } {
       }
     case 'time_approved':
       return { title: x.title, body: t('{n} kayıt · {hours} saat', { n: n(p, 'entries'), hours: num(n(p, 'hours')) }) }
+    case 'trip_proposed':
+    case 'trip_accepted':
+    case 'trip_activated':
+    case 'trip_cancelled':
+      return { title: x.title, body: `${s(p, 'place')} · ${dmy(s(p, 'from'))}–${dmy(s(p, 'to'))}` }
     case 'time_rejected':
       return { title: `${s(p, 'item')} · ${dmy(s(p, 'date'))}`, body: x.body ?? '' }
   }

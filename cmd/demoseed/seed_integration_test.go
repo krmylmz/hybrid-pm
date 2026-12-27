@@ -59,9 +59,13 @@ func TestSeed(t *testing.T) {
 		`select count(*) from app_user where status = 'disabled'`:    1,
 		`select count(*) from notification where read_at is null`:    20,
 		`select count(*) from dependency d join work_item a on a.id = d.predecessor_id join work_item b on b.id = d.successor_id where a.project_id <> b.project_id`: 2,
-		`select count(*) from project_block`:  1,
-		`select count(*) from resource_leave`: 5,
-		`select count(*) from api_token`:      3,
+		`select count(*) from trip`:                                           6,
+		`select count(*) from budget_line where travel_kind is not null`:      13,
+		`select count(*) from cost_entry where trip_traveller_id is not null`: 15,
+		`select count(distinct status) from trip_traveller`:                   5,
+		`select count(*) from project_block`:                                  1,
+		`select count(*) from resource_leave`:                                 5,
+		`select count(*) from api_token`:                                      3,
 	}
 	err = db.InTenant(ctx, pool, s.tenantID, func(tx pgx.Tx) error {
 		for q, min := range atLeast {

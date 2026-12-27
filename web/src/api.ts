@@ -380,6 +380,7 @@ export type BudgetLine = {
   work_item_key: string | null
   work_item_title: string | null
   category: 'labor' | 'expense'
+  travel_kind: TravelKind | null
   label: string
   amount: number
   hours: number | null
@@ -416,6 +417,7 @@ export type ProjectBudget = {
   lines: BudgetLine[]
   total: BudgetFigures
   items: BudgetRow[]
+  travel: TravelSummary | null
   complete: boolean
   warnings?: string[]
 }
@@ -639,7 +641,7 @@ export type EffortReport = {
 }
 
 // Notifications (FR-901..FR-903).
-export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold' | 'help_raised' | 'help_taken' | 'help_resolved'
+export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold' | 'help_raised' | 'help_taken' | 'help_resolved' | 'trip_proposed' | 'trip_accepted' | 'trip_declined' | 'trip_activated' | 'trip_cancelled'
 export type AppNotification = {
   id: string
   kind: NotificationKind
@@ -671,6 +673,11 @@ export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   help_raised: t('Yardım istendi'),
   help_taken: t('Yardım talebiniz üstlenildi'),
   help_resolved: t('Yardım talebi çözüldü'),
+  trip_proposed: t('Seyahat planı yanıtınızı bekliyor'),
+  trip_accepted: t('Seyahat kabul edildi'),
+  trip_declined: t('Seyahat reddedildi'),
+  trip_activated: t('Seyahatiniz aktifleşti'),
+  trip_cancelled: t('Seyahatiniz iptal edildi'),
 }
 
 // API tokens and service accounts (FR-1002).
@@ -738,3 +745,57 @@ export type Billing = { id: string; seq: number; name: string; kind: BillingKind
 export type CostCategory = 'license' | 'hardware' | 'travel' | 'subcontract' | 'other'
 export type CostEntry = { id: string; date: string; category: CostCategory; description: string; amount: number; currency: string; created_by: string | null; created_at: string; locked: boolean }
 export type ProjectBilling = { project_key: string; contract: Contract | null; billings: Billing[]; today: BillingFigures | null; billed_until: string | null; percent_sum: number; costs: CostEntry[]; can_manage: boolean; can_approve: boolean }
+
+// Business trips and the travel budget (ADR 0052).
+export type TravelKind = 'ticket' | 'accommodation' | 'per_diem' | 'vehicle' | 'visa' | 'other'
+export type TravelFigures = { kind: TravelKind | ''; budget: number; actual: number; reserved: number; queued: number; remaining: number; level: BudgetLevel }
+export type TravelDays = { budget: number | null; used: number; reserved: number; queued: number; remaining: number | null }
+export type TravelSummary = { currency: string; as_of: string; kinds: TravelFigures[]; total: TravelFigures; days: TravelDays; missing_fx: string[] }
+export type TripStatus = 'draft' | 'pending' | 'accepted' | 'active' | 'done' | 'cancelled'
+export type TripCost = { kind: TravelKind; quantity: number; unit_amount: number; currency: string }
+export type TripTraveller = {
+  id: string
+  resource_id: string
+  user_id: string | null
+  name: string
+  start_date: string
+  end_date: string
+  days: number
+  status: TripStatus
+  decline_reason: string | null
+  responded_at: string | null
+  activated_at: string | null
+  costs: TripCost[]
+  expenses: { id: string; date: string; kind: TravelKind; description: string; amount: number; currency: string; locked: boolean }[]
+  estimate: number
+  actual: number
+  conflicts: { kind: 'leave' | 'trip'; start_date: string; end_date: string }[]
+  over_budget: TravelKind[]
+}
+export type Trip = {
+  id: string
+  project_key: string
+  project_name: string
+  currency: string
+  work_item_id: string | null
+  work_item_key: string | null
+  work_item_title: string | null
+  purpose: string
+  city: string
+  country: string
+  note: string | null
+  created_by: string | null
+  travellers: TripTraveller[]
+}
+export type ProjectTravel = TravelSummary & { project_key: string; trips: Trip[] }
+export type TravelReport = {
+  as_of: string
+  currency: string
+  projects: (TravelSummary & { project_key: string; project_name: string; reporting: TravelFigures | null })[]
+  kinds: TravelFigures[]
+  total: TravelFigures
+  days: TravelDays
+  trips: { project_key: string; name: string; purpose: string; city: string; country: string; start_date: string; end_date: string; days: number; status: TripStatus; estimate: number; actual: number; currency: string }[]
+  missing_fx: string[]
+  truncated: boolean
+}

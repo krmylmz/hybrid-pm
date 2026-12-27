@@ -28,6 +28,7 @@ const (
 	TabBudget  Key = "tab.budget"  // Bütçe
 	TabCosts   Key = "tab.costs"   // Maliyet + Kazanılmış değer
 	TabBilling Key = "tab.billing" // Hakediş
+	TabTravel  Key = "tab.travel"  // Seyahat
 )
 
 // Functions.
@@ -70,7 +71,7 @@ var Catalog = []Def{
 	{ScreenMyWork, "screens"}, {ScreenPortfolio, "screens"}, {ScreenHelp, "screens"},
 	{ScreenCalendar, "screens"}, {ScreenResources, "screens"}, {ScreenReports, "screens"},
 	{DataWrite, "projects"}, {ProjectCreate, "projects"}, {ProjectAll, "projects"},
-	{TabBudget, "projects"}, {TabCosts, "projects"}, {TabBilling, "projects"},
+	{TabBudget, "projects"}, {TabCosts, "projects"}, {TabBilling, "projects"}, {TabTravel, "projects"},
 	{UsersView, "people"}, {UsersManage, "people"}, {RolesManage, "people"}, {TokensAll, "people"},
 	{ResourcesManage, "people"}, {CalendarsManage, "people"}, {PortfoliosManage, "people"}, {FXManage, "people"},
 	{TimeLog, "time"}, {TimeApproveAll, "time"}, {TimeSelfApprove, "time"}, {OvertimeApprove, "time"},
@@ -100,7 +101,7 @@ type Preset struct {
 }
 
 var screens = []Key{ScreenMyWork, ScreenPortfolio, ScreenHelp, ScreenCalendar, ScreenResources, ScreenReports}
-var tabs = []Key{TabBudget, TabCosts, TabBilling}
+var tabs = []Key{TabBudget, TabCosts, TabBilling, TabTravel}
 
 func join(parts ...[]Key) []Key { return slices.Concat(parts...) }
 

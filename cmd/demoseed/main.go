@@ -3,7 +3,7 @@
 // CSV, 4 hybrid projects built through the API (plus an archived one),
 // people, roles, rates, FX, calendars, leave, months of time entries with
 // approvals, month-end close, overtime, budgets, baselines, earned value,
-// sprints, hakediş, comments and help requests.
+// sprints, hakediş, business trips, comments and help requests.
 //
 // Everything goes through the real HTTP API in-process (same validation,
 // hooks and audit as the web app). Only history that the API can record
