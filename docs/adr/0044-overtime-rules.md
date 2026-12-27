@@ -32,3 +32,5 @@ hours red.
 - Policy changes apply to entries written afterwards; existing entries are
   not re-split until their day is written again (no back-pricing).
 - Leave days are not treated specially; weekly limits are not modelled.
+
+> Update (ADR 0055): `overtime_approval` is gone; who approves overtime is an approval rule.

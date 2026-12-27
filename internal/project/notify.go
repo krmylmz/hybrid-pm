@@ -19,13 +19,15 @@ import (
 // NotificationKinds lists every kind in display order.
 var NotificationKinds = []string{"mention", "assigned", "comment", "status", "time_submitted", "time_approved", "time_rejected",
 	"deadline_soon", "milestone_soon", "budget_threshold", "help_raised", "help_taken", "help_resolved", "help_comment",
-	"trip_proposed", "trip_accepted", "trip_declined", "trip_activated", "trip_cancelled"}
+	"trip_proposed", "trip_accepted", "trip_declined", "trip_activated", "trip_cancelled",
+	"budget_requested", "budget_approved", "budget_rejected", "billing_due"}
 
 // emailByDefault: kinds that go out by e-mail when the user has no
 // preference row. Chatty kinds (comment, status) stay in the app.
 var emailByDefault = map[string]bool{"mention": true, "assigned": true, "time_rejected": true, "time_submitted": true,
 	"deadline_soon": true, "milestone_soon": true, "budget_threshold": true, "help_raised": true,
-	"trip_proposed": true, "trip_declined": true, "trip_activated": true, "trip_cancelled": true}
+	"trip_proposed": true, "trip_declined": true, "trip_activated": true, "trip_cancelled": true,
+	"budget_requested": true, "budget_rejected": true, "billing_due": true}
 
 // Notification is one entry of a user's notification center.
 type Notification struct {
@@ -84,6 +86,9 @@ type note struct {
 	projectID string
 	itemID    string
 	dedupe    string // optional: one notification per user and key
+	// approver: the recipients decide a step of the project, so they are told
+	// although they may not see the project itself (ADR 0055).
+	approver bool
 }
 
 // itemNote starts a note about a work item.
@@ -128,10 +133,10 @@ func notify(ctx context.Context, tx pgx.Tx, a Actor, users []string, n note) err
 		LEFT JOIN notification_pref p ON p.user_id = u.id AND p.kind = $2
 		WHERE u.id = ANY($1::uuid[]) AND u.status = 'active' AND u.kind = 'human'
 			AND (coalesce(p.in_app, true) OR coalesce(p.email, $8))
-			AND ($5::uuid IS NULL OR app.project_visible($5, u.id))
+			AND ($5::uuid IS NULL OR app.project_visible($5, u.id) OR ($11 AND NOT app.project_blocked($5, u.id)))
 		ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
 		users, n.kind, n.title, n.body, nilIfEmpty(n.projectID), nilIfEmpty(n.itemID), nilIfEmpty(a.UserID),
-		emailByDefault[n.kind], nilIfEmpty(n.dedupe), n.params)
+		emailByDefault[n.kind], nilIfEmpty(n.dedupe), n.params, n.approver)
 	return err
 }
 

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { can, api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type Me, type ProjectApprovers, type TimeEntry, type TimePolicy, type Timesheet as Sheet, type TimesheetRow } from './api'
+import { api, ApiError, money, TIME_STATUS_LABELS, type LoggableItem, type ProjectApprovers, type TimeEntry, type Timesheet as Sheet, type TimesheetRow } from './api'
 import ItemPicker from './ItemPicker'
 import { t, locale, dmy } from './i18n'
 
 // Weekly timesheet (FR-503, FR-505..507, ADR 0017). People log hours per
 // work item and day, update the remaining work, and send the week for
-// approval. The sheet names who approves each project: its project managers,
-// else admins and the PMO; they get a notification and decide on the
-// "Onaylar" tab. Approved time is locked and is the actual cost (AC).
+// approval. The sheet names who approves each project by its approval rules
+// (ADR 0055); they get a notification and decide on the "Onaylar" tab. Approved time is locked and is the actual cost (AC).
 
 const DAYS = [t('Pzt'), t('Sal'), t('Çar'), t('Per'), t('Cum'), t('Cmt'), t('Paz')]
 
@@ -98,7 +97,7 @@ export default function Timesheet() {
     setMsg(null)
     try {
       const r = await api<{ submitted: number; approvers: ProjectApprovers[] }>('POST', '/timesheet/submit', { week: start })
-      const to = r.approvers.map((a) => `${a.project_key}: ${who(a)}`).join('; ')
+      const to = distinct(r.approvers).map((a) => `${label(a)}: ${who(a)}`).join('; ')
       setMsg({ ok: true, text: r.submitted ? t('{submitted} kayıt onaya gönderildi → {to}. Onaylayanlara bildirim gitti.', { submitted: r.submitted, to }) : t('Gönderilecek taslak kayıt yok.') })
       load()
     } catch (err) {
@@ -109,7 +108,7 @@ export default function Timesheet() {
   }
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
-  const approvers = new Map((sheet?.approvers ?? []).map((a) => [a.project_key, a]))
+  const approvers = new Map((sheet?.approvers ?? []).map((a) => [`${a.project_key}/${a.step}`, a]))
   const shown = new Set(rows.map((r) => r.work_item_id))
   const open = sheet ? sheet.draft + sheet.rejected : 0
 
@@ -147,16 +146,16 @@ export default function Timesheet() {
       {sheet && sheet.approvers.length > 0 && (
         <p className="small muted ts-approvers">
           {t('Onaya kime gider:')}{' '}
-          {sheet.approvers.map((a, i) => (
-            <span key={a.project_key}>
+          {distinct(sheet.approvers).map((a, i) => (
+            <span key={`${a.project_key}/${a.step}`}>
               {i > 0 && ' · '}
-              <strong>{a.project_key}</strong> {who(a)}
+              <strong>{label(a)}</strong> {who(a)}
             </span>
           ))}
         </p>
       )}
-      {sheet && sheet.closed.some(Boolean) && (
-        <p className="small muted ts-approvers">🔒 {t('Kilitli günler kapanmış bir aya ait: bu günlere zaman girilemez, değiştirilemez ve onaylanamaz. Düzeltme gerekirse yöneticiden ayı yeniden açmasını isteyin.')}</p>
+      {sheet && (sheet.closed.some(Boolean) || rows.some((r) => r.closed?.some(Boolean))) && (
+        <p className="small muted ts-approvers">🔒 {t('Kilitli günler kurum ya da proje için kapanmış bir aya ait: bu günlere zaman girilemez, değiştirilemez ve onaylanamaz. Düzeltme gerekirse yöneticiden ayı yeniden açmasını isteyin.')}</p>
       )}
       {sheet === null ? (
         <p className="muted">{t('Yükleniyor…')}</p>
@@ -198,9 +197,10 @@ export default function Timesheet() {
                     </td>
                     {days.map((d, i) => {
                       const es = row.entries.filter((e) => e.date === d)
+                      const shut = row.closed?.[i] ?? sheet.closed[i]
                       return (
-                        <td key={d} className={sheet.closed[i] ? 'num ts-closed' : 'num'}>
-                          <Cell row={row} day={d} entries={es} closed={sheet.closed[i] || (!!row.billed_until && d <= row.billed_until)} approver={approvers.get(row.project_key)} onCommit={(entry, v) => setCell(row, d, entry, v)} />
+                        <td key={d} className={shut ? 'num ts-closed' : 'num'}>
+                          <Cell row={row} day={d} entries={es} closed={shut || (!!row.billed_until && d <= row.billed_until)} approver={approvers.get(`${row.project_key}/${es[0]?.overtime_hours > 0 ? 'overtime' : 'time'}`)} onCommit={(entry, v) => setCell(row, d, entry, v)} />
                         </td>
                       )
                     })}
@@ -265,11 +265,18 @@ export default function Timesheet() {
   )
 }
 
-// who names a project's approvers ("Ayşe, Mehmet" or "admins / PMO: …").
+// who names a project's approvers ("Ayşe, Mehmet", or those with the
+// organization-wide permission when the rule's own approvers cannot).
 function who(a: ProjectApprovers): string {
   if (a.names.length === 0) return t('yönetici / PMO')
-  return a.fallback ? t('proje yöneticisi yok, yönetici / PMO: {names}', { names: a.names.join(', ') }) : a.names.join(', ')
+  return a.fallback ? t('kuraldaki onaylayan yok, yetkili: {names}', { names: a.names.join(', ') }) : a.names.join(', ')
 }
+
+const label = (a: ProjectApprovers) => (a.step === 'overtime' ? t('{key} (fazla mesai)', { key: a.project_key }) : a.project_key)
+
+// distinct drops a project's overtime approvers when they are the time approvers.
+const distinct = (list: ProjectApprovers[]) =>
+  list.filter((a) => a.step === 'time' || !list.some((b) => b.step === 'time' && b.project_key === a.project_key && b.names.join() === a.names.join()))
 
 // One day of one item. Several entries on the same day show as a read-only sum.
 function Cell({ row, day, entries, closed, approver, onCommit }: { row: TimesheetRow; day: string; entries: TimeEntry[]; closed: boolean; approver?: ProjectApprovers; onCommit: (e: TimeEntry | undefined, v: string) => Promise<boolean> }) {
@@ -307,17 +314,11 @@ function Cell({ row, day, entries, closed, approver, onCommit }: { row: Timeshee
 
 // Entries waiting for the caller's decision, grouped by person ("Onaylar"
 // tab of İşlerim; approvers also get a notification when time is submitted).
-export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) {
+export function Approvals({ onDecided }: { onDecided: () => void }) {
   const [items, setItems] = useState<TimeEntry[] | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [note, setNote] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const [policy, setPolicy] = useState<TimePolicy | null>(null)
-  useEffect(() => {
-    api<TimePolicy>('GET', '/time-policy')
-      .then(setPolicy)
-      .catch(() => undefined)
-  }, [])
 
   const load = useCallback(() => {
     api<{ items: TimeEntry[] }>('GET', '/time-approvals')
@@ -330,7 +331,6 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
   useEffect(load, [load])
 
   if (items === null) return <p className="muted">{t('Yükleniyor…')}</p>
-  const manager = can(me, 'time.approve_all')
 
   async function decide(action: 'approve' | 'reject') {
     setMsg(null)
@@ -352,24 +352,21 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
   }
   const people = [...new Set(items.map((e) => e.resource))]
   const total = items.filter((e) => picked.has(e.id)).reduce((s, e) => s + e.hours, 0)
-  // Overtime approved by admins / PMO only (policy, ADR 0044).
-  const otLocked = (e: TimeEntry) => e.overtime_hours > 0 && policy?.overtime_approval === 'admin_pmo' && !manager
-  const pickedLocked = items.some((e) => picked.has(e.id) && otLocked(e))
 
   return (
     <section className="panel">
-      <h2>{t('Onay bekleyen zaman')}</h2>
+      <h3>{t('Onay bekleyen zaman')}</h3>
       {msg && (
         <p className={msg.ok ? 'info' : 'error'} role={msg.ok ? 'status' : 'alert'}>
           {msg.text}
         </p>
       )}
       {items.length === 0 ? (
-        <p className="muted">{manager ? t('Onayınızı bekleyen kayıt yok.') : t('Onayınızı bekleyen kayıt yok. Yöneticisi olduğunuz projelerde gönderilen zaman burada görünür.')}</p>
+        <p className="muted">{t('Onayınızı bekleyen zaman kaydı yok.')}</p>
       ) : (
         <>
           <div className="inline-form">
-            <button className="primary" disabled={picked.size === 0 || pickedLocked} title={pickedLocked ? t('Fazla mesaili kayıtları yalnızca yönetici ya da PMO onaylar.') : undefined} onClick={() => void decide('approve')}>
+            <button className="primary" disabled={picked.size === 0} onClick={() => void decide('approve')}>
               {t('Seçilenleri onayla')}
             </button>
             <input aria-label={t('Ret gerekçesi')} placeholder={t('Ret gerekçesi')} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -377,7 +374,6 @@ export function Approvals({ me, onDecided }: { me: Me; onDecided: () => void }) 
               {t('Reddet')}
             </button>
             <span className="muted small">{picked.size ? t('{size} kayıt, {total} saat seçili', { size: picked.size, total: hours(total) }) : ''}</span>
-            {pickedLocked && <span className="small ts-ot-text">{t('Fazla mesaili kayıtları yalnızca yönetici ya da PMO onaylar; bunları reddedebilir ya da seçimden çıkarabilirsiniz.')}</span>}
           </div>
           <table className="grid">
             <thead>

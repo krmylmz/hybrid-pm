@@ -10,13 +10,14 @@ import PerDiem from './PerDiem'
 import { ThemePicker } from './theme'
 import Language from './Language'
 import TimePeriods from './TimePeriods'
+import ApprovalRules from './ApprovalRules'
 import { t } from './i18n'
 
 // Settings (FR-101, FR-105, FR-606, FR-902, FR-1002, FR-1102): a left-hand
 // menu of sections, personal ones first, then the organisation's. The open
 // section is remembered per browser.
 
-type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'roles' | 'fx' | 'time' | 'billing' | 'perdiem'
+type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'roles' | 'approvals' | 'fx' | 'time' | 'billing' | 'perdiem'
 type Section = { id: SectionId; group: 'me' | 'org'; label: string; title: string; desc: string; icon: string; show?: (me: Me) => boolean }
 
 const SECTIONS: Section[] = [
@@ -27,7 +28,8 @@ const SECTIONS: Section[] = [
   { id: 'organization', group: 'org', icon: '🏢', label: t('Organizasyon'), title: t('Organizasyon'), desc: t('Kiracı bilgileri ve para birimleri.') },
   { id: 'users', group: 'org', icon: '👥', label: t('Kullanıcılar'), title: t('Kullanıcılar'), desc: t('Davet, rol, kullanıcı adı ve parola, engelleme.'), show: (me) => can(me, 'users.manage') },
   { id: 'roles', group: 'org', icon: '🛡', label: t('Roller ve yetkiler'), title: t('Roller ve yetkiler'), desc: t('Rolleri ekleyin, yeniden adlandırın, silin; her rolün hangi ekran ve işlevleri kullanacağını işaretleyin. Değişiklik o roldeki kullanıcılara hemen uygulanır.'), show: (me) => can(me, 'roles.manage') },
-  { id: 'time', group: 'org', icon: '🗓', label: t('Zaman politikası'), title: t('Zaman politikası'), desc: t('Ay kapanışı ve fazla mesai kuralları: biten ayı kilitleyin, fazla mesainin nasıl sayılıp onaylanacağını belirleyin.'), show: (me) => can(me, 'period.close') },
+  { id: 'approvals', group: 'org', icon: '✅', label: t('Onay kuralları'), title: t('Onay kuralları'), desc: t('Zaman, bütçe, hakediş ve dönem kapama onaylarını kimin vereceği: proje, program ya da portföy yöneticisi veya yetkili roller.'), show: (me) => can(me, 'approvals.manage') },
+  { id: 'time', group: 'org', icon: '🗓', label: t('Zaman politikası'), title: t('Zaman politikası'), desc: t('Ay kapanışı ve fazla mesai kuralları: biten ayı kilitleyin, fazla mesainin nasıl sayılacağını belirleyin.'), show: (me) => can(me, 'period.close') },
   { id: 'billing', group: 'org', icon: '🧾', label: t('Hakediş şablonları'), title: t('Hakediş şablonları'), desc: t('Projelerin Hakediş sekmesinde uygulanabilen ödeme planı şablonları: avans, ara ve kesin hakediş oranları.'), show: (me) => can(me, 'billing.templates') },
   { id: 'fx', group: 'org', icon: '💱', label: t('Döviz kurları'), title: t('Döviz kurları'), desc: t('Maliyet ve bütçe çevrimlerinde kullanılan elle girilen kurlar.') },
   { id: 'perdiem', group: 'org', icon: '✈', label: t('Harcırah'), title: t('Harcırah tutarları'), desc: t('İş seyahatlerinde ülkeye göre günlük harcırah.') },
@@ -102,6 +104,9 @@ export default function Settings({ me, onMe }: { me: Me; onMe: (me: Me) => void 
       break
     case 'perdiem':
       body = <PerDiem me={me} />
+      break
+    case 'approvals':
+      body = <ApprovalRules />
       break
     case 'time':
       body = <TimePeriods me={me} />

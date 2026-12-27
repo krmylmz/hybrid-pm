@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { can, api, ApiError, type Me, type Portfolio as PF, type Project } from './api'
+import { can, api, ApiError, type Me, type Portfolio as PF, type Project, type UserAdmin as User } from './api'
 import Gantt from './gantt/Gantt'
 import { t } from './i18n'
 
-// Portfolio screen: the portfolio / program structure (FR-201), which
-// project belongs where, and the multi-project Gantt (FR-410) over the
+// Portfolio screen: the portfolio / program structure and its managers
+// (FR-201, ADR 0055), which project belongs where and who manages it, and the multi-project Gantt (FR-410) over the
 // chosen projects or a whole portfolio or program.
 export default function Portfolio({ me }: { me: Me }) {
   const canDefine = can(me, 'portfolios.manage')
@@ -12,7 +12,8 @@ export default function Portfolio({ me }: { me: Me }) {
   const [portfolios, setPortfolios] = useState<PF[]>([])
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [scope, setScope] = useState('') // portfolio id; '' = pick projects
-  const [form, setForm] = useState({ kind: 'portfolio' as PF['kind'], name: '', parent_id: '' })
+  const [users, setUsers] = useState<User[]>([])
+  const [form, setForm] = useState({ kind: 'portfolio' as PF['kind'], name: '', parent_id: '', owner_id: '' })
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const load = useCallback((first = false) => {
@@ -27,6 +28,12 @@ export default function Portfolio({ me }: { me: Me }) {
       .catch(() => setPortfolios([]))
   }, [])
   useEffect(() => load(true), [load])
+  useEffect(() => {
+    if (!can(me, 'users.view')) return
+    api<{ items: User[] }>('GET', '/users')
+      .then((r) => setUsers(r.items))
+      .catch(() => setUsers([]))
+  }, [me])
 
   // depth and subtree of every portfolio / program
   const { depth, subtree } = useMemo(() => {
@@ -53,6 +60,7 @@ export default function Portfolio({ me }: { me: Me }) {
       return true
     } catch (err) {
       if (err instanceof ApiError && err.code === 'portfolio_not_empty') setMsg({ ok: false, text: t('Önce altındaki programları ve projeleri başka yere taşıyın.') })
+      else if (err instanceof ApiError && err.status === 403 && err.message.includes('program or portfolio manager')) setMsg({ ok: false, text: t('Bu projenin onayları program ya da portföy yöneticisine gidiyor; yerini yalnızca portföy tanımlayanlar değiştirebilir.') })
       else if (err instanceof ApiError && err.field === 'parent_id') setMsg({ ok: false, text: t('Program bir portföyün ya da programın altında olmalı; portföyün üstü olmaz.') })
       else setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
       return false
@@ -61,8 +69,8 @@ export default function Portfolio({ me }: { me: Me }) {
 
   async function create(e: FormEvent) {
     e.preventDefault()
-    const body = { kind: form.kind, name: form.name, parent_id: form.kind === 'program' ? form.parent_id || undefined : undefined }
-    if (await run(() => api('POST', '/portfolios', body), t('{name} eklendi.', { name: form.name }))) setForm({ ...form, name: '' })
+    const body = { kind: form.kind, name: form.name, parent_id: form.kind === 'program' ? form.parent_id || undefined : undefined, owner_id: form.owner_id || undefined }
+    if (await run(() => api('POST', '/portfolios', body), t('{name} eklendi.', { name: form.name }))) setForm({ ...form, name: '', owner_id: '' })
   }
 
   if (!projects) return msg ? <p className="error">{msg.text}</p> : <p className="muted">{t('Yükleniyor…')}</p>
@@ -97,6 +105,7 @@ export default function Portfolio({ me }: { me: Me }) {
               ))}
             </select>
           )}
+          <Person users={users} label={t('Yönetici')} empty={t('Yönetici (isteğe bağlı)')} value={form.owner_id} onPick={(id) => setForm({ ...form, owner_id: id })} />
           <button className="primary">{t('Ekle')}</button>
         </form>
       )}
@@ -105,6 +114,7 @@ export default function Portfolio({ me }: { me: Me }) {
           {msg.text}
         </p>
       )}
+      <p className="muted small">{t('Portföy ya da program yöneticisi, altındaki bütün projeleri görür (değiştiremez) ve onay kurallarının ona verdiği adımları onaylar. Proje yöneticisi yalnızca atandığı projeleri düzenler; istediğiniz kadar projeye atanabilir.')}</p>
       {portfolios.length === 0 ? (
         <p className="muted">{t('Henüz portföy tanımlanmadı.')}</p>
       ) : (
@@ -113,6 +123,7 @@ export default function Portfolio({ me }: { me: Me }) {
             <tr>
               <th>{t('Ad')}</th>
               <th>{t('Tür')}</th>
+              <th>{t('Yönetici')}</th>
               <th>{t('Proje')}</th>
               <th />
             </tr>
@@ -122,6 +133,13 @@ export default function Portfolio({ me }: { me: Me }) {
               <tr key={f.id}>
                 <td style={{ paddingLeft: 8 + (depth.get(f.id) ?? 0) * 16 }}>{f.name}</td>
                 <td>{f.kind === 'portfolio' ? t('Portföy') : t('Program')}</td>
+                <td>
+                  {canDefine ? (
+                    <Person users={users} label={t('{name} yöneticisi', { name: f.name })} empty={t('(atanmamış)')} value={f.owner_id ?? ''} current={f.owner} onPick={(id) => void run(() => api('PATCH', `/portfolios/${f.id}`, { owner_id: id || null }), t('{name} yöneticisi değişti.', { name: f.name }))} />
+                  ) : (
+                    (f.owner ?? <span className="muted">{t('(atanmamış)')}</span>)
+                  )}
+                </td>
                 <td>{f.projects}</td>
                 <td>
                   {canDefine && (
@@ -147,6 +165,7 @@ export default function Portfolio({ me }: { me: Me }) {
           <tr>
             <th>{t('Proje')}</th>
             <th>{t('Portföy / program')}</th>
+            <th>{t('Proje yöneticileri')}</th>
           </tr>
         </thead>
         <tbody>
@@ -167,6 +186,12 @@ export default function Portfolio({ me }: { me: Me }) {
                   </select>
                 ) : (
                   portfolios.find((f) => f.id === p.portfolio_id)?.name ?? '—'
+                )}
+              </td>
+              <td>
+                {p.managers?.join(', ') || <span className="muted">{t('(atanmamış)')}</span>}{' '}
+                {p.access === 'manage' && users.length > 0 && (
+                  <Person users={users} label={t('{key} projesine yönetici ekle', { key: p.key })} empty={t('+ Yönetici ekle')} value="" onPick={(id) => id && void run(() => api('PUT', `/projects/${p.key}/members/${id}`, { role: 'pm' }), t('{key} projesine yönetici eklendi.', { key: p.key }))} />
                 )}
               </td>
             </tr>
@@ -194,5 +219,22 @@ export default function Portfolio({ me }: { me: Me }) {
       <p className="muted small">{t('Her projenin güncel planı kendi satırının altında gösterilir; projeler arası bağlantılar çizilir. Planı değiştirmek için projenin kendi Gantt\'ını kullanın.')}</p>
       {keys.length === 0 ? <p className="muted">{t('Bu kapsamda başlangıç tarihi olan proje yok.')}</p> : <Gantt projects={keys} title={portfolios.find((f) => f.id === scope)?.name ?? t('Çok projeli')} canWrite={false} canManage={false} />}
     </section>
+  )
+}
+
+// Person picks an active user who can write (approving is a write). current
+// keeps the name of a manager who is not in the list any more.
+function Person({ users, label, empty, value, current, onPick }: { users: User[]; label: string; empty: string; value: string; current?: string | null; onPick: (id: string) => void }) {
+  const options = users.filter((u) => u.id === value || (u.can_write && u.status !== 'disabled'))
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onPick(e.target.value)}>
+      <option value="">{empty}</option>
+      {value && !options.some((u) => u.id === value) && <option value={value}>{current}</option>}
+      {options.map((u) => (
+        <option key={u.id} value={u.id}>
+          {u.display_name}
+        </option>
+      ))}
+    </select>
   )
 }

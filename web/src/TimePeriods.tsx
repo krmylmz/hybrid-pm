@@ -1,21 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, can, type Me, type TimePeriod, type TimePeriods as Periods, type TimePolicy } from './api'
-import { t, locale, num } from './i18n'
+import PeriodState from './PeriodState'
+import { t, locale, monthName, num } from './i18n'
 
 // Month-end close of time entry (FR-506, ADR 0043): admins and the PMO close
 // a month that has ended, after its time is approved (or force it). A closed
 // month takes no new, changed, submitted or decided time; only an admin
 // reopens it, with a reason. The policy can close the previous month by
-// itself on a day of the month.
-
-function monthName(m: string): string {
-  const d = new Date(m + '-01T00:00:00Z')
-  return d.toLocaleDateString(locale, { month: 'long', timeZone: 'UTC' })
-}
-
-function when(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString(locale) : ''
-}
+// itself on a day of the month. A project can close its own month earlier
+// (project tab "Onaylar", ADR 0055).
 
 function explain(err: unknown): string {
   if (err instanceof ApiError) {
@@ -183,6 +176,7 @@ export default function TimePeriods({ me }: { me: Me }) {
               <th className="num">{t('Onaylandı')}</th>
               <th className="num">{t('Saat')}</th>
               <th className="num">{t('Fazla mesai')}</th>
+              <th className="num" title={t('Bu ayı kendi içinde kapatan proje / zaman girilen proje')}>{t('Kapatan proje')}</th>
               <th />
             </tr>
           </thead>
@@ -191,7 +185,7 @@ export default function TimePeriods({ me }: { me: Me }) {
               <tr key={p.month} className={p.ended ? undefined : 'muted'}>
                 <td>{monthName(p.month)}</td>
                 <td>
-                  <State p={p} />
+                  <PeriodState p={p} />
                 </td>
                 <td className={p.ended && !p.closed && p.draft > 0 ? 'num tp-warn' : 'num'}>{p.draft || ''}</td>
                 <td className={p.ended && !p.closed && p.submitted > 0 ? 'num tp-warn' : 'num'}>{p.submitted || ''}</td>
@@ -199,6 +193,7 @@ export default function TimePeriods({ me }: { me: Me }) {
                 <td className="num">{p.approved || ''}</td>
                 <td className="num">{p.hours ? num(p.hours) : ''}</td>
                 <td className="num">{p.overtime ? num(p.overtime) : ''}</td>
+                <td className="num">{p.projects ? `${p.projects_closed ?? 0} / ${p.projects}` : ''}</td>
                 <td className="tp-action">
                   {p.ended && !p.closed && (
                     <button className="chip" disabled={busy} onClick={() => void close(p, false)}>
@@ -221,33 +216,13 @@ export default function TimePeriods({ me }: { me: Me }) {
   )
 }
 
-function State({ p }: { p: TimePeriod }) {
-  if (p.closed) {
-    const by = p.auto ? t('otomatik') : (p.closed_by ?? '')
-    return (
-      <span className="tp-state tp-closed" title={`${by} · ${when(p.closed_at)}`}>
-        🔒 {t('Kapalı')} <span className="muted small">{by}, {when(p.closed_at)}</span>
-      </span>
-    )
-  }
-  if (p.reopened_at) {
-    return (
-      <span className="tp-state tp-reopened" title={p.reopen_reason ?? ''}>
-        {t('Yeniden açıldı')} <span className="muted small">{p.reopened_by}, {when(p.reopened_at)}: {p.reopen_reason}</span>
-      </span>
-    )
-  }
-  return <span className="tp-state">{p.ended ? t('Açık') : t('Sürüyor')}</span>
-}
-
 // Overtime rules (FR-508, ADR 0044): which hours count as overtime, what
-// they cost and who approves them.
+// they cost. Who approves them is an approval rule (ADR 0055).
 function OvertimeRules({ policy, onSaved, onMsg }: { policy: TimePolicy; onSaved: () => void; onMsg: (m: { ok: boolean; text: string }) => void }) {
   const [daily, setDaily] = useState(policy.overtime_daily_hours != null ? String(policy.overtime_daily_hours) : '')
   const [nonWorking, setNonWorking] = useState(policy.overtime_non_working)
   const [rate, setRate] = useState(policy.overtime_rate.toLocaleString(locale))
-  const [approval, setApproval] = useState(policy.overtime_approval)
-  const dirty = daily !== (policy.overtime_daily_hours != null ? String(policy.overtime_daily_hours) : '') || nonWorking !== policy.overtime_non_working || Number(rate.replace(',', '.')) !== policy.overtime_rate || approval !== policy.overtime_approval
+  const dirty = daily !== (policy.overtime_daily_hours != null ? String(policy.overtime_daily_hours) : '') || nonWorking !== policy.overtime_non_working || Number(rate.replace(',', '.')) !== policy.overtime_rate
 
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -256,7 +231,6 @@ function OvertimeRules({ policy, onSaved, onMsg }: { policy: TimePolicy; onSaved
         overtime_daily_hours: daily.trim() === '' ? null : Number(daily.replace(',', '.')),
         overtime_non_working: nonWorking,
         overtime_rate: Number(rate.replace(',', '.')),
-        overtime_approval: approval,
       })
       onMsg({ ok: true, text: t('Fazla mesai kuralları kaydedildi. Bundan sonra girilen ya da değiştirilen kayıtlara uygulanır.') })
       onSaved()
@@ -276,13 +250,6 @@ function OvertimeRules({ policy, onSaved, onMsg }: { policy: TimePolicy; onSaved
         <label>
           {t('Maliyet çarpanı')}
           <input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
-        </label>
-        <label>
-          {t('Fazla mesaiyi kim onaylar')}
-          <select value={approval} onChange={(e) => setApproval(e.target.value as TimePolicy['overtime_approval'])}>
-            <option value="pm">{t('Proje yöneticisi (diğer kayıtlar gibi)')}</option>
-            <option value="admin_pmo">{t('Yalnızca yönetici ya da PMO')}</option>
-          </select>
         </label>
         <label className="tp-check">
           <input type="checkbox" checked={nonWorking} onChange={(e) => setNonWorking(e.target.checked)} />

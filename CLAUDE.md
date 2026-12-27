@@ -49,6 +49,14 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - Project info ("Künye" tab, `ProjectInfo.tsx`, ADR 0034): project-wide settings. Currency and reporting currency
   can change: nothing is rewritten, amounts convert via FX; baseline costs with the rate of the day taken
   (`baselineFX`), else no cost variance + warning, EV 422.
+- Managers + approval rules (ADR 0055, `approval.go`): `portfolio.owner_id` = portfolio / program manager: reads every
+  project below (`app.project_overseen`), never edits. `approval_rule` (tenant default, per project) = who decides a step
+  (time, overtime, budget_define / increase / decrease, billing, period): levels pm / program / portfolio / pmo (= holders of
+  the step's permission, who may always decide); any one is enough. ALWAYS ask SQL `app.can_decide` (`canDecide`,
+  `requireDecide`) and `approversOf`, never roles. New step = constant + SQL `approval_levels` / `approval_permission` +
+  web `approvalText.ts`. Budget writes go through `changeBudget`: not allowed to decide → `budget_change` + HTTP 202.
+  `projectperiod.go` = month close of one project (`project_period`, SQL `app.time_closed`). Web `ApprovalRules.tsx`
+  (Settings "Onay kuralları" + project tab "Onaylar" = `ProjectApprovals.tsx`), `Approvals.tsx` (İşlerim inbox: time, budget, billing).
 - Users ↔ resources: `PATCH /resources/{id} {user_id}` links/unlinks (one resource per user); members carry
   `resource_id/name/role`, resources `user_name/email`.
 - Web numbers: `num()` (grouped, up to 2 decimals), `fixed()` / `money()` (exactly 2), `parseNum()`; money and
@@ -100,18 +108,18 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   resource (auto-created), cost snapshot on entry, <= 24 h/day, weekly submit, approval by
   project pm (admin/pmo all; only admin self-approves). Approved rows locked by trigger.
   Web `Timesheet.tsx` = "Zaman çizelgesi" tab of "İşlerim". ADR 0035: `GET /timesheet/items?q=` = searchable
-  item picker (`ItemPicker.tsx`); `approvers` per project (pms, else admin/PMO) on the sheet and submit answer;
+  item picker (`ItemPicker.tsx`); `approvers` per project (by approval rule, ADR 0055) on the sheet and submit answer;
   notifications `time_submitted` / `time_approved`; approvals on their own "Onaylar" tab, pending badge on İşlerim.
   Month-end close (ADR 0043, `period.go`): `time_period` per month (admin/PMO close an ended month, force when entries
   are unapproved; admin reopens with a reason), `checkOpenDay` on every entry write + trigger `HP001` → 409
   `period_closed`; `time_policy.auto_close_day` closes the previous month in the hourly job. Web Settings "Zaman politikası".
   Overtime (ADR 0044, `overtime.go`): `splitOvertime` after every entry write re-splits the person-day (locked entries
   first) into `time_entry.overtime_hours`; normal day = policy hours else resource capacity; cost x `overtime_rate`;
-  `overtime_approval = admin_pmo` → only admin/PMO approve overtime.
+  who approves overtime = approval rule (ADR 0055).
 - `internal/project/billing.go` — progress billing / hakediş (ADR 0045): `project_contract`, `billing` plan (advance /
   progress / final, % of contract), `cost_entry` (other actual costs); pure `figuresAt` = billed vs earned, man-days and
   cost vs plan (linear over the contract period), avg cost per man-day vs target, margin, forecast; `GET /projects/{key}/billing`
-  (managers). Approval (admin/PMO, in order) freezes `snapshot` and closes time + costs up to its date (`checkUnbilled`,
+  (managers). Approval (approval rule, in order) freezes `snapshot` and closes time + costs up to its date (`checkUnbilled`,
   trigger `HP002` → 409 `billing_closed`), never reopened. Web project tab "Hakediş" (`Billing.tsx`).
   Templates (ADR 0048): `billing_template` lines (kind, %, position in contract period, ± days), `billingtemplate.go`,
   apply = `POST /projects/{key}/billing-templates/{id}/apply {replace}`; web `BillingTemplates.tsx`.
@@ -251,4 +259,4 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   migrations (MIGRATION_DATABASE_URL). Compose currently uses one owner role (dev only).
 - FX rates: `internal/project/fx.go`, `GET/PUT /fx-rates`, Settings screen (admin/pmo write).
 - Portfolios/programs: `internal/project/portfolio.go` (ADR 0016), admin/pmo define; Portföy screen.
-- Portfolio-level roles later (custom system-role permission matrix done, ADR 0046).
+- Approval rules have no sequential chain (first pm, then portfolio) and no amount limits yet.

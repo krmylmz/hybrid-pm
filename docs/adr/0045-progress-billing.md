@@ -43,3 +43,5 @@ covers it exactly (closest FR-608 revenue / profitability).
   from the schedule; a later version can use the baseline's PV curve.
 - Progress for past dates is only as good as the snapshots (ADR 0041).
 - The contract currency is fixed once a billing is approved.
+
+> Update (ADR 0055): who approves a billing is an approval rule per project.

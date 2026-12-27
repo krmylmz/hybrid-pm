@@ -68,6 +68,8 @@ export type Project = {
   archived_at: string | null
   // The caller's effective access (FR-106).
   access: ProjectAccess
+  // Names of the project managers (project list only).
+  managers?: string[]
 }
 
 export type ProjectAccess = 'read' | 'write' | 'manage'
@@ -370,17 +372,46 @@ export type TimeEntry = {
   rejected_note: string | null
   overtime_hours: number // part of hours above the normal day (ADR 0044)
 }
-export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[]; billed_until?: string | null }
+export type TimesheetRow = { work_item_id: string; key: string; title: string; project_key: string; item_status: string; planned_hours: number | null; remaining_hours: number | null; can_write: boolean; entries: TimeEntry[]; billed_until?: string | null; closed?: boolean[] }
 export type Timesheet = { week_start: string; week_end: string; resource_id: string | null; rows: TimesheetRow[]; day_totals: number[]; total: number; draft: number; submitted: number; approved: number; rejected: number; approvers: ProjectApprovers[]; closed: boolean[]; day_overtime: number[]; overtime: number }
-// Who approves time of a project: its managers, else (fallback) admins and the PMO.
-export type ProjectApprovers = { project_key: string; project_name: string; names: string[]; fallback: boolean }
+// Who approves time or overtime of a project by its approval rule (ADR 0055);
+// fallback: nobody the rule names can, so the permission holders do.
+export type ProjectApprovers = { project_key: string; project_name: string; names: string[]; fallback: boolean; step: 'time' | 'overtime' }
 // A work item the caller can log time on (timesheet picker).
 export type LoggableItem = { id: string; key: string; title: string; type: string; status: string; project_key: string; project_name: string; mine: boolean }
 // Month-end close of time entry (FR-506, ADR 0043).
-export type TimePolicy = { auto_close_day: number | null; overtime_daily_hours: number | null; overtime_non_working: boolean; overtime_rate: number; overtime_approval: 'pm' | 'admin_pmo' }
-export type TimePeriod = { month: string; closed: boolean; ended: boolean; closed_at: string | null; closed_by: string | null; auto: boolean; reopened_at: string | null; reopened_by: string | null; reopen_reason: string | null; draft: number; submitted: number; approved: number; rejected: number; hours: number; overtime: number }
+export type TimePolicy = { auto_close_day: number | null; overtime_daily_hours: number | null; overtime_non_working: boolean; overtime_rate: number }
+export type TimePeriod = { month: string; closed: boolean; ended: boolean; closed_at: string | null; closed_by: string | null; auto: boolean; reopened_at: string | null; reopened_by: string | null; reopen_reason: string | null; draft: number; submitted: number; approved: number; rejected: number; hours: number; overtime: number; projects?: number; projects_closed?: number }
 export type TimePeriods = { year: number; policy: TimePolicy; months: TimePeriod[] }
 export const TIME_STATUS_LABELS: Record<TimeStatus, string> = { draft: t('Taslak'), submitted: t('Onayda'), approved: t('Onaylandı'), rejected: t('Reddedildi') }
+
+// Approval rules (ADR 0055): who decides each step, for the organization and per project.
+export type ApprovalStep = 'time' | 'overtime' | 'budget_define' | 'budget_increase' | 'budget_decrease' | 'billing' | 'period'
+export type ApprovalLevel = 'pm' | 'program' | 'portfolio' | 'pmo'
+export type ApprovalRule = { step: ApprovalStep; levels: ApprovalLevel[]; inherited: boolean; approvers: string[]; fallback: boolean; can_decide: boolean }
+export type ApprovalRules = { items: ApprovalRule[]; can_edit: boolean; program_manager: string | null; portfolio_manager: string | null; portfolio_locked: boolean }
+export type BudgetChange = {
+  id: string
+  project_key: string
+  project_name: string
+  budget_line_id: string | null
+  step: ApprovalStep
+  before: BudgetLine | null // null: a new line
+  after: BudgetLine | null // null: the line goes away
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn'
+  requested_by: string | null
+  requested_at: string
+  decided_by: string | null
+  decided_at: string | null
+  decision_note: string | null
+  can_decide: boolean
+  can_withdraw: boolean
+  approvers: string[]
+}
+export type BillingDue = { id: string; project_key: string; project_name: string; name: string; kind: BillingKind; percent: number; amount: number; currency: string; due_date: string }
+// Month close of one project.
+export type ProjectPeriod = TimePeriod & { org_closed: boolean }
+export type ProjectPeriods = { year: number; can_close: boolean; can_reopen: boolean; months: ProjectPeriod[] }
 
 // Budget (FR-602) and budget vs planned vs actual with thresholds (FR-604).
 export type BudgetLevel = 'none' | 'green' | 'amber' | 'red'
@@ -651,7 +682,7 @@ export type EffortReport = {
 }
 
 // Notifications (FR-901..FR-903).
-export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold' | 'help_raised' | 'help_taken' | 'help_resolved' | 'help_comment' | 'trip_proposed' | 'trip_accepted' | 'trip_declined' | 'trip_activated' | 'trip_cancelled'
+export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold' | 'help_raised' | 'help_taken' | 'help_resolved' | 'help_comment' | 'trip_proposed' | 'trip_accepted' | 'trip_declined' | 'trip_activated' | 'trip_cancelled' | 'budget_requested' | 'budget_approved' | 'budget_rejected' | 'billing_due'
 export type AppNotification = {
   id: string
   kind: NotificationKind
@@ -689,6 +720,10 @@ export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   trip_declined: t('Seyahat reddedildi'),
   trip_activated: t('Seyahatiniz aktifleşti'),
   trip_cancelled: t('Seyahatiniz iptal edildi'),
+  budget_requested: t('Onayınızı bekleyen bütçe değişikliği'),
+  budget_approved: t('Bütçe değişikliği onaylandı'),
+  budget_rejected: t('Bütçe değişikliği reddedildi'),
+  billing_due: t('Onayınızı bekleyen hakediş'),
 }
 
 // API tokens and service accounts (FR-1002).

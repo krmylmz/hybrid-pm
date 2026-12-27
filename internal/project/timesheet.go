@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -83,6 +84,9 @@ type TimesheetRow struct {
 	Entries        []TimeEntry `json:"entries"`
 	// BilledUntil: the project's time up to this day is billed (ADR 0045).
 	BilledUntil *string `json:"billed_until"`
+	// Closed: the day (Monday first) is in a month closed for the
+	// organization or the project (ADR 0055).
+	Closed []bool `json:"closed"`
 }
 
 // Timesheet is the caller's week, Monday to Sunday.
@@ -101,20 +105,22 @@ type Timesheet struct {
 	Submitted int `json:"submitted"`
 	Approved  int `json:"approved"`
 	Rejected  int `json:"rejected"`
-	// Approvers: who decides the time of each project on the sheet
+	// Approvers: who decides the time (and any overtime) of each project on the sheet
 	// (pilot feedback: where does my submitted time go?).
 	Approvers []ProjectApprovers `json:"approvers"`
 	// Closed: the day (Monday first) is in a closed month (ADR 0043).
 	Closed []bool `json:"closed"`
 }
 
-// ProjectApprovers names the people who approve time on one project: its
-// project managers, else (no other manager) the tenant's admins and PMO.
+// ProjectApprovers names the people who approve a step (time, overtime) on
+// one project, by its approval rule (ADR 0055).
 type ProjectApprovers struct {
 	ProjectKey  string   `json:"project_key"`
 	ProjectName string   `json:"project_name"`
 	Names       []string `json:"names"`
-	// Fallback: no project manager other than the caller, so admins / PMO approve.
+	Step        string   `json:"step"` // time, overtime
+	// Fallback: nobody the rule names can decide, so the holders of the
+	// step's permission (admins, PMO) do.
 	Fallback bool     `json:"fallback"`
 	userIDs  []string // notification recipients
 }
@@ -123,53 +129,6 @@ type ProjectApprovers struct {
 type SubmitResult struct {
 	Submitted int                `json:"submitted"`
 	Approvers []ProjectApprovers `json:"approvers"` // projects of the submitted entries
-}
-
-// approversOf finds who approves time of a project for the caller. Only an
-// admin may approve their own time, so the caller is left out unless admin.
-func approversOf(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (ProjectApprovers, error) {
-	var out ProjectApprovers
-	if err := tx.QueryRow(ctx, `SELECT key, name FROM project WHERE id = $1`, projectID).Scan(&out.ProjectKey, &out.ProjectName); err != nil {
-		return out, err
-	}
-	collect := func(q string, args ...any) error {
-		rows, err := tx.Query(ctx, q, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id, name string
-			if err := rows.Scan(&id, &name); err != nil {
-				return err
-			}
-			if id == a.UserID && !a.Can(perm.TimeSelfApprove) {
-				continue
-			}
-			out.userIDs = append(out.userIDs, id)
-			out.Names = append(out.Names, name)
-		}
-		return rows.Err()
-	}
-	// Project managers who can write (a read-only system role cannot approve).
-	if err := collect(`SELECT u.id, u.display_name FROM project_member m JOIN app_user u ON u.id = m.user_id
-		WHERE m.project_id = $1 AND m.role = 'pm' AND u.status = 'active' AND u.kind = 'human' AND app.role_has(u.role, 'data.write')
-		  AND NOT app.project_blocked($1, u.id)
-		ORDER BY lower(u.display_name)`, projectID); err != nil {
-		return out, err
-	}
-	if len(out.userIDs) == 0 {
-		out.Fallback = true
-		if err := collect(`SELECT id, display_name FROM app_user
-			WHERE app.role_has(role, 'time.approve_all') AND status = 'active' AND kind = 'human'
-			  AND NOT app.project_blocked($1, id) ORDER BY lower(display_name)`, projectID); err != nil {
-			return out, err
-		}
-	}
-	if out.Names == nil {
-		out.Names = []string{}
-	}
-	return out, nil
 }
 
 // ApprovalAction approves or rejects submitted entries.
@@ -296,7 +255,7 @@ func ownEntry(ctx context.Context, tx pgx.Tx, a Actor, id string) (TimeEntry, er
 	case "approved":
 		return e, apperr.Conflict("time_approved", "approved time is locked")
 	}
-	if err := checkOpenDay(ctx, tx, e.Date); err != nil {
+	if err := checkOpenDay(ctx, tx, projectID, e.Date); err != nil {
 		return e, err
 	}
 	return e, checkUnbilled(ctx, tx, projectID, e.Date)
@@ -343,7 +302,7 @@ func (s *Service) CreateTimeEntry(ctx context.Context, a Actor, in TimeEntryCrea
 		if err := writableProject(ctx, tx, w.projectID); err != nil {
 			return err
 		}
-		if err := checkOpenDay(ctx, tx, in.Date); err != nil {
+		if err := checkOpenDay(ctx, tx, w.projectID, in.Date); err != nil {
 			return err
 		}
 		if err := checkUnbilled(ctx, tx, w.projectID, in.Date); err != nil {
@@ -471,7 +430,7 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitR
 		}
 		tag, err := tx.Exec(ctx, `UPDATE time_entry SET status = 'submitted', submitted_at = now(), rejected_note = NULL, updated_at = now()
 			WHERE resource_id = $1 AND entry_date BETWEEN $2::date AND $2::date + 6 AND status IN ('draft', 'rejected')
-			  AND NOT EXISTS (SELECT 1 FROM time_period p WHERE p.closed AND p.month = date_trunc('month', entry_date)::date)
+			  AND NOT app.time_closed(tenant_id, work_item_id, entry_date)
 			  AND NOT EXISTS (SELECT 1 FROM work_item w WHERE w.id = time_entry.work_item_id AND entry_date <= app.billed_until(w.project_id))`,
 			res, start.Format(time.DateOnly))
 		if err != nil {
@@ -486,22 +445,23 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitR
 		}
 		// Tell each project's approvers (now() is the transaction time, so
 		// submitted_at = now() picks exactly the entries sent here).
-		rows, err := tx.Query(ctx, `SELECT w.project_id, count(*), sum(t.hours)::float8, r.display_name
+		rows, err := tx.Query(ctx, `SELECT w.project_id, t.overtime_hours > 0, count(*), sum(t.hours)::float8, r.display_name
 			FROM time_entry t JOIN work_item w ON w.id = t.work_item_id JOIN resource r ON r.id = t.resource_id
 			WHERE t.resource_id = $1 AND t.status = 'submitted' AND t.submitted_at = now()
-			GROUP BY w.project_id, r.display_name ORDER BY w.project_id`, res)
+			GROUP BY 1, 2, r.display_name ORDER BY 1, 2`, res)
 		if err != nil {
 			return err
 		}
 		type sent struct {
 			projectID, who string
+			overtime       bool
 			count          int
 			hours          float64
 		}
 		var ss []sent
 		for rows.Next() {
 			var x sent
-			if err := rows.Scan(&x.projectID, &x.count, &x.hours, &x.who); err != nil {
+			if err := rows.Scan(&x.projectID, &x.overtime, &x.count, &x.hours, &x.who); err != nil {
 				rows.Close()
 				return err
 			}
@@ -512,14 +472,32 @@ func (s *Service) SubmitWeek(ctx context.Context, a Actor, week string) (SubmitR
 			return err
 		}
 		ws, we := start.Format("02.01"), start.AddDate(0, 0, 6).Format("02.01.2006")
-		for _, x := range ss {
-			ap, err := approversOf(ctx, tx, a, x.projectID)
-			if err != nil {
+		// Time with overtime may go to other people than the rest; when it
+		// goes to the same ones they get one notification.
+		aps := make([]ProjectApprovers, len(ss))
+		for i, x := range ss {
+			step := StepTime
+			if x.overtime {
+				step = StepOvertime
+			}
+			if aps[i], err = approversOf(ctx, tx, a, x.projectID, step); err != nil {
 				return err
 			}
+			if x.overtime && i > 0 && ss[i-1].projectID == x.projectID && slices.Equal(aps[i].userIDs, aps[i-1].userIDs) {
+				ss[i].count += ss[i-1].count
+				ss[i].hours += ss[i-1].hours
+				ss[i-1].count = 0
+				aps[i].Step = StepTime
+			}
+		}
+		for i, x := range ss {
+			if x.count == 0 {
+				continue
+			}
+			ap := aps[i]
 			out.Approvers = append(out.Approvers, ap)
 			body := strconv.Itoa(x.count) + " × " + strconv.FormatFloat(round2(x.hours), 'f', -1, 64) + " h"
-			nt := note{kind: "time_submitted", title: clip(x.who+" · "+ap.ProjectKey+" · "+ws+"–"+we, 300), body: &body, projectID: x.projectID,
+			nt := note{kind: "time_submitted", title: clip(x.who+" · "+ap.ProjectKey+" · "+ws+"–"+we, 300), body: &body, projectID: x.projectID, approver: true,
 				params: map[string]any{"who": x.who, "project": ap.ProjectKey, "from": start.Format(time.DateOnly),
 					"to": start.AddDate(0, 0, 6).Format(time.DateOnly), "entries": x.count, "hours": round2(x.hours)}}
 			if err := notify(ctx, tx, a, ap.userIDs, nt); err != nil {
@@ -544,7 +522,7 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 	out := Timesheet{WeekStart: ws, WeekEnd: we, Rows: []TimesheetRow{}, DayTotals: make([]float64, 7), DayOvertime: make([]float64, 7), Closed: make([]bool, 7)}
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		var err error
-		if out.Closed, err = closedDays(ctx, tx, start, 7); err != nil {
+		if out.Closed, err = closedDays(ctx, tx, "", start, 7); err != nil {
 			return err
 		}
 		res, err := myResource(ctx, tx, a, false)
@@ -677,6 +655,7 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 		pids := map[string]bool{}
 		out.Approvers = []ProjectApprovers{}
 		billed := map[string]*string{}
+		closed := map[string][]bool{}
 		for _, id := range order {
 			pid := projectOf[id]
 			b, ok := billed[pid]
@@ -687,33 +666,55 @@ func (s *Service) MyTimesheet(ctx context.Context, a Actor, week string) (Timesh
 				billed[pid] = b
 			}
 			rows[id].BilledUntil = b
+			if _, ok := closed[pid]; !ok {
+				if closed[pid], err = closedDays(ctx, tx, pid, start, 7); err != nil {
+					return err
+				}
+			}
+			rows[id].Closed = closed[pid]
 			out.Rows = append(out.Rows, *rows[id])
 			if pids[pid] {
 				continue
 			}
 			pids[pid] = true
-			ap, err := approversOf(ctx, tx, a, pid)
+			ap, err := approversOf(ctx, tx, a, pid, StepTime)
 			if err != nil {
 				return err
 			}
 			out.Approvers = append(out.Approvers, ap)
 		}
-		sort.Slice(out.Approvers, func(i, j int) bool { return out.Approvers[i].ProjectKey < out.Approvers[j].ProjectKey })
+		// Overtime may go to someone else: name them too when there is any.
+		overtime := map[string]bool{}
+		for _, id := range order {
+			pid := projectOf[id]
+			if overtime[pid] || !slices.ContainsFunc(rows[id].Entries, func(e TimeEntry) bool { return e.OvertimeHours > 0 }) {
+				continue
+			}
+			overtime[pid] = true
+			ap, err := approversOf(ctx, tx, a, pid, StepOvertime)
+			if err != nil {
+				return err
+			}
+			out.Approvers = append(out.Approvers, ap)
+		}
+		sort.SliceStable(out.Approvers, func(i, j int) bool { return out.Approvers[i].ProjectKey < out.Approvers[j].ProjectKey })
 		return nil
 	})
 	return out, err
 }
 
-// PendingApprovals lists submitted entries of the projects the caller
-// manages (every project for admin and PMO), oldest first.
+// PendingApprovals lists the submitted entries the caller decides by the
+// projects' approval rules (ADR 0055), by person and day.
 func (s *Service) PendingApprovals(ctx context.Context, a Actor) ([]TimeEntry, error) {
 	out := []TimeEntry{}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+entryCols+entryFrom+`
-			WHERE t.status = 'submitted' AND p.archived_at IS NULL
-			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2 AND m.role = 'pm'))
-			  AND NOT app.project_blocked(p.id, $2)
-			ORDER BY r.display_name, t.entry_date, p.key, w.seq LIMIT 2000`, a.Can(perm.TimeApproveAll), nilIfEmpty(a.UserID))
+		rows, err := tx.Query(ctx, `WITH mine AS MATERIALIZED (
+				SELECT id, app.can_decide(id, $1, 'time') AS normal, app.can_decide(id, $1, 'overtime') AS overtime
+				FROM project WHERE archived_at IS NULL)
+			SELECT `+entryCols+entryFrom+`
+			JOIN mine ON mine.id = p.id
+			WHERE t.status = 'submitted' AND CASE WHEN t.overtime_hours > 0 THEN mine.overtime ELSE mine.normal END
+			ORDER BY r.display_name, t.entry_date, p.key, w.seq LIMIT 2000`, nilIfEmpty(a.UserID))
 		if err != nil {
 			return err
 		}
@@ -730,8 +731,9 @@ func (s *Service) PendingApprovals(ctx context.Context, a Actor) ([]TimeEntry, e
 	return out, err
 }
 
-// DecideEntries approves or rejects submitted entries. The caller must
-// manage each entry's project; only admins approve their own time.
+// DecideEntries approves or rejects submitted entries. The caller must be an
+// approver of each entry's project: of overtime when the entry has any, else
+// of time. Own time needs time.self_approve.
 func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction) (int, error) {
 	if in.Action != "approve" && in.Action != "reject" {
 		return 0, apperr.Invalid("action", "approve or reject")
@@ -744,10 +746,6 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 	}
 	n := 0
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		pol, err := loadPolicy(ctx, tx)
-		if err != nil {
-			return err
-		}
 		// Approvals are told once per owner and project, not per entry.
 		type key struct{ owner, projectID, projectKey string }
 		approved := map[key][2]float64{} // entries, hours
@@ -757,10 +755,14 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 			if err != nil {
 				return err
 			}
-			if err := requireFor(ctx, tx, a, projectID, AccessManage, "time entry"); err != nil {
+			step := StepTime
+			if e.OvertimeHours > 0 {
+				step = StepOvertime
+			}
+			if err := requireDecide(ctx, tx, a, projectID, step, "time entry"); err != nil {
 				return err
 			}
-			if err := checkOpenDay(ctx, tx, e.Date); err != nil {
+			if err := checkOpenDay(ctx, tx, projectID, e.Date); err != nil {
 				return err
 			}
 			if err := checkUnbilled(ctx, tx, projectID, e.Date); err != nil {
@@ -771,9 +773,6 @@ func (s *Service) DecideEntries(ctx context.Context, a Actor, in ApprovalAction)
 			}
 			if owner != nil && *owner == a.UserID && !a.Can(perm.TimeSelfApprove) {
 				return apperr.Forbidden("you cannot approve your own time")
-			}
-			if in.Action == "approve" && e.OvertimeHours > 0 && pol.OvertimeApproval == "admin_pmo" && !a.Can(perm.OvertimeApprove) {
-				return apperr.Forbidden("entry " + e.WorkItemKey + " " + e.Date + " has overtime: admins or PMO approve it")
 			}
 			if in.Action == "approve" {
 				_, err = tx.Exec(ctx, `UPDATE time_entry SET status = 'approved', approved_at = now(), approved_by = $2, updated_at = now() WHERE id = $1`, e.ID, nilIfEmpty(a.UserID))

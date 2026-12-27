@@ -211,6 +211,21 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/projects/{key}/budget-lines", a.createBudgetLine)
 	h("PATCH /api/v1/budget-lines/{id}", a.updateBudgetLine)
 	h("DELETE /api/v1/budget-lines/{id}", a.deleteBudgetLine)
+	// Budget changes waiting for approval (ADR 0055).
+	h("GET /api/v1/projects/{key}/budget-changes", need(perm.TabBudget, a.projectBudgetChanges))
+	h("GET /api/v1/budget-changes", a.pendingBudgetChanges)
+	h("POST /api/v1/budget-changes/{id}/decide", a.decideBudgetChange)
+	h("POST /api/v1/budget-changes/{id}/withdraw", a.withdrawBudgetChange)
+	// Approval rules: who decides which step, organization default and per project.
+	h("GET /api/v1/approval-rules", a.approvalDefaults)
+	h("PUT /api/v1/approval-rules", a.setApprovalDefaults)
+	h("GET /api/v1/projects/{key}/approval-rules", a.projectApprovalRules)
+	h("PUT /api/v1/projects/{key}/approval-rules", a.setProjectApprovalRules)
+	h("GET /api/v1/billing-approvals", a.pendingBillings)
+	// Month close of one project (ADR 0055).
+	h("GET /api/v1/projects/{key}/time-periods", a.listProjectPeriods)
+	h("POST /api/v1/projects/{key}/time-periods/{month}/close", a.closeProjectPeriod)
+	h("POST /api/v1/projects/{key}/time-periods/{month}/reopen", a.reopenProjectPeriod)
 	// Backlog and sprints (FR-407, FR-408): managers run sprints; members
 	// with write access plan and order items.
 	h("GET /api/v1/projects/{key}/sprints", a.listSprints)
@@ -1196,9 +1211,13 @@ func (a *api) createBudgetLine(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	l, err := a.projects.CreateBudgetLine(r.Context(), actor(r), r.PathValue("key"), in)
+	l, c, err := a.projects.CreateBudgetLine(r.Context(), actor(r), r.PathValue("key"), in)
 	if err != nil {
 		a.fail(w, r, err)
+		return
+	}
+	if c != nil { // waits for approval
+		writeJSON(w, http.StatusAccepted, c)
 		return
 	}
 	writeJSON(w, http.StatusCreated, l)
@@ -1209,17 +1228,26 @@ func (a *api) updateBudgetLine(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	l, err := a.projects.UpdateBudgetLine(r.Context(), actor(r), r.PathValue("id"), in)
+	l, c, err := a.projects.UpdateBudgetLine(r.Context(), actor(r), r.PathValue("id"), in)
 	if err != nil {
 		a.fail(w, r, err)
+		return
+	}
+	if c != nil {
+		writeJSON(w, http.StatusAccepted, c)
 		return
 	}
 	writeJSON(w, http.StatusOK, l)
 }
 
 func (a *api) deleteBudgetLine(w http.ResponseWriter, r *http.Request) {
-	if err := a.projects.DeleteBudgetLine(r.Context(), actor(r), r.PathValue("id")); err != nil {
+	c, err := a.projects.DeleteBudgetLine(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
 		a.fail(w, r, err)
+		return
+	}
+	if c != nil {
+		writeJSON(w, http.StatusAccepted, c)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

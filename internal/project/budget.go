@@ -488,38 +488,50 @@ func loadBudgetActuals(ctx context.Context, tx pgx.Tx, p Project, conv costInput
 	return out, warn, rows.Err()
 }
 
-// CreateBudgetLine adds a budget line to a project (project managers).
-func (s *Service) CreateBudgetLine(ctx context.Context, a Actor, projectKey string, in BudgetLineCreate) (BudgetLine, error) {
+// checked validates a new line.
+func (in BudgetLineCreate) checked() (BudgetLineCreate, error) {
 	if in.Category != "labor" && in.Category != "expense" {
-		return BudgetLine{}, apperr.Invalid("category", "labor or expense")
+		return in, apperr.Invalid("category", "labor or expense")
 	}
 	label, err := validBudgetLabel(in.Label)
 	if err != nil {
-		return BudgetLine{}, err
+		return in, err
 	}
+	in.Label = label
 	if in.Amount == nil {
-		return BudgetLine{}, apperr.Invalid("amount", "required")
+		return in, apperr.Invalid("amount", "required")
 	}
 	if err := validAmount("amount", *in.Amount); err != nil {
-		return BudgetLine{}, err
+		return in, err
 	}
 	if in.Hours != nil {
 		if in.Category != "labor" {
-			return BudgetLine{}, apperr.Invalid("hours", "only labor lines have hours")
+			return in, apperr.Invalid("hours", "only labor lines have hours")
 		}
 		if err := validAmount("hours", *in.Hours); err != nil {
-			return BudgetLine{}, err
+			return in, err
 		}
 	}
 	if in.TravelKind != nil {
 		if err := checkLineTravel(in.Category, *in.TravelKind); err != nil {
-			return BudgetLine{}, err
+			return in, err
 		}
 	}
 	if in.Currency != "" && !currencyRe.MatchString(in.Currency) {
-		return BudgetLine{}, apperr.Invalid("currency", "must be an ISO 4217 code such as EUR")
+		return in, apperr.Invalid("currency", "must be an ISO 4217 code such as EUR")
 	}
-	var l BudgetLine
+	return in, nil
+}
+
+// CreateBudgetLine adds a budget line to a project (project managers), or
+// files the request when the step is someone else's to approve.
+func (s *Service) CreateBudgetLine(ctx context.Context, a Actor, projectKey string, in BudgetLineCreate) (*BudgetLine, *BudgetChange, error) {
+	in, err := in.checked()
+	if err != nil {
+		return nil, nil, err
+	}
+	var l *BudgetLine
+	var c *BudgetChange
 	err = db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		p, err := getProject(ctx, tx, projectKey)
 		if err != nil {
@@ -528,36 +540,50 @@ func (s *Service) CreateBudgetLine(ctx context.Context, a Actor, projectKey stri
 		if err := manageBudget(ctx, tx, a, p.ID); err != nil {
 			return err
 		}
-		var itemID *string
-		if in.WorkItem != nil && *in.WorkItem != "" {
-			id, err := budgetItem(ctx, tx, p.ID, *in.WorkItem)
-			if err != nil {
-				return err
-			}
-			itemID = &id
-		}
-		cur := in.Currency
-		if cur == "" {
-			cur = p.Currency
-		}
-		var id string
-		if err := tx.QueryRow(ctx, `INSERT INTO budget_line (tenant_id, project_id, work_item_id, category, label,
-				amount, hours, currency, note, travel_kind)
-			VALUES (app.current_tenant(), $1, $2, $3, $4, round($5::numeric, 2), round($6::numeric, 2), $7, $8, $9) RETURNING id`,
-			p.ID, itemID, in.Category, label, *in.Amount, in.Hours, cur, nullIfBlank(in.Note), in.TravelKind).Scan(&id); err != nil {
-			return mapDBError(err)
-		}
-		if l, _, err = getBudgetLine(ctx, tx, id, false); err != nil {
-			return err
-		}
-		return audit(ctx, tx, a, "budget_line", l.ID, "create", nil, l)
+		l, c, err = changeBudget(ctx, tx, a, p.ID, nil, func(tx pgx.Tx) (*BudgetLine, error) {
+			l, err := createBudgetLineTx(ctx, tx, a, p.ID, in)
+			return &l, err
+		})
+		return err
 	})
-	return l, err
+	return l, c, err
 }
 
-// UpdateBudgetLine changes a budget line (project managers).
-func (s *Service) UpdateBudgetLine(ctx context.Context, a Actor, id string, in BudgetLinePatch) (BudgetLine, error) {
+func createBudgetLineTx(ctx context.Context, tx pgx.Tx, a Actor, projectID string, in BudgetLineCreate) (BudgetLine, error) {
 	var l BudgetLine
+	var itemID *string
+	if in.WorkItem != nil && *in.WorkItem != "" {
+		id, err := budgetItem(ctx, tx, projectID, *in.WorkItem)
+		if err != nil {
+			return l, err
+		}
+		itemID = &id
+	}
+	cur := in.Currency
+	if cur == "" {
+		if err := tx.QueryRow(ctx, `SELECT currency FROM project WHERE id = $1`, projectID).Scan(&cur); err != nil {
+			return l, err
+		}
+	}
+	var id string
+	if err := tx.QueryRow(ctx, `INSERT INTO budget_line (tenant_id, project_id, work_item_id, category, label,
+			amount, hours, currency, note, travel_kind)
+		VALUES (app.current_tenant(), $1, $2, $3, $4, round($5::numeric, 2), round($6::numeric, 2), $7, $8, $9) RETURNING id`,
+		projectID, itemID, in.Category, in.Label, *in.Amount, in.Hours, cur, nullIfBlank(in.Note), in.TravelKind).Scan(&id); err != nil {
+		return l, mapDBError(err)
+	}
+	l, _, err := getBudgetLine(ctx, tx, id, false)
+	if err != nil {
+		return l, err
+	}
+	return l, audit(ctx, tx, a, "budget_line", l.ID, "create", nil, l)
+}
+
+// UpdateBudgetLine changes a budget line (project managers), or files the
+// request when the step is someone else's to approve.
+func (s *Service) UpdateBudgetLine(ctx context.Context, a Actor, id string, in BudgetLinePatch) (*BudgetLine, *BudgetChange, error) {
+	var l *BudgetLine
+	var c *BudgetChange
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		before, projectID, err := getBudgetLine(ctx, tx, id, true)
 		if err != nil {
@@ -566,94 +592,105 @@ func (s *Service) UpdateBudgetLine(ctx context.Context, a Actor, id string, in B
 		if err := manageBudget(ctx, tx, a, projectID); err != nil {
 			return err
 		}
-		u := &update{}
-		category := before.Category
-		if in.Category.Set {
-			if !in.Category.Valid || (in.Category.V != "labor" && in.Category.V != "expense") {
-				return apperr.Invalid("category", "labor or expense")
-			}
-			category = in.Category.V
-			u.set("category", "", category)
-		}
-		if in.TravelKind.Set && in.TravelKind.Valid {
-			if err := checkLineTravel(category, in.TravelKind.V); err != nil {
-				return err
-			}
-			u.set("travel_kind", "", in.TravelKind.V)
-		} else if in.TravelKind.Set || category != "expense" {
-			u.set("travel_kind", "::text", nil)
-		}
-		if in.Label.Set {
-			label, err := validBudgetLabel(in.Label.V)
-			if err != nil || !in.Label.Valid {
-				return apperr.Invalid("label", "required, at most 200 characters")
-			}
-			u.set("label", "", label)
-		}
-		if in.Amount.Set {
-			if !in.Amount.Valid {
-				return apperr.Invalid("amount", "required")
-			}
-			if err := validAmount("amount", in.Amount.V); err != nil {
-				return err
-			}
-			u.set("amount", "", round2(in.Amount.V))
-		}
-		hours := before.Hours
-		if in.Hours.Set {
-			hours = ptrOf(in.Hours)
-			if hours != nil {
-				if err := validAmount("hours", *hours); err != nil {
-					return err
-				}
-				v := round2(*hours)
-				hours = &v
-			}
-			u.set("hours", "::numeric", in.Hours.arg())
-		}
-		if category != "labor" && hours != nil {
-			if in.Hours.Set {
-				return apperr.Invalid("hours", "only labor lines have hours")
-			}
-			u.set("hours", "::numeric", nil) // an expense line drops its hours
-		}
-		if in.Currency.Set {
-			if !in.Currency.Valid || !currencyRe.MatchString(in.Currency.V) {
-				return apperr.Invalid("currency", "must be an ISO 4217 code such as EUR")
-			}
-			u.set("currency", "", in.Currency.V)
-		}
-		if in.Note.Set {
-			u.set("note", "", nullIfBlank(ptrOf(in.Note)))
-		}
-		if in.WorkItem.Set {
-			var itemID any
-			if in.WorkItem.Valid && in.WorkItem.V != "" {
-				id, err := budgetItem(ctx, tx, projectID, in.WorkItem.V)
-				if err != nil {
-					return err
-				}
-				itemID = id
-			}
-			u.set("work_item_id", "::uuid", itemID)
-		}
-		if len(u.sets) > 0 {
-			u.sets = append(u.sets, "updated_at = now()")
-			if _, err := tx.Exec(ctx, `UPDATE budget_line SET `+u.clause()+` WHERE id = `+u.bind(before.ID), u.args...); err != nil {
-				return mapDBError(err)
-			}
-		}
-		if l, _, err = getBudgetLine(ctx, tx, before.ID, false); err != nil {
-			return err
-		}
-		return audit(ctx, tx, a, "budget_line", l.ID, "update", before, l)
+		l, c, err = changeBudget(ctx, tx, a, projectID, &before, func(tx pgx.Tx) (*BudgetLine, error) {
+			l, err := updateBudgetLineTx(ctx, tx, a, before, projectID, in)
+			return &l, err
+		})
+		return err
 	})
-	return l, err
+	return l, c, err
 }
 
-// DeleteBudgetLine removes a budget line (project managers).
-func (s *Service) DeleteBudgetLine(ctx context.Context, a Actor, id string) error {
-	return db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+func updateBudgetLineTx(ctx context.Context, tx pgx.Tx, a Actor, before BudgetLine, projectID string, in BudgetLinePatch) (BudgetLine, error) {
+	u := &update{}
+	category := before.Category
+	if in.Category.Set {
+		if !in.Category.Valid || (in.Category.V != "labor" && in.Category.V != "expense") {
+			return before, apperr.Invalid("category", "labor or expense")
+		}
+		category = in.Category.V
+		u.set("category", "", category)
+	}
+	if in.TravelKind.Set && in.TravelKind.Valid {
+		if err := checkLineTravel(category, in.TravelKind.V); err != nil {
+			return before, err
+		}
+		u.set("travel_kind", "", in.TravelKind.V)
+	} else if in.TravelKind.Set || category != "expense" {
+		u.set("travel_kind", "::text", nil)
+	}
+	if in.Label.Set {
+		label, err := validBudgetLabel(in.Label.V)
+		if err != nil || !in.Label.Valid {
+			return before, apperr.Invalid("label", "required, at most 200 characters")
+		}
+		u.set("label", "", label)
+	}
+	if in.Amount.Set {
+		if !in.Amount.Valid {
+			return before, apperr.Invalid("amount", "required")
+		}
+		if err := validAmount("amount", in.Amount.V); err != nil {
+			return before, err
+		}
+		u.set("amount", "", round2(in.Amount.V))
+	}
+	hours := before.Hours
+	if in.Hours.Set {
+		hours = ptrOf(in.Hours)
+		if hours != nil {
+			if err := validAmount("hours", *hours); err != nil {
+				return before, err
+			}
+			v := round2(*hours)
+			hours = &v
+		}
+		u.set("hours", "::numeric", in.Hours.arg())
+	}
+	if category != "labor" && hours != nil {
+		if in.Hours.Set {
+			return before, apperr.Invalid("hours", "only labor lines have hours")
+		}
+		u.set("hours", "::numeric", nil) // an expense line drops its hours
+	}
+	if in.Currency.Set {
+		if !in.Currency.Valid || !currencyRe.MatchString(in.Currency.V) {
+			return before, apperr.Invalid("currency", "must be an ISO 4217 code such as EUR")
+		}
+		u.set("currency", "", in.Currency.V)
+	}
+	if in.Note.Set {
+		u.set("note", "", nullIfBlank(ptrOf(in.Note)))
+	}
+	if in.WorkItem.Set {
+		var itemID any
+		if in.WorkItem.Valid && in.WorkItem.V != "" {
+			id, err := budgetItem(ctx, tx, projectID, in.WorkItem.V)
+			if err != nil {
+				return before, err
+			}
+			itemID = id
+		}
+		u.set("work_item_id", "::uuid", itemID)
+	}
+	if len(u.sets) > 0 {
+		u.sets = append(u.sets, "updated_at = now()")
+		if _, err := tx.Exec(ctx, `UPDATE budget_line SET `+u.clause()+` WHERE id = `+u.bind(before.ID), u.args...); err != nil {
+			return before, mapDBError(err)
+		}
+	}
+	l, _, err := getBudgetLine(ctx, tx, before.ID, false)
+	if err != nil {
+		return before, err
+	}
+	return l, audit(ctx, tx, a, "budget_line", l.ID, "update", before, l)
+}
+
+// DeleteBudgetLine removes a budget line (project managers), or files the
+// request when lowering a budget is someone else's to approve.
+func (s *Service) DeleteBudgetLine(ctx context.Context, a Actor, id string) (*BudgetChange, error) {
+	var c *BudgetChange
+	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		l, projectID, err := getBudgetLine(ctx, tx, id, true)
 		if err != nil {
 			return err
@@ -661,11 +698,19 @@ func (s *Service) DeleteBudgetLine(ctx context.Context, a Actor, id string) erro
 		if err := manageBudget(ctx, tx, a, projectID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM budget_line WHERE id = $1`, l.ID); err != nil {
-			return err
-		}
-		return audit(ctx, tx, a, "budget_line", l.ID, "delete", l, nil)
+		_, c, err = changeBudget(ctx, tx, a, projectID, &l, func(tx pgx.Tx) (*BudgetLine, error) {
+			return nil, deleteBudgetLineTx(ctx, tx, a, l)
+		})
+		return err
 	})
+	return c, err
+}
+
+func deleteBudgetLineTx(ctx context.Context, tx pgx.Tx, a Actor, l BudgetLine) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM budget_line WHERE id = $1`, l.ID); err != nil {
+		return err
+	}
+	return audit(ctx, tx, a, "budget_line", l.ID, "delete", l, nil)
 }
 
 // SetBudgetSettings changes a project's variance thresholds (project managers).

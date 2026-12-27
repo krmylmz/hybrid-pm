@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
-import { api, money, type BudgetFigures, type BudgetLevel, type BudgetLine, type ProjectBudget, type TravelKind, type WorkItem } from './api'
+import { api, money, type BudgetChange, type BudgetFigures, type BudgetLevel, type BudgetLine, type ProjectBudget, type TravelKind, type WorkItem } from './api'
 import { TRAVEL_KIND, TRAVEL_KINDS } from './travelText'
 import { TravelTable } from './TravelTable'
+import BudgetChanges from './BudgetChanges'
+import { explainBudget } from './approvalText'
 import { t, locale, num, pct as fmtPct } from './i18n'
 import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
@@ -17,6 +19,7 @@ const emptyForm: LineForm = { work_item: '', category: 'labor', label: '', amoun
 
 // Project and phase budget (FR-602) against planned cost and approved time
 // (FR-604). Managers edit lines and thresholds; everyone in the project reads.
+// A change the caller may not decide waits for approval (202, ADR 0055).
 const typeOf = (l: BudgetLine) => (l.travel_kind ? `${t('Seyahat')} · ${TRAVEL_KIND[l.travel_kind]}` : CATEGORY[l.category])
 
 export default function Budget({ projectKey, canManage }: { projectKey: string; canManage: boolean }) {
@@ -26,6 +29,8 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
   const [editing, setEditing] = useState<string | null>(null)
   const [limits, setLimits] = useState({ warn: '', alert: '' })
   const [error, setError] = useState<string | null>(null)
+  const [sent, setSent] = useState(false) // the last change went for approval
+  const [stamp, setStamp] = useState(0)
 
   const load = useCallback(() => {
     api<ProjectBudget>('GET', `/projects/${projectKey}/budget`)
@@ -44,12 +49,15 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
 
   async function run(fn: () => Promise<unknown>) {
     setError(null)
+    setSent(false)
     try {
-      await fn()
+      const r = (await fn()) as BudgetChange | object | null
+      setSent(r !== null && 'requested_at' in r)
+      setStamp((n) => n + 1)
       load()
       return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(explainBudget(err))
       return false
     }
   }
@@ -134,6 +142,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {sent && <p className="info" role="status">{t('Değişiklik onaya gönderildi. Onaylanana kadar bütçe değişmez.')}</p>}
       {[...(b.warnings ?? []), ...(tot.warnings ?? [])].map((w) => (
         <p key={w} className="muted">
           ⚠ {w}
@@ -210,6 +219,8 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
       </table>
       {b.lines.length === 0 && <p className="muted">{t('Henüz bütçe kalemi yok.')}</p>}
 
+      <PendingChanges key={stamp} projectKey={projectKey} onChanged={load} />
+
       {canManage && (
         <div className="panel">
           <h3>{editing ? t('Kalemi düzenle') : t('Kalem ekle')}</h3>
@@ -272,6 +283,23 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
       <p className="muted">
         {t('Planlanan: atamalar × oran (Maliyet sekmesi). Gerçekleşen: onaylı zaman girişleri, girişteki maliyetle. İşçilik dışı gerçekleşen: Seyahat ve Hakediş sekmelerinde girilen giderler. Tutarlar {cur}; başka para birimindeki kalemler {as_of} kuruyla çevrilir.', { cur, as_of: b.as_of })}
       </p>
+    </>
+  )
+}
+
+// Changes of this project still waiting; nothing at all when there are none.
+function PendingChanges({ projectKey, onChanged }: { projectKey: string; onChanged: () => void }) {
+  const [any, setAny] = useState(false)
+  useEffect(() => {
+    api<{ items: BudgetChange[] }>('GET', `/projects/${projectKey}/budget-changes`)
+      .then((r) => setAny(r.items.some((c) => c.status === 'pending')))
+      .catch(() => setAny(false))
+  }, [projectKey])
+  if (!any) return null
+  return (
+    <>
+      <h3>{t('Onay bekleyen değişiklikler')}</h3>
+      <BudgetChanges projectKey={projectKey} onlyPending onChanged={onChanged} />
     </>
   )
 }

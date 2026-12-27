@@ -29,10 +29,11 @@ Organization `demo`, password `Demo.2026!` for every user.
 | burak.demir@demo.local | pm | ERP, HRIS |
 | ayse.kaya@demo.local | pm | SHOP, DATA, PORT |
 | can.ozturk@demo.local | pm | DCM, LOJ, OFIS, INTRA |
-| selin.aydin@demo.local | pm | MOB, CRM, AICC |
+| selin.aydin@demo.local | pm | MOB, CRM, AICC; manager of the Müşteri Deneyimi program (decides PORT's budget changes) |
 | gizem, zeynep, mehmet, emre, murat, oguz, fatma, kerem, deniz (`<first>.<last>@demo.local`) | member | |
 | kim.minjun@demo.local | member | English UI, Korean calendar, USD rate |
 | tolga.eren@demo.local | member | blocked (left the company) |
+| derya.acar@demo.local | pm | manager of the Dijital Ürünler portfolio, on no project team; approves SHOP's budget raises |
 | hakan.tunc@demo.local | viewer | |
 | serkan.ucar@demo.local | custom role "Finans" | FX, hakediş approvals, all reports |
 | lale.gunes@demo.local | guest | |
@@ -59,7 +60,9 @@ Organization `demo`, password `Demo.2026!` for every user.
 Also: 18 months of FX rates, rate cards with a mid-year raise, TR/KR/field
 calendars with holidays, leave, portfolios, ~1,800 time entries (approved,
 submitted, draft, one rejected, overtime), closed months (one reopened and
-closed again), budgets, earned value, help requests, comments with mentions,
+closed again; SHOP closed two on its own), approval rules (overtime to the PMO,
+own rules on SHOP, PORT, ERP, LOJ), budget changes (one approved, one rejected,
+three waiting), budgets, earned value, help requests, comments with mentions,
 checklists, attachments, watchers, notifications, API tokens and a service
 account, a per-project block, three hakediş templates, and business trips in every state
 (ERP, DCM, LOJ) with a travel budget per heading and a travel day limit.

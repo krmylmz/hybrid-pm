@@ -1,5 +1,5 @@
 import type { AppNotification } from './api'
-import { t, num, pct, dmy, colName } from './i18n'
+import { t, num, fixed, pct, dmy, colName } from './i18n'
 
 // Notification wording (ADR 0042): system-made notifications carry params
 // and are worded here in the reader's language; the stored title / body are
@@ -48,6 +48,18 @@ export function noteText(x: AppNotification): { title: string; body: string } {
     case 'trip_activated':
     case 'trip_cancelled':
       return { title: x.title, body: `${s(p, 'place')} · ${dmy(s(p, 'from'))}–${dmy(s(p, 'to'))}` }
+    case 'budget_requested':
+    case 'budget_approved':
+    case 'budget_rejected': {
+      if (x.kind === 'budget_rejected' && s(p, 'reason')) return { title: x.title, body: s(p, 'reason') }
+      const from = 'from' in p ? `${fixed(n(p, 'from'))} ${s(p, 'from_currency')}` : ''
+      const to = 'to' in p ? `${fixed(n(p, 'to'))} ${s(p, 'currency')}` : ''
+      if (!from) return { title: x.title, body: t('Yeni kalem: {to}', { to }) }
+      if (!to) return { title: x.title, body: x.kind === 'budget_approved' ? t('Kalem silindi: {from}', { from }) : t('Kalem silinecek: {from}', { from }) }
+      return { title: x.title, body: `${from} → ${to}` }
+    }
+    case 'billing_due':
+      return { title: x.title, body: t('Hakediş tarihi: {date}', { date: dmy(s(p, 'date')) }) }
     case 'time_rejected':
       return { title: `${s(p, 'item')} · ${dmy(s(p, 'date'))}`, body: x.body ?? '' }
   }

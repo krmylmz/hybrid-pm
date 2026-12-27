@@ -115,7 +115,8 @@ func (s *Service) EffortReportOf(ctx context.Context, a Actor, q EffortQuery) (E
 	}
 	args := []any{q.From, q.To, a.Can(perm.ReportsAll), nilIfEmpty(a.UserID)}
 	where := []string{`t.entry_date BETWEEN $1::date AND $2::date`, `w.deleted_at IS NULL`,
-		`($3 OR r.user_id = $4 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = w.project_id AND m.user_id = $4 AND m.role = 'pm'))`}
+		`($3 OR r.user_id = $4 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = w.project_id AND m.user_id = $4 AND m.role = 'pm')
+			OR app.project_overseen(w.project_id, $4))`}
 	if q.Status == "all" {
 		where = append(where, `t.status <> 'rejected'`)
 	} else {
@@ -137,7 +138,8 @@ func (s *Service) EffortReportOf(ctx context.Context, a Actor, q EffortQuery) (E
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		if !a.Can(perm.ReportsAll) {
 			var pm bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_member WHERE user_id = $1 AND role = 'pm')`, a.UserID).Scan(&pm); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_member WHERE user_id = $1 AND role = 'pm')
+				OR EXISTS (SELECT 1 FROM portfolio WHERE owner_id = $1)`, a.UserID).Scan(&pm); err != nil {
 				return err
 			}
 			if pm {

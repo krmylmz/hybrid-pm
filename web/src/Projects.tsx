@@ -3,6 +3,7 @@ import {
   api,
   can,
   ApiError,
+  type ApprovalRules,
   ITEM_TYPES,
   ITEM_TYPE_LABEL,
   PROJECT_ROLE_LABELS,
@@ -29,6 +30,7 @@ import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
 import Budget from './Budget'
 import Billing from './Billing'
+import ProjectApprovals from './ProjectApprovals'
 import Dashboard from './Dashboard'
 import Costs from './Costs'
 import EarnedValue from './EarnedValue'
@@ -37,7 +39,7 @@ import Gantt from './gantt/Gantt'
 import Travel from './Travel'
 import { t, dmy } from './i18n'
 
-const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), travel: t('Seyahat'), ev: t('Kazanılmış değer'), billing: t('Hakediş'), team: t('Ekip'), import: t('İçe / dışa aktar') }
+const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), travel: t('Seyahat'), ev: t('Kazanılmış değer'), billing: t('Hakediş'), approvals: t('Onaylar'), team: t('Ekip'), import: t('İçe / dışa aktar') }
 
 // Project list and creation (FR-202); selecting a project opens its work items.
 export default function Projects({ me, initial }: { me: Me; initial?: { key: string; tab: Tab } }) {
@@ -148,7 +150,7 @@ export default function Projects({ me, initial }: { me: Me; initial?: { key: str
 const METHOD_LABEL: Record<Project['methodology'], string> = { hybrid: t('Hibrit'), waterfall: t('Waterfall'), agile: t('Agile') }
 const STATUS_LABEL: Record<Project['status'], string> = { planned: t('Planlandı'), active: t('Aktif'), on_hold: t('Beklemede'), closed: t('Kapandı') }
 
-const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'travel', 'ev', 'billing', 'team', 'import'] as const
+const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'travel', 'ev', 'billing', 'approvals', 'team', 'import'] as const
 type Tab = (typeof TABS)[number]
 // Money tabs the caller's role must allow (ADR 0046).
 const TAB_PERM: Partial<Record<Tab, string>> = { costs: 'tab.costs', ev: 'tab.costs', budget: 'tab.budget', travel: 'tab.travel', billing: 'tab.billing' }
@@ -172,6 +174,13 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
   }, [projectKey])
   const canWrite = access !== 'read'
   const canManage = access === 'manage'
+  // Whoever approves the project's hakediş sees the tab too (ADR 0055).
+  const [approvesBilling, setApprovesBilling] = useState(false)
+  useEffect(() => {
+    api<ApprovalRules>('GET', `/projects/${projectKey}/approval-rules`)
+      .then((r) => setApprovesBilling(r.items.some((x) => x.step === 'billing' && x.can_decide)))
+      .catch(() => setApprovesBilling(false))
+  }, [projectKey])
 
   const load = useCallback(() => {
     api<{ items: WorkItem[] }>('GET', `/projects/${projectKey}/work-items`)
@@ -221,7 +230,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
         {project && <span className="muted"> · {project.name}</span>}
       </h2>
       <div className="tabs" role="tablist">
-        {TABS.filter((k) => (k !== 'billing' || canManage) && (!TAB_PERM[k] || can(me, TAB_PERM[k]))).map((k) => (
+        {TABS.filter((k) => (k !== 'billing' || canManage || approvesBilling) && (!TAB_PERM[k] || can(me, TAB_PERM[k]))).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {TAB_LABEL[k]}
           </button>
@@ -242,6 +251,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
       )}
       {tab === 'info' && project && (
         <ProjectInfo
+          me={me}
           project={project}
           onSaved={(p) => {
             setProject(p)
@@ -257,7 +267,8 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
       {tab === 'sprints' && <SprintReports projectKey={projectKey} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
       {tab === 'travel' && <Travel projectKey={projectKey} canManage={canManage} />}
-      {tab === 'billing' && canManage && <Billing projectKey={projectKey} canTemplates={can(me, 'billing.templates')} />}
+      {tab === 'billing' && (canManage || approvesBilling) && <Billing projectKey={projectKey} canTemplates={can(me, 'billing.templates')} />}
+      {tab === 'approvals' && <ProjectApprovals projectKey={projectKey} me={me} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
       {tab === 'import' && <ExportFiles projectKey={projectKey} />}
       {tab === 'import' && canManage && (

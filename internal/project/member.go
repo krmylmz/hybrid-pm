@@ -59,16 +59,25 @@ func accessFor(a Actor, projectRole string) Access {
 // actor is blocked in it (ADR 0047), whatever their role.
 func projectAccess(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (Access, error) {
 	var role string
-	var blocked bool
+	var blocked, overseen bool
 	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT role FROM project_member WHERE project_id = $1 AND user_id = $2), ''),
-		app.project_blocked($1, $2)`, projectID, nilIfEmpty(a.UserID)).Scan(&role, &blocked)
+		app.project_blocked($1, $2), app.project_overseen($1, $2)`, projectID, nilIfEmpty(a.UserID)).Scan(&role, &blocked, &overseen)
 	if err != nil {
 		return AccessNone, err
 	}
 	if blocked {
 		return AccessNone, nil
 	}
-	return accessFor(a, role), nil
+	return max(accessFor(a, role), overseeAccess(overseen)), nil
+}
+
+// overseeAccess: the manager of a portfolio or program sees the projects
+// under it, without changing them (ADR 0055).
+func overseeAccess(overseen bool) Access {
+	if overseen {
+		return AccessRead
+	}
+	return AccessNone
 }
 
 // require fails unless the actor has at least need on the project: 404

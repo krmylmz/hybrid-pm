@@ -14,8 +14,9 @@ import (
 // Portfolios and programs (FR-201, ADR 0016). A portfolio is a top-level
 // group; a program sits under a portfolio or another program. Projects join
 // one through their portfolio_id (PATCH /projects/{key}, project managers).
-// Everyone signed in sees the structure (names only); admins and the PMO
-// define it.
+// Everyone signed in sees the structure (names only); portfolios.manage
+// defines it. The owner is its manager: they see every project under it and
+// decide the steps its projects' approval rules give them (ADR 0055).
 
 // Portfolio is a portfolio or a program.
 type Portfolio struct {
@@ -175,7 +176,7 @@ func (s *Service) CreatePortfolio(ctx context.Context, a Actor, in PortfolioCrea
 		if err := checkParent(ctx, tx, in.Kind, "", in.ParentID); err != nil {
 			return err
 		}
-		if err := checkRef(ctx, tx, "owner_id", `SELECT 1 FROM app_user WHERE id = $1`, in.OwnerID); err != nil {
+		if err := checkRef(ctx, tx, "owner_id", `SELECT 1 FROM app_user WHERE id = $1 AND status = 'active' AND kind = 'human'`, in.OwnerID); err != nil {
 			return err
 		}
 		var id string
@@ -217,7 +218,7 @@ func (s *Service) UpdatePortfolio(ctx context.Context, a Actor, id string, in Po
 			u.set("parent_id", "::uuid", in.ParentID.arg())
 		}
 		if in.OwnerID.Set {
-			if err := checkRef(ctx, tx, "owner_id", `SELECT 1 FROM app_user WHERE id = $1`, ptrOf(in.OwnerID)); err != nil {
+			if err := checkRef(ctx, tx, "owner_id", `SELECT 1 FROM app_user WHERE id = $1 AND status = 'active' AND kind = 'human'`, ptrOf(in.OwnerID)); err != nil {
 				return err
 			}
 			u.set("owner_id", "::uuid", in.OwnerID.arg())

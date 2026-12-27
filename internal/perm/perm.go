@@ -45,17 +45,19 @@ const (
 	ResourcesManage  Key = "resources.manage"  // resources and rate cards
 	TravelDocuments  Key = "travel.documents"  // everyone's citizenship, passport, visas, licence (read)
 	CalendarsManage  Key = "calendars.manage"  // working calendars, everyone's leave
-	PortfoliosManage Key = "portfolios.manage" // define portfolios
+	PortfoliosManage Key = "portfolios.manage" // define portfolios, programs and their managers
+	ApprovalsManage  Key = "approvals.manage"  // who approves what, per organization and project
 	FXManage         Key = "fx.manage"         // exchange rates
 
 	TimeLog         Key = "time.log"         // enter own time
 	TimeApproveAll  Key = "time.approve_all" // approve time in every project
 	TimeSelfApprove Key = "time.self_approve"
-	OvertimeApprove Key = "overtime.approve" // when the policy reserves overtime approval
-	PeriodClose     Key = "period.close"     // month-end close, time policy
+	OvertimeApprove Key = "overtime.approve" // approve overtime in every project
+	PeriodClose     Key = "period.close"     // month-end close of the organization and every project, time policy
 	PeriodReopen    Key = "period.reopen"    // reopen a closed month
 
-	BillingApprove   Key = "billing.approve"   // approve hakediş
+	BudgetApprove    Key = "budget.approve"    // approve budget changes in every project
+	BillingApprove   Key = "billing.approve"   // approve hakediş in every project
 	BillingTemplates Key = "billing.templates" // manage hakediş templates
 
 	ReportsAll Key = "reports.all" // everyone's effort and capacity
@@ -74,10 +76,10 @@ var Catalog = []Def{
 	{DataWrite, "projects"}, {ProjectCreate, "projects"}, {ProjectAll, "projects"},
 	{TabBudget, "projects"}, {TabCosts, "projects"}, {TabBilling, "projects"}, {TabTravel, "projects"},
 	{UsersView, "people"}, {UsersManage, "people"}, {RolesManage, "people"}, {TokensAll, "people"},
-	{ResourcesManage, "people"}, {TravelDocuments, "people"}, {CalendarsManage, "people"}, {PortfoliosManage, "people"}, {FXManage, "people"},
+	{ResourcesManage, "people"}, {TravelDocuments, "people"}, {CalendarsManage, "people"}, {PortfoliosManage, "people"}, {ApprovalsManage, "people"}, {FXManage, "people"},
 	{TimeLog, "time"}, {TimeApproveAll, "time"}, {TimeSelfApprove, "time"}, {OvertimeApprove, "time"},
 	{PeriodClose, "time"}, {PeriodReopen, "time"},
-	{BillingApprove, "finance"}, {BillingTemplates, "finance"}, {ReportsAll, "finance"},
+	{BudgetApprove, "finance"}, {BillingApprove, "finance"}, {BillingTemplates, "finance"}, {ReportsAll, "finance"},
 }
 
 // Known reports whether k is in the catalogue.
@@ -110,8 +112,8 @@ func join(parts ...[]Key) []Key { return slices.Concat(parts...) }
 var Presets = []Preset{
 	{"admin", "Yönetici", All()},
 	{"pmo", "PMO", join(screens, tabs, []Key{DataWrite, ProjectCreate, ProjectAll, UsersView,
-		ResourcesManage, CalendarsManage, PortfoliosManage, FXManage, TimeLog, TimeApproveAll, OvertimeApprove,
-		PeriodClose, BillingApprove, BillingTemplates, ReportsAll})},
+		ResourcesManage, CalendarsManage, PortfoliosManage, ApprovalsManage, FXManage, TimeLog, TimeApproveAll, OvertimeApprove,
+		PeriodClose, BudgetApprove, BillingApprove, BillingTemplates, ReportsAll})},
 	{"pm", "Proje yöneticisi", join(screens, tabs, []Key{DataWrite, ProjectCreate, UsersView, TimeLog})},
 	{"member", "Üye", join(screens, tabs, []Key{DataWrite, UsersView, TimeLog})},
 	{"viewer", "İzleyici", join(screens, tabs, []Key{UsersView})},

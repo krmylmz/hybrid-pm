@@ -60,6 +60,18 @@ export default function Notifications() {
       goTo(n.kind === 'time_submitted' ? 'approvals' : 'sheet')
       return
     }
+    // Budget changes and due billings: approvers decide in İşlerim, the
+    // requester looks at the budget.
+    if (n.kind === 'budget_requested' || n.kind === 'billing_due') {
+      setOpen(false)
+      goTo('approvals')
+      return
+    }
+    if ((n.kind === 'budget_approved' || n.kind === 'budget_rejected') && n.project_key) {
+      setOpen(false)
+      goProject({ key: n.project_key, tab: 'budget' })
+      return
+    }
     // Trips: the traveller answers in İşlerim, managers see the answer in the project.
     if (n.kind === 'trip_proposed' || n.kind === 'trip_activated' || n.kind === 'trip_cancelled') {
       setOpen(false)
