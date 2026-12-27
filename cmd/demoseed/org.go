@@ -41,6 +41,7 @@ var people = []person{
 	{key: "kerem", name: "Kerem Aksoy", local: "kerem.aksoy", role: "member", resRole: "DevOps Mühendisi", dept: "Altyapı", theme: "dark"},
 	{key: "deniz", name: "Deniz Polat", local: "deniz.polat", role: "member", resRole: "UI/UX Tasarımcı", dept: "Tasarım", theme: "sunset"},
 	{key: "tolga", name: "Tolga Eren", local: "tolga.eren", role: "member", resRole: "Yazılım Geliştirici", dept: "Yazılım", blocked: "İşten ayrıldı (27.11.2026); hesap kapatıldı"},
+	{key: "derya", name: "Derya Acar", local: "derya.acar", role: "pm", dept: "Dijital Ürünler"}, // portfolio manager
 	{key: "hakan", name: "Hakan Tunç", local: "hakan.tunc", role: "viewer"},
 	{key: "serkan", name: "Serkan Uçar", local: "serkan.ucar", role: "finans"},
 	{key: "lale", name: "Lale Güneş", local: "lale.gunes", role: "guest"},
@@ -92,6 +93,7 @@ func (s *seeder) run() {
 	s.backfillHistory() // before hakediş approvals freeze their figures
 	s.businessTrips()
 	s.billingFlow()
+	s.approvalFlow()
 	s.closePeriods()
 	s.collaboration()
 	s.finish()
@@ -121,7 +123,7 @@ func (s *seeder) setupOrg() {
 	// A custom role besides the six presets (ADR 0046).
 	s.must(admin, "POST", "/roles", map[string]any{"key": "finans", "name": "Finans uzmanı",
 		"description": "Bütçe, maliyet ve hakediş ekranları, tüm raporlar, kur tablosu ve hakediş onayı.",
-		"permissions": []string{"screen.portfolio", "screen.calendar", "screen.reports", "tab.budget", "tab.travel", "tab.costs", "tab.billing", "users.view", "data.write",
+		"permissions": []string{"screen.my_work", "screen.portfolio", "screen.calendar", "screen.reports", "tab.budget", "tab.travel", "tab.costs", "tab.billing", "users.view", "data.write",
 			"fx.manage", "billing.approve", "billing.templates", "reports.all"}}, nil)
 
 	for _, p := range people[1:] {
@@ -293,7 +295,9 @@ func (s *seeder) setupFinance() {
 	}
 
 	s.must(admin, "PUT", "/time-policy", map[string]any{"auto_close_day": 5, "overtime_daily_hours": nil, "overtime_non_working": true,
-		"overtime_rate": 1.5, "overtime_approval": "admin_pmo"}, nil)
+		"overtime_rate": 1.5}, nil)
+	// Overtime goes to the PMO in every project (ADR 0055); the other steps keep the built-in defaults.
+	s.must(admin, "PUT", "/approval-rules", map[string]any{"rules": map[string]any{"overtime": []string{"pmo"}}}, nil)
 
 	tpl := func(name, desc string, lines []map[string]any) {
 		s.must(admin, "POST", "/billing-templates", map[string]any{"name": name, "description": desc, "lines": lines}, nil)
@@ -362,6 +366,6 @@ func (s *seeder) setupPortfolios() {
 	mk("kurumsal", "portfolio", "Kurumsal Dönüşüm Portföyü", "", "elif")
 	mk("erp", "program", "ERP ve Üretim Programı", "kurumsal", "burak")
 	mk("altyapi", "program", "Altyapı Modernizasyonu", "kurumsal", "can")
-	mk("dijital", "portfolio", "Dijital Ürünler Portföyü", "", "ayse")
+	mk("dijital", "portfolio", "Dijital Ürünler Portföyü", "", "derya")
 	mk("musteri", "program", "Müşteri Deneyimi Programı", "dijital", "selin")
 }

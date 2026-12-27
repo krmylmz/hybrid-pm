@@ -21,3 +21,6 @@
 
 - Portföy düzeyinde rol yok (FR-107 ile sonra); portföyü herkes görür ama
   Gantt yalnızca kullanıcının görebildiği projeleri gösterir.
+
+> Güncelleme (ADR 0055): portföyün / programın sahibi artık yöneticisidir; altındaki projeleri görür ve
+> kuralların verdiği onayları verir.

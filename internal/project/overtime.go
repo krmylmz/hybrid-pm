@@ -65,9 +65,13 @@ func splitOvertime(ctx context.Context, tx pgx.Tx, resourceID, day string) error
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, hours::float8, overtime_hours::float8, status IN ('draft', 'rejected')
+	// Entries locked by their project's closed month or hakediş count as they
+	// are, like submitted ones.
+	const open = `(status IN ('draft', 'rejected') AND NOT app.time_closed(tenant_id, work_item_id, entry_date)
+		AND NOT EXISTS (SELECT 1 FROM work_item w WHERE w.id = time_entry.work_item_id AND time_entry.entry_date <= app.billed_until(w.project_id)))`
+	rows, err := tx.Query(ctx, `SELECT id, hours::float8, overtime_hours::float8, `+open+`
 		FROM time_entry WHERE resource_id = $1 AND entry_date = $2::date
-		ORDER BY (status IN ('draft', 'rejected')), created_at, id FOR UPDATE`, resourceID, day)
+		ORDER BY (`+open+`), created_at, id FOR UPDATE`, resourceID, day)
 	if err != nil {
 		return err
 	}

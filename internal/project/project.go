@@ -55,6 +55,8 @@ type Project struct {
 	ArchivedAt        *time.Time `json:"archived_at"`
 	// Access is the caller's access to the project: read, write or manage.
 	Access Access `json:"access"`
+	// Managers: names of the project managers (project list only).
+	Managers []string `json:"managers,omitempty"`
 }
 
 type ProjectCreate struct {
@@ -119,9 +121,11 @@ func scanProject(row pgx.Row) (Project, error) {
 func (s *Service) ListProjects(ctx context.Context, a Actor, includeArchived bool) ([]Project, error) {
 	out := []Project{}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+projectCols+`, coalesce(m.role, '') FROM project
-			LEFT JOIN project_member m ON m.project_id = project.id AND m.user_id = $2
-			WHERE ($1 OR archived_at IS NULL) AND ($3 OR m.user_id IS NOT NULL)
+		rows, err := tx.Query(ctx, `SELECT `+projectCols+`, coalesce(m.role, ''), app.project_overseen(project.id, $2),
+				ARRAY(SELECT u.display_name FROM project_member x JOIN app_user u ON u.id = x.user_id
+					WHERE x.project_id = project.id AND x.role = 'pm' ORDER BY lower(u.display_name))
+			FROM project LEFT JOIN project_member m ON m.project_id = project.id AND m.user_id = $2
+			WHERE ($1 OR archived_at IS NULL) AND ($3 OR m.user_id IS NOT NULL OR app.project_overseen(project.id, $2))
 			  AND NOT app.project_blocked(project.id, $2)
 			ORDER BY key`, includeArchived, nilIfEmpty(a.UserID), a.Can(perm.ProjectAll))
 		if err != nil {
@@ -131,13 +135,14 @@ func (s *Service) ListProjects(ctx context.Context, a Actor, includeArchived boo
 		for rows.Next() {
 			var p Project
 			var role string
+			var overseen bool
 			err := rows.Scan(&p.ID, &p.Key, &p.Name, &p.Methodology, &p.Status, &p.Health,
 				&p.StartDate, &p.FinishDate, &p.Currency, &p.ReportingCurrency,
-				&p.PortfolioID, &p.OwnerID, &p.CustomerName, &p.CreatedAt, &p.ArchivedAt, &p.CalendarID, &role)
+				&p.PortfolioID, &p.OwnerID, &p.CustomerName, &p.CreatedAt, &p.ArchivedAt, &p.CalendarID, &role, &overseen, &p.Managers)
 			if err != nil {
 				return err
 			}
-			if p.Access = accessFor(a, role); p.Access == AccessNone {
+			if p.Access = accessFor(a, effectiveRole(role, overseen)); p.Access == AccessNone {
 				continue // a membership row with an unknown role
 			}
 			out = append(out, p)
@@ -325,6 +330,11 @@ func (s *Service) UpdateProject(ctx context.Context, a Actor, key string, in Pro
 		}
 		if err := checkRef(ctx, tx, "portfolio_id", `SELECT 1 FROM portfolio WHERE id = $1`, ptrOf(in.PortfolioID)); err != nil {
 			return err
+		}
+		if to := ptrOf(in.PortfolioID); in.PortfolioID.Set && ((to == nil) != (before.PortfolioID == nil) || to != nil && !strings.EqualFold(*to, *before.PortfolioID)) {
+			if err := checkPortfolioMove(ctx, tx, a, before.ID); err != nil {
+				return err
+			}
 		}
 		if err := checkRef(ctx, tx, "owner_id", `SELECT 1 FROM app_user WHERE id = $1`, ptrOf(in.OwnerID)); err != nil {
 			return err

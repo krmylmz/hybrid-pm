@@ -208,10 +208,10 @@ func (s *Service) ListHelpRequests(ctx context.Context, a Actor, q HelpQuery) ([
 	}
 	out := []HelpRequest{}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+helpCols+`, coalesce(m.role, '')`+helpFrom+`
+		rows, err := tx.Query(ctx, `SELECT `+helpCols+`, coalesce(m.role, ''), app.project_overseen(p.id, $1)`+helpFrom+`
 			LEFT JOIN project_member m ON m.project_id = p.id AND m.user_id = $1
 			WHERE w.deleted_at IS NULL AND p.archived_at IS NULL AND h.status = ANY($2)
-			  AND ($3 OR m.user_id IS NOT NULL) AND NOT app.project_blocked(p.id, $1)
+			  AND ($3 OR m.user_id IS NOT NULL OR app.project_overseen(p.id, $1)) AND NOT app.project_blocked(p.id, $1)
 			  AND ($4 = '' OR p.key = upper($4))
 			  AND ($5::date IS NULL OR h.created_at >= $5::date)
 			  AND (NOT $6 OR h.requested_by = $1 OR h.helper_id = $1)
@@ -228,11 +228,12 @@ func (s *Service) ListHelpRequests(ctx context.Context, a Actor, q HelpQuery) ([
 		for rows.Next() {
 			var h HelpRequest
 			var projectID, role string
+			var overseen bool
 			if err := rows.Scan(&h.ID, &h.ProjectKey, &h.ProjectName, &h.WorkItemID, &h.WorkItemKey, &h.WorkItemTitle, &h.RequestedBy, &h.Requester,
-				&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &h.Comments, &projectID, &role); err != nil {
+				&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &h.Comments, &projectID, &role, &overseen); err != nil {
 				return err
 			}
-			acc := accessFor(a, role)
+			acc := accessFor(a, effectiveRole(role, overseen))
 			if acc == AccessNone {
 				continue
 			}
@@ -387,7 +388,7 @@ func (s *Service) HelpPoolCount(ctx context.Context, a Actor) (int, error) {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM help_request h JOIN project p ON p.id = h.project_id
 			JOIN work_item w ON w.id = h.work_item_id
 			WHERE h.status IN ('open', 'in_progress') AND w.deleted_at IS NULL AND p.archived_at IS NULL
-			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2))
+			  AND ($1 OR EXISTS (SELECT 1 FROM project_member m WHERE m.project_id = p.id AND m.user_id = $2) OR app.project_overseen(p.id, $2))
 			  AND NOT app.project_blocked(p.id, $2)`,
 			a.Can(perm.ProjectAll), nilIfEmpty(a.UserID)).Scan(&n)
 	})

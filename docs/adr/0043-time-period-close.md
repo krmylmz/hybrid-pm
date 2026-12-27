@@ -34,3 +34,5 @@ it, which moves actual cost (AC) of a reported month.
 - Tenant-wide months, calendar months, UTC dates (like the timesheet). No
   per-project or per-person periods.
 - `time_policy` is the home for the next time rules (overtime, ADR 0044).
+
+> Update (ADR 0055): a project can also close a month of its own.

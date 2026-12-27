@@ -65,6 +65,12 @@ export function dmy(iso: string | null): string {
   return `${iso.slice(8, 10)}${sep}${iso.slice(5, 7)}${sep}${iso.slice(0, 4)}`
 }
 
+// monthName names the month of a YYYY-MM ('Aralık').
+export function monthName(m: string): string {
+  const d = new Date(m + '-01T00:00:00Z')
+  return d.toLocaleDateString(locale, { month: 'long', timeZone: 'UTC' })
+}
+
 // Number formatting (pilot feedback): grouped thousands and the local decimal
 // mark everywhere. num() shows up to `max` decimals (hours, points);
 // fixed() always shows exactly `digits` decimals (money, rates).

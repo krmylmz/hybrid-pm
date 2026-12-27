@@ -136,11 +136,16 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
     }
   }, [loadHands])
 
-  // Time waiting for the caller's approval: a badge on İşlerim (pilot feedback).
+  // Time, budget changes and due billings waiting for the caller's approval:
+  // a badge on İşlerim (pilot feedback, ADR 0055).
   const loadPending = useCallback(() => {
     if (!me.user.id || !can(me, 'data.write')) return
-    api<{ items: unknown[] }>('GET', '/time-approvals')
-      .then((r) => setPending(r.items.length))
+    const count = (path: string) =>
+      api<{ items: unknown[] }>('GET', path)
+        .then((r) => r.items.length)
+        .catch(() => 0)
+    Promise.all(['/time-approvals', '/budget-changes', '/billing-approvals'].map(count))
+      .then((n) => setPending(n.reduce((a, b) => a + b, 0)))
       .catch(() => undefined)
   }, [me])
   useEffect(() => {
@@ -180,7 +185,8 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
   }, [])
 
   // An API-less dev shell (no user) shows everything.
-  const nav = NAV.filter((n) => !n.perm || !me.user.id || can(me, n.perm))
+  // İşlerim also opens for approvers without the screen while something waits for them.
+  const nav = NAV.filter((n) => !n.perm || !me.user.id || can(me, n.perm) || (n.id === 'my-work' && pending > 0))
   const current = nav.find((n) => n.id === active) ?? nav.find((n) => n.id === 'projects')!
 
   return (
@@ -201,7 +207,7 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
             >
               {n.label}
               {n.id === 'my-work' && pending > 0 && (
-                <span className="badge" title={t('Onayınızı bekleyen {n} zaman kaydı', { n: pending })}>
+                <span className="badge" title={t('Onayınızı bekleyen {n} kayıt', { n: pending })}>
                   {pending}
                 </span>
               )}

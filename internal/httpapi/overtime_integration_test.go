@@ -23,18 +23,18 @@ func TestOvertimeRules(t *testing.T) {
 	admin.must(http.StatusCreated, "POST", "/api/v1/resources", map[string]any{"user_id": devID, "display_name": "Dev", "role_name": "Developer"}, nil)
 	admin.must(http.StatusCreated, "POST", "/api/v1/rate-cards", map[string]any{"role_name": "Developer", "cost_rate": 100, "currency": "TRY", "valid_from": "2027-01-01"}, nil)
 
-	for _, bad := range []map[string]any{{"overtime_rate": 6}, {"overtime_approval": "boss"}, {"overtime_daily_hours": 0}, {"overtime_non_working": nil}} {
+	for _, bad := range []map[string]any{{"overtime_rate": 6}, {"overtime_daily_hours": 0}, {"overtime_non_working": nil}} {
 		if s := admin.do("PUT", "/api/v1/time-policy", bad, nil); s != http.StatusUnprocessableEntity {
 			t.Fatalf("policy %v: %d", bad, s)
 		}
 	}
 	var pol struct {
-		Rate     float64 `json:"overtime_rate"`
-		Approval string  `json:"overtime_approval"`
-		NonWork  bool    `json:"overtime_non_working"`
+		Rate    float64 `json:"overtime_rate"`
+		NonWork bool    `json:"overtime_non_working"`
 	}
-	admin.must(http.StatusOK, "PUT", "/api/v1/time-policy", map[string]any{"overtime_rate": 1.5, "overtime_approval": "admin_pmo"}, &pol)
-	if pol.Rate != 1.5 || pol.Approval != "admin_pmo" || !pol.NonWork {
+	admin.must(http.StatusOK, "PUT", "/api/v1/time-policy", map[string]any{"overtime_rate": 1.5}, &pol)
+	admin.must(http.StatusOK, "PUT", "/api/v1/approval-rules", map[string]any{"rules": map[string]any{"overtime": []string{"pmo"}}}, nil)
+	if pol.Rate != 1.5 || !pol.NonWork {
 		t.Fatalf("policy: %+v", pol)
 	}
 

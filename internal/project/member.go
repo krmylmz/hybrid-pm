@@ -19,6 +19,8 @@ import (
 //   - everyone else sees only the projects they are a member of: pm
 //     manages the project (settings, members, archive, saving the
 //     schedule), member edits work items and links, viewer reads;
+//   - the manager of a portfolio or program manages the projects under it
+//     like their pm (ADR 0055);
 //   - a system viewer or guest stays read-only whatever the project role.
 //
 // A project the caller cannot read answers 404, as if it did not exist.
@@ -59,16 +61,25 @@ func accessFor(a Actor, projectRole string) Access {
 // actor is blocked in it (ADR 0047), whatever their role.
 func projectAccess(ctx context.Context, tx pgx.Tx, a Actor, projectID string) (Access, error) {
 	var role string
-	var blocked bool
+	var blocked, overseen bool
 	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT role FROM project_member WHERE project_id = $1 AND user_id = $2), ''),
-		app.project_blocked($1, $2)`, projectID, nilIfEmpty(a.UserID)).Scan(&role, &blocked)
+		app.project_blocked($1, $2), app.project_overseen($1, $2)`, projectID, nilIfEmpty(a.UserID)).Scan(&role, &blocked, &overseen)
 	if err != nil {
 		return AccessNone, err
 	}
 	if blocked {
 		return AccessNone, nil
 	}
-	return accessFor(a, role), nil
+	return accessFor(a, effectiveRole(role, overseen)), nil
+}
+
+// effectiveRole: the manager of a portfolio or program has the rights of a
+// project manager in every project under it, member or not (ADR 0055).
+func effectiveRole(role string, overseen bool) string {
+	if overseen {
+		return "pm"
+	}
+	return role
 }
 
 // require fails unless the actor has at least need on the project: 404

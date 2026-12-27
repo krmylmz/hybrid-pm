@@ -14,7 +14,6 @@ import (
 
 	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/db"
-	"github.com/krmylmz/hybrid-pm/internal/perm"
 	"github.com/krmylmz/hybrid-pm/internal/schedule"
 )
 
@@ -463,11 +462,24 @@ func loadCostEntries(ctx context.Context, tx pgx.Tx, projectID string) ([]CostEn
 func (s *Service) ProjectBillingOf(ctx context.Context, a Actor, key string) (ProjectBilling, error) {
 	out := ProjectBilling{Billings: []Billing{}, Costs: []CostEntry{}}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		p, err := billingProject(ctx, tx, a, key)
+		// Managers, and whoever approves the project's billings (ADR 0055).
+		p, err := getProject(ctx, tx, key)
 		if err != nil {
 			return err
 		}
-		out.ProjectKey, out.CanManage, out.CanApprove = p.Key, p.ArchivedAt == nil, a.Can(perm.BillingApprove) && p.ArchivedAt == nil
+		if out.CanApprove, err = canDecide(ctx, tx, a, p.ID, StepBilling); err != nil {
+			return err
+		}
+		acc, err := projectAccess(ctx, tx, a, p.ID)
+		if err != nil {
+			return err
+		}
+		if acc < AccessManage && !out.CanApprove {
+			if _, err := require(ctx, tx, a, p.ID, AccessManage); err != nil {
+				return err
+			}
+		}
+		out.ProjectKey, out.CanManage, out.CanApprove = p.Key, acc == AccessManage && p.ArchivedAt == nil, out.CanApprove && p.ArchivedAt == nil
 		if out.Contract, err = loadContract(ctx, tx, p.ID); err != nil {
 			return err
 		}
@@ -696,6 +708,18 @@ func (s *Service) CreateBilling(ctx context.Context, a Actor, key string, in Bil
 
 // billingFor loads a billing and checks the caller manages its project.
 func billingFor(ctx context.Context, tx pgx.Tx, a Actor, id string) (Billing, string, error) {
+	b, projectID, err := getBilling(ctx, tx, id)
+	if err != nil {
+		return b, "", err
+	}
+	if err := requireFor(ctx, tx, a, projectID, AccessManage, "billing"); err != nil {
+		return Billing{}, "", err
+	}
+	return b, projectID, nil
+}
+
+// getBilling loads and locks a billing and tells its project.
+func getBilling(ctx context.Context, tx pgx.Tx, id string) (Billing, string, error) {
 	if !uuidRe.MatchString(id) {
 		return Billing{}, "", apperr.NotFound("billing")
 	}
@@ -704,9 +728,6 @@ func billingFor(ctx context.Context, tx pgx.Tx, a Actor, id string) (Billing, st
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Billing{}, "", apperr.NotFound("billing")
 		}
-		return Billing{}, "", err
-	}
-	if err := requireFor(ctx, tx, a, projectID, AccessManage, "billing"); err != nil {
 		return Billing{}, "", err
 	}
 	b, err := scanBilling(tx.QueryRow(ctx, `SELECT `+billingCols+billingFrom+` WHERE b.id = $1 FOR UPDATE OF b`, id))
@@ -792,16 +813,17 @@ func (s *Service) DeleteBilling(ctx context.Context, a Actor, id string) error {
 }
 
 // ApproveBilling freezes a billing's figures and closes the project's time
-// and other costs on or before its date (admin / PMO, earliest first). Its
+// and other costs on or before its date (the project's billing approvers, ADR
+// 0055, earliest first). Its
 // date must have come; without force, time on or before it must be approved.
 func (s *Service) ApproveBilling(ctx context.Context, a Actor, id string, in BillingApprove) (Billing, error) {
 	var out Billing
-	if !a.Can(perm.BillingApprove) {
-		return out, apperr.Forbidden("only admins and PMO approve billings")
-	}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
-		b, projectID, err := billingFor(ctx, tx, a, id)
+		b, projectID, err := getBilling(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		if err := requireDecide(ctx, tx, a, projectID, StepBilling, "billing"); err != nil {
 			return err
 		}
 		if b.Status == "approved" {

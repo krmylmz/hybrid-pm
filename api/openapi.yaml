@@ -2434,6 +2434,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BudgetLine'
+        '202':
+          description: Someone else approves this step (ADR 0055); the change waits and the line stays as it was
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetChange'
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -2443,6 +2449,346 @@ paths:
         '422':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/budget-changes:
+    get:
+      tags:
+      - Budget
+      operationId: listProjectBudgetChanges
+      summary: Budget changes of a project, waiting ones first (ADR 0055)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/BudgetChange" } } } }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /budget-changes:
+    get:
+      tags:
+      - Approvals
+      operationId: listPendingBudgetChanges
+      summary: Budget changes waiting for the caller's decision
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/BudgetChange" } } } }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /budget-changes/{id}/decide:
+    post:
+      tags:
+      - Approvals
+      operationId: decideBudgetChange
+      summary: Approve (and make) or reject a budget change
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [action], properties: { action: { type: string, enum: [approve, reject] }, note: { type: string, description: required to reject } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BudgetChange" }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /budget-changes/{id}/withdraw:
+    post:
+      tags:
+      - Budget
+      operationId: withdrawBudgetChange
+      summary: Take a waiting budget change back (requester or project manager)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Withdrawn
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /approval-rules:
+    get:
+      tags:
+      - Approvals
+      operationId: getApprovalDefaults
+      summary: Organization default approval rules (ADR 0055)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRules" }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Approvals
+      operationId: setApprovalDefaults
+      summary: Change the default rules (approvals.manage); null returns a step to the built-in default
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApprovalRulesPatch" }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRules" }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/approval-rules:
+    get:
+      tags:
+      - Approvals
+      operationId: getProjectApprovalRules
+      summary: Approval rules of a project and who they mean today
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRules" }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - Approvals
+      operationId: setProjectApprovalRules
+      summary: Change a project's rules (approvals.manage); null returns a step to the organization default
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApprovalRulesPatch" }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalRules" }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /billing-approvals:
+    get:
+      tags:
+      - Approvals
+      operationId: listPendingBillings
+      summary: Due billings the caller may approve, the next one of each project
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/BillingDue" } } } }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/time-periods:
+    get:
+      tags:
+      - Time
+      operationId: listProjectPeriods
+      summary: Months of a year of one project with close status and entry counts
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: year
+        in: query
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectPeriods" }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/time-periods/{month}/close:
+    post:
+      tags:
+      - Time
+      operationId: closeProjectPeriod
+      summary: Close an ended month for one project (its period approvers); 409 period_has_open_time unless force
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { force: { type: boolean } } }
+      responses:
+        '204':
+          description: Closed
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/time-periods/{month}/reopen:
+    post:
+      tags:
+      - Time
+      operationId: reopenProjectPeriod
+      summary: Reopen a project's closed month, with a reason (period.reopen)
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string } } }
+      responses:
+        '204':
+          description: Reopened
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
           $ref: '#/components/responses/Error'
   /budget-lines/{id}:
     patch:
@@ -2469,6 +2815,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BudgetLine'
+        '202':
+          description: Someone else approves this step (ADR 0055); the change waits and the line stays as it was
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetChange'
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -2493,6 +2845,12 @@ paths:
       responses:
         '204':
           description: Done
+        '202':
+          description: Someone else approves this step (ADR 0055); the change waits and the line stays as it was
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetChange'
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -5357,9 +5715,92 @@ components:
         overtime_rate:
           type: number
           description: cost multiplier for overtime hours (1-5)
-        overtime_approval:
-          type: string
-          enum: [pm, admin_pmo]
+    ApprovalStep:
+      type: string
+      enum: [time, overtime, budget_define, budget_increase, budget_decrease, billing, period]
+    ApprovalLevel:
+      type: string
+      enum: [pm, program, portfolio, pmo]
+      description: project managers, the program manager, the portfolio manager, or the holders of the step's organization-wide permission
+    ApprovalRule:
+      type: object
+      properties:
+        step: { $ref: "#/components/schemas/ApprovalStep" }
+        levels:
+          type: array
+          description: any one of them decides
+          items: { $ref: "#/components/schemas/ApprovalLevel" }
+        inherited: { type: boolean, description: the organization default applies }
+        approvers: { type: array, items: { type: string }, description: names of those who decide today }
+        fallback: { type: boolean, description: nobody on the levels can decide; the permission holders do }
+        can_decide: { type: boolean }
+    ApprovalRules:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ApprovalRule" }
+        can_edit: { type: boolean }
+        program_manager: { type: [string, "null"] }
+        portfolio_manager: { type: [string, "null"] }
+        portfolio_locked: { type: boolean, description: only portfolio definers move the project }
+    ApprovalRulesPatch:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: object
+          description: levels per step; null returns the step to the default
+          additionalProperties:
+            type: [array, "null"]
+            items: { $ref: "#/components/schemas/ApprovalLevel" }
+    BudgetChange:
+      type: object
+      properties:
+        id: { type: string }
+        project_key: { type: string }
+        project_name: { type: string }
+        budget_line_id: { type: [string, "null"] }
+        step: { $ref: "#/components/schemas/ApprovalStep" }
+        before:
+          anyOf: [{ $ref: "#/components/schemas/BudgetLine" }, { type: "null" }]
+        after:
+          anyOf: [{ $ref: "#/components/schemas/BudgetLine" }, { type: "null" }]
+        status: { type: string, enum: [pending, approved, rejected, withdrawn] }
+        requested_by: { type: [string, "null"] }
+        requested_at: { type: string, format: date-time }
+        decided_by: { type: [string, "null"] }
+        decided_at: { type: [string, "null"], format: date-time }
+        decision_note: { type: [string, "null"] }
+        can_decide: { type: boolean }
+        can_withdraw: { type: boolean }
+        approvers: { type: array, items: { type: string } }
+    BillingDue:
+      type: object
+      properties:
+        id: { type: string }
+        project_key: { type: string }
+        project_name: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [advance, progress, final] }
+        percent: { type: number }
+        amount: { type: number }
+        currency: { type: string }
+        due_date: { type: string, format: date }
+    ProjectPeriods:
+      type: object
+      properties:
+        year: { type: integer }
+        can_close: { type: boolean }
+        can_reopen: { type: boolean }
+        months:
+          type: array
+          items:
+            allOf:
+            - $ref: "#/components/schemas/TimePeriod"
+            - type: object
+              properties:
+                org_closed: { type: boolean, description: closed for the whole organization too }
     TimePeriod:
       type: object
       properties:
@@ -5378,6 +5819,8 @@ components:
         rejected: { type: integer }
         hours: { type: number }
         overtime: { type: number }
+        projects: { type: integer, description: projects with time in the month (organization view) }
+        projects_closed: { type: integer, description: how many of them closed it themselves }
     TimePeriods:
       type: object
       properties:
@@ -5677,6 +6120,7 @@ components:
           properties:
             id: { type: string, format: uuid }
             status: { type: string, enum: [planned, active, on_hold, closed] }
+            managers: { type: array, items: { type: string }, description: names of the project managers (project list only) }
             health: { type: [string, "null"], enum: [green, amber, red, null] }
             created_at: { type: string, format: date-time }
             archived_at: { type: [string, "null"], format: date-time }
@@ -8170,12 +8614,13 @@ components:
           - type: 'null'
     ProjectApprovers:
       type: object
-      description: Who approves time of one project (project managers, else admins and PMO when fallback).
+      description: Who approves a step on one project, by its approval rule (ADR 0055).
       properties:
         project_key: { type: string }
         project_name: { type: string }
         names: { type: array, items: { type: string } }
         fallback: { type: boolean }
+        step: { type: string, enum: [time, overtime] }
     Timesheet:
       type: object
       properties:
@@ -8224,6 +8669,10 @@ components:
         billed_until:
           type: [string, "null"]
           description: the project's time up to this day is billed (ADR 0045)
+        closed:
+          type: array
+          items: { type: boolean }
+          description: per day, Monday first, closed for the organization or the project
         work_item_id:
           type: string
         key:

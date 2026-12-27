@@ -17,7 +17,8 @@ const compact = (v: number, cur: string) => `${v.toLocaleString(locale, { notati
 // Progress billing / hakediş (ADR 0045): the contract, the billing plan
 // (advance / progress / final) and, at every billing date and today, planned
 // vs actual: billed vs earned, man-days, cost vs plan, cost per man-day vs
-// target, margin and forecast. Approving a billing (admin / PMO) freezes its
+// target, margin and forecast. Approving a billing (whoever the
+// project's approval rule names, ADR 0055) freezes its
 // figures and closes time and costs up to its date for good.
 
 const KIND: Record<BillingKind, string> = { advance: t('Avans'), progress: t('Ara hakediş'), final: t('Final') }
@@ -49,7 +50,7 @@ function explain(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-export default function Billing({ projectKey, canTemplates = false }: { projectKey: string; canTemplates?: boolean }) {
+export default function Billing({ projectKey, canTemplates = false, onApproved }: { projectKey: string; canTemplates?: boolean; onApproved?: () => void }) {
   const [data, setData] = useState<ProjectBilling | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [editContract, setEditContract] = useState(false)
@@ -87,6 +88,7 @@ export default function Billing({ projectKey, canTemplates = false }: { projectK
       setForce(null)
       setMsg({ ok: true, text: t('{name} onaylandı. {date} dahil zaman ve maliyetler kapandı.', { name: builtin(b.name), date: dmy(b.due_date) }) })
       load()
+      onApproved?.()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'billing_has_open_time') setForce(b)
       else setMsg({ ok: false, text: explain(err) })

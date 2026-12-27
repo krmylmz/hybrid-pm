@@ -7,7 +7,7 @@ export function goTo(tab: MyWorkTab) {
 }
 
 // goProject opens a project on a tab from anywhere (e.g. a notification).
-export type ProjectTarget = { key: string; tab: 'travel' }
+export type ProjectTarget = { key: string; tab: 'travel' | 'budget' | 'approvals' }
 
 export function goProject(target: ProjectTarget) {
   window.dispatchEvent(new CustomEvent('hpm:project', { detail: target }))

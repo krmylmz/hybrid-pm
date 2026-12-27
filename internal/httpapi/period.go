@@ -2,10 +2,8 @@ package httpapi
 
 import (
 	"net/http"
-	"strconv"
 	"time"
 
-	"github.com/krmylmz/hybrid-pm/internal/apperr"
 	"github.com/krmylmz/hybrid-pm/internal/project"
 )
 
@@ -13,14 +11,13 @@ import (
 
 func (a *api) listTimePeriods(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
-	year := now.Year()
-	if v := r.URL.Query().Get("year"); v != "" {
-		y, err := strconv.Atoi(v)
-		if err != nil {
-			a.fail(w, r, apperr.Invalid("year", "must be a number"))
-			return
-		}
-		year = y
+	year, err := yearParam(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if year == 0 {
+		year = now.Year()
 	}
 	out, err := a.projects.TimePeriodsOf(r.Context(), actor(r), year, now)
 	if err != nil {

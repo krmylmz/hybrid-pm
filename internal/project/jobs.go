@@ -20,11 +20,12 @@ import (
 // alerts. The notification table is the queue; no broker.
 
 const (
-	deadlineDays  = 2 // deadline_soon: due today .. today+2
-	milestoneDays = 7 // milestone_soon: finishes today .. today+7
-	emailBatch    = 100
-	emailMaxTries = 5
-	emailMaxAge   = 72 * time.Hour // older pending e-mails are dropped, not sent late
+	deadlineDays   = 2  // deadline_soon: due today .. today+2
+	milestoneDays  = 7  // milestone_soon: finishes today .. today+7
+	billingDueDays = 30 // billing_due: came due in the last 30 days
+	emailBatch     = 100
+	emailMaxTries  = 5
+	emailMaxAge    = 72 * time.Hour // older pending e-mails are dropped, not sent late
 )
 
 // systemActor runs jobs inside a tenant: tenant-wide read access, no user
@@ -58,6 +59,11 @@ func (s *Service) RunReminders(ctx context.Context, now time.Time) (int, error) 
 		}
 		if _, err := s.autoClosePeriod(ctx, systemActor(t), now); err != nil {
 			errs = append(errs, fmt.Errorf("tenant %s period close: %w", t, err))
+		}
+		n, err = s.remindBillings(ctx, systemActor(t), now)
+		total += n
+		if err != nil {
+			errs = append(errs, fmt.Errorf("tenant %s billings: %w", t, err))
 		}
 		n, err = s.budgetAlerts(ctx, systemActor(t))
 		total += n
@@ -142,6 +148,47 @@ func (s *Service) remindTenant(ctx context.Context, a Actor, now time.Time) (int
 			n.body, n.dedupe = &day, key+w.ID+":"+d.day
 			n.params = map[string]any{"date": d.day}
 			if err := notify(ctx, tx, a, to, n); err != nil {
+				return err
+			}
+		}
+		after, err := countNew(ctx, tx)
+		added = after - before
+		return err
+	})
+	return added, err
+}
+
+// remindBillings tells the approvers of a planned billing when its date has
+// come, once per billing and date (ADR 0055). Billings that were due long
+// ago, before this existed, stay silent.
+func (s *Service) remindBillings(ctx context.Context, a Actor, now time.Time) (int, error) {
+	added := 0
+	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
+		before, err := countNew(ctx, tx)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT b.id::text, b.name, to_char(b.due_date, 'YYYY-MM-DD') AS due, p.id::text AS project_id, p.key
+			FROM billing b JOIN project p ON p.id = b.project_id
+			WHERE b.status = 'planned' AND p.archived_at IS NULL AND b.due_date BETWEEN $1::date - $2::int AND $1::date
+			ORDER BY b.due_date, b.id`, now.UTC().Format(time.DateOnly), billingDueDays)
+		if err != nil {
+			return err
+		}
+		type due struct{ ID, Name, Due, ProjectID, Key string }
+		list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[due])
+		if err != nil {
+			return err
+		}
+		for _, d := range list {
+			ap, err := approversOf(ctx, tx, a, d.ProjectID, StepBilling)
+			if err != nil {
+				return err
+			}
+			n := note{kind: "billing_due", title: clip(d.Key+" · "+d.Name, 300), projectID: d.ProjectID, approver: true,
+				dedupe: "billing:" + d.ID + ":" + d.Due, params: map[string]any{"date": d.Due}}
+			_, n.body = renderNote("tr", n.kind, n.title, nil, n.params)
+			if err := notify(ctx, tx, a, ap.userIDs, n); err != nil {
 				return err
 			}
 		}
@@ -251,14 +298,18 @@ var mailLabels = map[string]map[string]string{
 		"budget_threshold": "Bütçe eşiği aşıldı", "help_raised": "Yardım istendi", "help_taken": "Yardım talebiniz üstlenildi",
 		"help_resolved": "Yardım talebi çözüldü", "help_comment": "Yardım talebine yorum", "trip_proposed": "Seyahat planı yanıtınızı bekliyor", "trip_accepted": "Seyahat kabul edildi",
 		"trip_declined": "Seyahat reddedildi", "trip_activated": "Seyahatiniz aktifleşti", "trip_cancelled": "Seyahatiniz iptal edildi",
-		"by": "Yapan", "open": "Aç", "prefs": "Bildirim tercihlerinizi Ayarlar ekranından değiştirebilirsiniz."},
+		"budget_requested": "Onayınızı bekleyen bütçe değişikliği", "budget_approved": "Bütçe değişikliği onaylandı", "budget_rejected": "Bütçe değişikliği reddedildi",
+		"billing_due": "Onayınızı bekleyen hakediş",
+		"by":          "Yapan", "open": "Aç", "prefs": "Bildirim tercihlerinizi Ayarlar ekranından değiştirebilirsiniz."},
 	"en": {"mention": "You were mentioned", "assigned": "Assigned to you", "comment": "New comment", "status": "Status changed",
 		"time_submitted": "Time waiting for your approval", "time_approved": "Time entry approved",
 		"time_rejected": "Time entry rejected", "deadline_soon": "Deadline approaching", "milestone_soon": "Milestone approaching",
 		"budget_threshold": "Budget threshold reached", "help_raised": "Help requested", "help_taken": "Someone took your help request",
 		"help_resolved": "Help request resolved", "help_comment": "Comment on a help request", "trip_proposed": "A trip plan is waiting for your answer", "trip_accepted": "Trip accepted",
 		"trip_declined": "Trip declined", "trip_activated": "Your trip is active", "trip_cancelled": "Your trip was cancelled",
-		"by": "By", "open": "Open", "prefs": "You can change your notification preferences in Settings."},
+		"budget_requested": "Budget change waiting for your approval", "budget_approved": "Budget change approved", "budget_rejected": "Budget change rejected",
+		"billing_due": "Billing waiting for your approval",
+		"by":          "By", "open": "Open", "prefs": "You can change your notification preferences in Settings."},
 }
 
 // mailFor words a notification in the reader's locale.

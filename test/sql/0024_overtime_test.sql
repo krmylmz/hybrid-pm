@@ -12,8 +12,7 @@ VALUES ('99999999-0024-0000-0000-000000000002', '11111111-1111-1111-1111-1111111
 INSERT INTO time_policy (tenant_id) VALUES ('11111111-1111-1111-1111-111111111111');
 
 DO $$ BEGIN
-  IF (SELECT overtime_rate FROM time_policy WHERE tenant_id = '11111111-1111-1111-1111-111111111111') <> 1
-     OR (SELECT overtime_approval FROM time_policy WHERE tenant_id = '11111111-1111-1111-1111-111111111111') <> 'pm' THEN
+  IF (SELECT overtime_rate FROM time_policy WHERE tenant_id = '11111111-1111-1111-1111-111111111111') <> 1 THEN
     RAISE EXCEPTION 'time_policy: overtime defaults';
   END IF;
   BEGIN
@@ -29,11 +28,6 @@ DO $$ BEGIN
   BEGIN
     UPDATE time_policy SET overtime_rate = 0.5;
     RAISE EXCEPTION 'time_policy: multiplier below 1 allowed';
-  EXCEPTION WHEN check_violation THEN NULL;
-  END;
-  BEGIN
-    UPDATE time_policy SET overtime_approval = 'anyone';
-    RAISE EXCEPTION 'time_policy: unknown approval allowed';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   BEGIN

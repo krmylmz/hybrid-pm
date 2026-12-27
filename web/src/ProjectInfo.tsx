@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, CURRENCIES, type Calendar, type Portfolio, type Project, type UserAdmin as User } from './api'
+import { api, can, CURRENCIES, type ApprovalRules, type Calendar, type Me, type Portfolio, type Project, type UserAdmin as User } from './api'
 import { t, dmy } from './i18n'
 
 // Project info ("Künye", pilot feedback): the settings that affect the whole
@@ -45,7 +45,7 @@ function formOf(p: Project): Form {
   }
 }
 
-export default function ProjectInfo({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
+export default function ProjectInfo({ me, project, onSaved }: { me: Me; project: Project; onSaved: (p: Project) => void }) {
   const canManage = project.access === 'manage' && !project.archived_at
   const [form, setForm] = useState<Form>(() => formOf(project))
   const [users, setUsers] = useState<User[]>([])
@@ -53,6 +53,14 @@ export default function ProjectInfo({ project, onSaved }: { project: Project; on
   const [calendars, setCalendars] = useState<Calendar[]>([])
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  // Approvals that go to the program or portfolio manager pin the project's place (ADR 0055).
+  const [pinned, setPinned] = useState(false)
+  useEffect(() => {
+    if (can(me, 'portfolios.manage')) return
+    api<ApprovalRules>('GET', `/projects/${project.key}/approval-rules`)
+      .then((r) => setPinned(r.portfolio_locked))
+      .catch(() => undefined)
+  }, [me, project.key])
 
   useEffect(() => {
     api<{ items: User[] }>('GET', '/users').then((r) => setUsers(r.items)).catch(() => setUsers([]))
@@ -181,14 +189,16 @@ export default function ProjectInfo({ project, onSaved }: { project: Project; on
         </label>
         <label className="wide">
           {t('Portföy / program')}
-          <select value={form.portfolio_id} onChange={(e) => set('portfolio_id', e.target.value)}>
+          <select value={form.portfolio_id} disabled={pinned} onChange={(e) => set('portfolio_id', e.target.value)}>
             <option value="">{t('(yok)')}</option>
             {portfolios.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}
+                {f.owner ? ` (${f.owner})` : ''}
               </option>
             ))}
           </select>
+          {pinned && <span className="small muted">{t('Bu projenin onayları program ya da portföy yöneticisine gidiyor; yerini yalnızca portföy tanımlayanlar değiştirebilir.')}</span>}
         </label>
       </fieldset>
 

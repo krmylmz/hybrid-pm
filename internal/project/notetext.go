@@ -51,6 +51,19 @@ func noteNum(locale string, v float64) string {
 	return s
 }
 
+// noteMoney groups thousands and keeps two decimals (1.234.567,50).
+func noteMoney(locale string, v float64) string {
+	whole, frac, _ := strings.Cut(strconv.FormatFloat(round2(v), 'f', 2, 64), ".")
+	sep, dec := ".", ","
+	if locale == "en" {
+		sep, dec = ",", "."
+	}
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + sep + whole[i:]
+	}
+	return whole + dec + frac
+}
+
 func notePct(locale string, v float64) string {
 	if locale == "en" {
 		return noteNum(locale, v) + "%"
@@ -120,6 +133,31 @@ func renderNote(locale, kind, title string, body *string, params map[string]any)
 		}
 	case "trip_proposed", "trip_accepted", "trip_activated", "trip_cancelled":
 		out = pStr(params, "place") + " · " + noteDate(locale, pStr(params, "from")) + "–" + noteDate(locale, pStr(params, "to"))
+	case "budget_requested", "budget_approved", "budget_rejected":
+		if kind == "budget_rejected" && pStr(params, "reason") != "" {
+			return title, body // the approver's reason
+		}
+		amount := func(k, cur string) string { return noteMoney(locale, pNum(params, k)) + " " + pStr(params, cur) }
+		from, to := "", ""
+		if _, ok := params["from"]; ok {
+			from = amount("from", "from_currency")
+		}
+		if _, ok := params["to"]; ok {
+			to = amount("to", "currency")
+		}
+		switch {
+		case from == "":
+			out = pick("Yeni kalem: ", "New line: ") + to
+		case to == "":
+			out = pick("Kalem silinecek: ", "Line to be removed: ") + from
+			if kind == "budget_approved" {
+				out = pick("Kalem silindi: ", "Line removed: ") + from
+			}
+		default:
+			out = from + " → " + to
+		}
+	case "billing_due":
+		out = pick("Hakediş tarihi: ", "Billing date: ") + noteDate(locale, pStr(params, "date"))
 	case "time_rejected":
 		title = pStr(params, "item") + " · " + noteDate(locale, pStr(params, "date"))
 		return title, body // the body is the approver's reason

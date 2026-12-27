@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,6 +38,10 @@ type TimePeriod struct {
 	Rejected  int     `json:"rejected"`
 	Hours     float64 `json:"hours"`
 	Overtime  float64 `json:"overtime"` // overtime hours (ADR 0044)
+	// Projects with time in the month, and how many of them closed it
+	// themselves (organization view only, ADR 0055).
+	Projects       int `json:"projects"`
+	ProjectsClosed int `json:"projects_closed"`
 }
 
 // TimePeriods is a year of months with the tenant's policy.
@@ -51,15 +56,14 @@ type TimePolicy struct {
 	AutoCloseDay *int `json:"auto_close_day"` // 1-28, null = no automatic close
 	// Overtime (ADR 0044): normal hours of a working day (null = the
 	// resource's daily capacity), non-working days all overtime, cost
-	// multiplier, and who approves entries with overtime.
+	// multiplier. Who approves overtime is an approval rule (ADR 0055).
 	OvertimeDailyHours *float64 `json:"overtime_daily_hours"`
 	OvertimeNonWorking bool     `json:"overtime_non_working"`
 	OvertimeRate       float64  `json:"overtime_rate"`
-	OvertimeApproval   string   `json:"overtime_approval"` // pm, admin_pmo
 }
 
 func defaultPolicy() TimePolicy {
-	return TimePolicy{OvertimeNonWorking: true, OvertimeRate: 1, OvertimeApproval: "pm"}
+	return TimePolicy{OvertimeNonWorking: true, OvertimeRate: 1}
 }
 
 type TimePolicyPatch struct {
@@ -67,7 +71,6 @@ type TimePolicyPatch struct {
 	OvertimeDailyHours Opt[float64] `json:"overtime_daily_hours"`
 	OvertimeNonWorking Opt[bool]    `json:"overtime_non_working"`
 	OvertimeRate       Opt[float64] `json:"overtime_rate"`
-	OvertimeApproval   Opt[string]  `json:"overtime_approval"`
 }
 
 type PeriodClose struct {
@@ -95,45 +98,49 @@ func monthOf(s string) (time.Time, error) {
 	return time.Time{}, apperr.Invalid("month", "must be a month in YYYY-MM form")
 }
 
-// checkOpenDay fails with period_closed when the day's month is closed.
-func checkOpenDay(ctx context.Context, tx pgx.Tx, day string) error {
-	var closed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM time_period
-		WHERE month = date_trunc('month', $1::date)::date AND closed)`, day).Scan(&closed); err != nil {
+// checkOpenDay fails with period_closed when the day's month is closed for
+// the organization or the project (ADR 0055).
+func checkOpenDay(ctx context.Context, tx pgx.Tx, projectID, day string) error {
+	closed, err := closedMonths(ctx, tx, projectID, day, day)
+	if err != nil {
 		return err
 	}
-	if closed {
+	if len(closed) > 0 {
 		return periodErr(day[:7])
 	}
 	return nil
 }
 
+// closedMonths lists the months from .. to (days) closed for the
+// organization, or also for the project when one is given.
+func closedMonths(ctx context.Context, tx pgx.Tx, projectID, from, to string) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT to_char(month, 'YYYY-MM') FROM (
+			SELECT month FROM time_period WHERE closed
+			UNION SELECT month FROM project_period WHERE closed AND project_id = $1) m
+		WHERE month BETWEEN date_trunc('month', $2::date)::date AND $3::date`, nilIfEmpty(projectID), from, to)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // closedDays tells, for n days from start, which fall in a closed month.
-func closedDays(ctx context.Context, tx pgx.Tx, start time.Time, n int) ([]bool, error) {
+func closedDays(ctx context.Context, tx pgx.Tx, projectID string, start time.Time, n int) ([]bool, error) {
+	months, err := closedMonths(ctx, tx, projectID, start.Format(time.DateOnly), start.AddDate(0, 0, n-1).Format(time.DateOnly))
+	if err != nil {
+		return nil, err
+	}
 	out := make([]bool, n)
-	rows, err := tx.Query(ctx, `SELECT to_char(month, 'YYYY-MM') FROM time_period
-		WHERE closed AND month BETWEEN date_trunc('month', $1::date)::date AND $2::date`,
-		start.Format(time.DateOnly), start.AddDate(0, 0, n-1).Format(time.DateOnly))
-	if err != nil {
-		return nil, err
-	}
-	months, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
-	}
 	for i := range out {
-		d := start.AddDate(0, 0, i).Format("2006-01")
-		for _, m := range months {
-			out[i] = out[i] || d == m
-		}
+		out[i] = slices.Contains(months, start.AddDate(0, 0, i).Format("2006-01"))
 	}
 	return out, nil
 }
 
 func loadPolicy(ctx context.Context, tx pgx.Tx) (TimePolicy, error) {
 	p := defaultPolicy()
-	err := tx.QueryRow(ctx, `SELECT auto_close_day, overtime_daily_hours::float8, overtime_non_working, overtime_rate::float8, overtime_approval
-		FROM time_policy`).Scan(&p.AutoCloseDay, &p.OvertimeDailyHours, &p.OvertimeNonWorking, &p.OvertimeRate, &p.OvertimeApproval)
+	err := tx.QueryRow(ctx, `SELECT auto_close_day, overtime_daily_hours::float8, overtime_non_working, overtime_rate::float8
+		FROM time_policy`).Scan(&p.AutoCloseDay, &p.OvertimeDailyHours, &p.OvertimeNonWorking, &p.OvertimeRate)
 	if err == pgx.ErrNoRows {
 		return defaultPolicy(), nil
 	}
@@ -147,7 +154,7 @@ func requireTenantWide(a Actor, refusal string) error {
 	return nil
 }
 
-// TimePeriodsOf lists the twelve months of a year (admin / PMO).
+// TimePeriodsOf lists the twelve months of a year (period.close).
 func (s *Service) TimePeriodsOf(ctx context.Context, a Actor, year int, now time.Time) (TimePeriods, error) {
 	out := TimePeriods{Year: year, Months: []TimePeriod{}}
 	if err := requireTenantWide(a, "your role cannot manage time periods"); err != nil {
@@ -167,11 +174,17 @@ func (s *Service) TimePeriodsOf(ctx context.Context, a Actor, year int, now time
 			        count(*) FILTER (WHERE status = 'draft') AS draft, count(*) FILTER (WHERE status = 'submitted') AS submitted,
 			        count(*) FILTER (WHERE status = 'approved') AS approved, count(*) FILTER (WHERE status = 'rejected') AS rejected,
 			        coalesce(sum(hours), 0)::float8 AS hours, coalesce(sum(overtime_hours), 0)::float8 AS overtime
-			      FROM time_entry WHERE entry_date >= make_date($1, 1, 1) AND entry_date < make_date($1 + 1, 1, 1) GROUP BY 1)
+			      FROM time_entry WHERE entry_date >= make_date($1, 1, 1) AND entry_date < make_date($1 + 1, 1, 1) GROUP BY 1),
+			j AS (SELECT x.month, count(*) AS projects, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM project_period c
+			        WHERE c.project_id = x.project_id AND c.month = x.month AND c.closed)) AS closed
+			      FROM (SELECT DISTINCT date_trunc('month', t.entry_date)::date AS month, w.project_id
+			            FROM time_entry t JOIN work_item w ON w.id = t.work_item_id
+			            WHERE t.entry_date >= make_date($1, 1, 1) AND t.entry_date < make_date($1 + 1, 1, 1)) x GROUP BY 1)
 			SELECT to_char(m.month, 'YYYY-MM'), coalesce(p.closed, false), p.closed_at, cu.display_name, coalesce(p.auto, false),
 			       p.reopened_at, ru.display_name, p.reopen_reason,
-			       coalesce(e.draft, 0), coalesce(e.submitted, 0), coalesce(e.approved, 0), coalesce(e.rejected, 0), coalesce(e.hours, 0), coalesce(e.overtime, 0)
-			FROM m LEFT JOIN time_period p ON p.month = m.month LEFT JOIN e ON e.month = m.month
+			       coalesce(e.draft, 0), coalesce(e.submitted, 0), coalesce(e.approved, 0), coalesce(e.rejected, 0), coalesce(e.hours, 0), coalesce(e.overtime, 0),
+			       coalesce(j.projects, 0), coalesce(j.closed, 0)
+			FROM m LEFT JOIN time_period p ON p.month = m.month LEFT JOIN e ON e.month = m.month LEFT JOIN j ON j.month = m.month
 			LEFT JOIN app_user cu ON cu.id = p.closed_by LEFT JOIN app_user ru ON ru.id = p.reopened_by
 			ORDER BY m.month`, year)
 		if err != nil {
@@ -182,7 +195,7 @@ func (s *Service) TimePeriodsOf(ctx context.Context, a Actor, year int, now time
 		for rows.Next() {
 			var p TimePeriod
 			if err := rows.Scan(&p.Month, &p.Closed, &p.ClosedAt, &p.ClosedBy, &p.Auto, &p.ReopenedAt, &p.ReopenedBy, &p.ReopenReason,
-				&p.Draft, &p.Submitted, &p.Approved, &p.Rejected, &p.Hours, &p.Overtime); err != nil {
+				&p.Draft, &p.Submitted, &p.Approved, &p.Rejected, &p.Hours, &p.Overtime, &p.Projects, &p.ProjectsClosed); err != nil {
 				return err
 			}
 			p.Hours, p.Overtime = round2(p.Hours), round2(p.Overtime)
@@ -311,18 +324,12 @@ func (s *Service) UpdateTimePolicy(ctx context.Context, a Actor, in TimePolicyPa
 			}
 			p.OvertimeRate = round2(in.OvertimeRate.V)
 		}
-		if in.OvertimeApproval.Set {
-			if !in.OvertimeApproval.Valid || (in.OvertimeApproval.V != "pm" && in.OvertimeApproval.V != "admin_pmo") {
-				return apperr.Invalid("overtime_approval", "pm or admin_pmo")
-			}
-			p.OvertimeApproval = in.OvertimeApproval.V
-		}
 		if _, err := tx.Exec(ctx, `INSERT INTO time_policy (tenant_id, auto_close_day, overtime_daily_hours, overtime_non_working,
-				overtime_rate, overtime_approval, updated_at, updated_by)
-			VALUES (app.current_tenant(), $1, $3, $4, $5, $6, now(), $2)
+				overtime_rate, updated_at, updated_by)
+			VALUES (app.current_tenant(), $1, $3, $4, $5, now(), $2)
 			ON CONFLICT (tenant_id) DO UPDATE SET auto_close_day = $1, overtime_daily_hours = $3, overtime_non_working = $4,
-				overtime_rate = $5, overtime_approval = $6, updated_at = now(), updated_by = $2`,
-			p.AutoCloseDay, nilIfEmpty(a.UserID), p.OvertimeDailyHours, p.OvertimeNonWorking, p.OvertimeRate, p.OvertimeApproval); err != nil {
+				overtime_rate = $5, updated_at = now(), updated_by = $2`,
+			p.AutoCloseDay, nilIfEmpty(a.UserID), p.OvertimeDailyHours, p.OvertimeNonWorking, p.OvertimeRate); err != nil {
 			return err
 		}
 		return audit(ctx, tx, a, "time_policy", "", "update", before, p)
