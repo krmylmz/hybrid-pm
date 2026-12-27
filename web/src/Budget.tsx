@@ -3,7 +3,7 @@ import NumberInput from './NumberInput'
 import { api, money, type BudgetFigures, type BudgetLevel, type BudgetLine, type ProjectBudget, type TravelKind, type WorkItem } from './api'
 import { TRAVEL_KIND, TRAVEL_KINDS } from './travelText'
 import { TravelTable } from './TravelTable'
-import { t, locale, num, pct as fmtPct } from './i18n'
+import { t, dmy, locale, num, pct as fmtPct } from './i18n'
 import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
 
@@ -270,7 +270,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
         </div>
       )}
       <p className="muted">
-        {t('Planlanan: atamalar × oran (Maliyet sekmesi). Gerçekleşen: onaylı zaman girişleri, girişteki maliyetle. İşçilik dışı gerçekleşen: Seyahat ve Hakediş sekmelerinde girilen giderler. Tutarlar {cur}; başka para birimindeki kalemler {as_of} kuruyla çevrilir.', { cur, as_of: b.as_of })}
+        {t('Planlanan: atamalar × oran (Maliyet sekmesi). Gerçekleşen: onaylı zaman girişleri, girişteki maliyetle. İşçilik dışı gerçekleşen: Seyahat ve Hakediş sekmelerinde girilen giderler. Tutarlar {cur}; başka para birimindeki kalemler {as_of} kuruyla çevrilir.', { cur, as_of: dmy(b.as_of) })}
       </p>
     </>
   )

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from 'react'
 import { api, ITEM_TYPE_LABEL, type ItemType, type Backlog as BacklogData, type BacklogItem, type ProjectMember, type Sprint } from './api'
-import { t, locale, pct, colName } from './i18n'
+import { t, dmy, locale, pct, colName } from './i18n'
 import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
 
@@ -191,7 +191,7 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
               <strong>{s.name}</strong>
               <span className={`lvl ${s.state === 'active' ? 'green' : ''}`}>{STATE_LABEL[s.state]}</span>
               <span className="muted">
-                {t('{start_date} – {end_date} · {items} iş · {points} SP', { start_date: s.start_date, end_date: s.end_date, items: s.items, points: num(s.points) })}
+                {t('{start_date} – {end_date} · {items} iş · {points} SP', { start_date: dmy(s.start_date), end_date: dmy(s.end_date), items: s.items, points: num(s.points) })}
                 {s.capacity_points !== null && t(' / kapasite {capacity_points} SP', { capacity_points: num(s.capacity_points) })}
                 {capPct !== null && capPct > 100 && <strong className="over-cap">{' '}{t('· kapasite aşıldı ({capPct})', { capPct: pct(capPct) })}</strong>}
                 {s.state === 'active' && t(' · tamamlanan {done_points} SP', { done_points: num(s.done_points) })}

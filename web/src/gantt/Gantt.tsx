@@ -6,7 +6,7 @@ import GanttPrint from './GanttPrint'
 import ExportButton from '../ExportButton'
 import { PrintButton } from '../PrintDialog'
 import { sheet } from '../xlsx'
-import { t } from '../i18n'
+import { t, dmy } from '../i18n'
 
 // Gantt view (FR-401, FR-403, FR-406) on the scheduling API (ADR 0008).
 // The server computes every date; this component only draws the preview and
@@ -442,7 +442,7 @@ export default function Gantt({ projectKey = '', projects, title, canWrite, canM
               <i className="lg base" />{' '}{t('baseline')}
             </>
           )}
-          {sched ? t(' · bitiş {finish_date}', { finish_date: sched.finish_date }) : ''}
+          {sched ? t(' · bitiş {finish_date}', { finish_date: dmy(sched.finish_date) }) : ''}
           {cmp ? t(' ({finish_variance_days} baseline\'a göre)', { finish_variance_days: variance(cmp.finish_variance_days) }) : ''}
           {cmp && cmp.cost_variance !== null ? t(' · maliyet {v}{cost_variance}', { v: cmp.cost_variance > 0 ? '+' : '', cost_variance: money(cmp.cost_variance, cmp.baseline.currency ?? undefined) }) : ''}
         </span>
@@ -601,7 +601,7 @@ export default function Gantt({ projectKey = '', projects, title, canWrite, canM
                       {r.it.warnings?.length ? ' ⚠' : ''}
                     </text>
                     <title>
-                      {t('{key} {title}\n{start_date} → {finish_date} · {duration_days} iş günü · bolluk {total_float}', { key: r.it.key, title: r.it.title, start_date: r.it.start_date, finish_date: r.it.finish_date, duration_days: r.it.duration_days, total_float: r.it.total_float })}
+                      {t('{key} {title}\n{start_date} → {finish_date} · {duration_days} iş günü · bolluk {total_float}', { key: r.it.key, title: r.it.title, start_date: dmy(r.it.start_date), finish_date: dmy(r.it.finish_date), duration_days: r.it.duration_days, total_float: r.it.total_float })}
                       {r.it.warnings?.length ? '\n' + r.it.warnings.join('\n') : ''}
                       {baseTip(baseOf.get(r.it.id))}
                     </title>
