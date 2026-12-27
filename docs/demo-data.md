@@ -60,7 +60,8 @@ calendars with holidays, leave, portfolios, ~1,800 time entries (approved,
 submitted, draft, one rejected, overtime), closed months (one reopened and
 closed again), budgets, earned value, help requests, comments with mentions,
 checklists, attachments, watchers, notifications, API tokens and a service
-account, a per-project block and three hakediş templates.
+account, a per-project block, three hakediş templates, and business trips in every state
+(ERP, DCM, LOJ) with a travel budget per heading and a travel day limit.
 
 `TestSeed` (needs `TEST_DATABASE_URL`) runs the whole seed on a fresh database
 as the non-owner app role. When a feature is added, give it demo data here.

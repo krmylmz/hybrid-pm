@@ -1733,6 +1733,538 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /projects/{key}/travel:
+    get:
+      tags:
+      - Travel
+      operationId: projectTravel
+      summary: "Trips, travel budget per heading and remaining travel days (tab.travel)"
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectTravel'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/travel/settings:
+    put:
+      tags:
+      - Travel
+      operationId: setTravelSettings
+      summary: "Set the project's travel days (managers); null = not limited"
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TravelSettings'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelSettings'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /projects/{key}/trips:
+    post:
+      tags:
+      - Travel
+      operationId: createTrip
+      summary: "Plan a trip with its travellers as drafts (managers)"
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trips/{id}:
+    patch:
+      tags:
+      - Travel
+      operationId: updateTrip
+      summary: "Change a trip; another city or country asks its travellers again"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Travel
+      operationId: deleteTrip
+      summary: "Delete a trip whose travellers are drafts or cancelled and that has no costs"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trips/{id}/travellers:
+    post:
+      tags:
+      - Travel
+      operationId: addTraveller
+      summary: "Add a person to a trip as a draft"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TravellerInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}:
+    patch:
+      tags:
+      - Travel
+      operationId: updateTraveller
+      summary: "Change a person's dates or estimated costs; new dates ask them again"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TravellerPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - Travel
+      operationId: removeTraveller
+      summary: "Remove a draft without costs"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}/send:
+    post:
+      tags:
+      - Travel
+      operationId: sendTraveller
+      summary: "Send the plan to the person for an answer"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}/activate:
+    post:
+      tags:
+      - Travel
+      operationId: activateTraveller
+      summary: "Activate an accepted plan: its estimate is reserved in the travel budget"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}/complete:
+    post:
+      tags:
+      - Travel
+      operationId: completeTraveller
+      summary: "Complete an active trip that has started"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}/cancel:
+    post:
+      tags:
+      - Travel
+      operationId: cancelTraveller
+      summary: "Cancel a sent, accepted or active trip"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}/accept:
+    post:
+      tags:
+      - Travel
+      operationId: acceptTrip
+      summary: "Accept the plan (the traveller only, any role)"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}/decline:
+    post:
+      tags:
+      - Travel
+      operationId: declineTrip
+      summary: "Decline the plan with a reason (the traveller only, any role)"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripAnswer'
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /trip-travellers/{id}/expenses:
+    post:
+      tags:
+      - Travel
+      operationId: addTripExpense
+      summary: "Record an actual travel cost (managers); delete it with DELETE /cost-entries/{id}"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripExpenseInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /my-trips:
+    get:
+      tags:
+      - Travel
+      operationId: myTrips
+      summary: "The caller's own trips that were sent to them"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Trip'
+        '401':
+          $ref: '#/components/responses/Error'
+  /reports/travel:
+    get:
+      tags:
+      - Travel
+      operationId: travelReport
+      summary: "Travel budget, trips and remaining amount and days of every visible project; ?format=csv|xlsx downloads (view=projects|trips)"
+      parameters:
+      - name: portfolio
+        in: query
+        schema:
+          type: string
+      - name: format
+        in: query
+        schema:
+          type: string
+      - name: view
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TravelReport'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
   /projects/{key}/budget-lines:
     post:
       tags:
@@ -5492,6 +6024,192 @@ components:
           type: array
           items:
             type: string
+    TravelKind: { type: string, enum: [ticket, accommodation, per_diem, vehicle, visa, other] }
+    TravelFigures:
+      type: object
+      properties:
+        kind: { type: string, description: travel heading; empty for a total }
+        budget: { type: number }
+        actual: { type: number }
+        reserved: { type: number, description: estimate of active trips not spent yet }
+        queued: { type: number, description: estimate of pending and accepted trips not spent yet }
+        remaining: { type: number, description: budget - actual - reserved }
+        level: { type: string, enum: [none, green, amber, red] }
+    TravelDays:
+      type: object
+      properties:
+        budget: { type: [integer, 'null'] }
+        used: { type: integer }
+        reserved: { type: integer }
+        queued: { type: integer }
+        remaining: { type: [integer, 'null'] }
+    TravelSummary:
+      type: object
+      properties:
+        currency: { type: string }
+        as_of: { type: string, format: date }
+        kinds: { type: array, items: { $ref: '#/components/schemas/TravelFigures' } }
+        total: { $ref: '#/components/schemas/TravelFigures' }
+        days: { $ref: '#/components/schemas/TravelDays' }
+        missing_fx: { type: array, items: { type: string }, description: currency pairs without a rate; their amounts are left out }
+    TravelSettings:
+      type: object
+      properties:
+        days: { type: [integer, 'null'] }
+    TripCost:
+      type: object
+      properties:
+        kind: { $ref: '#/components/schemas/TravelKind' }
+        quantity: { type: number, description: 'nights, days or pieces' }
+        unit_amount: { type: number }
+        currency: { type: string, description: 'default: the project currency' }
+    TripTraveller:
+      type: object
+      properties:
+        id: { type: string }
+        resource_id: { type: string }
+        user_id: { type: [string, 'null'] }
+        name: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        days: { type: integer }
+        status: { type: string, enum: [draft, pending, accepted, active, done, cancelled] }
+        decline_reason: { type: [string, 'null'] }
+        responded_at: { type: [string, 'null'], format: date-time }
+        activated_at: { type: [string, 'null'], format: date-time }
+        costs: { type: array, items: { $ref: '#/components/schemas/TripCost' } }
+        expenses:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              date: { type: string, format: date }
+              kind: { $ref: '#/components/schemas/TravelKind' }
+              description: { type: string }
+              amount: { type: number }
+              currency: { type: string }
+              locked: { type: boolean }
+        estimate: { type: number, description: 'project currency; only in GET /projects/{key}/travel' }
+        actual: { type: number, description: 'project currency; only in GET /projects/{key}/travel' }
+        conflicts:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [leave, trip] }
+              start_date: { type: string, format: date }
+              end_date: { type: string, format: date }
+        over_budget: { type: array, items: { $ref: '#/components/schemas/TravelKind' } }
+    Trip:
+      type: object
+      properties:
+        id: { type: string }
+        project_key: { type: string }
+        project_name: { type: string }
+        currency: { type: string }
+        work_item_id: { type: [string, 'null'] }
+        work_item_key: { type: [string, 'null'] }
+        work_item_title: { type: [string, 'null'] }
+        purpose: { type: string }
+        city: { type: string }
+        country: { type: string, description: ISO 3166 two-letter code }
+        note: { type: [string, 'null'] }
+        created_by: { type: [string, 'null'] }
+        travellers: { type: array, items: { $ref: '#/components/schemas/TripTraveller' } }
+    ProjectTravel:
+      allOf:
+      - $ref: '#/components/schemas/TravelSummary'
+      - type: object
+        properties:
+          project_key: { type: string }
+          trips: { type: array, items: { $ref: '#/components/schemas/Trip' } }
+    TravellerInput:
+      type: object
+      required: [user_id, start_date, end_date]
+      properties:
+        user_id: { type: string, description: someone on the project's team }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        costs: { type: array, items: { $ref: '#/components/schemas/TripCost' } }
+    TravellerPatch:
+      type: object
+      properties:
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        costs: { type: array, items: { $ref: '#/components/schemas/TripCost' }, description: replaces all estimates }
+    TripInput:
+      type: object
+      required: [purpose, city, country, travellers]
+      properties:
+        purpose: { type: string }
+        city: { type: string }
+        country: { type: string }
+        work_item: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        travellers: { type: array, items: { $ref: '#/components/schemas/TravellerInput' } }
+    TripPatch:
+      type: object
+      properties:
+        purpose: { type: string }
+        city: { type: string }
+        country: { type: string }
+        work_item: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+    TripAnswer:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string }
+    TripExpenseInput:
+      type: object
+      required: [date, kind, amount]
+      properties:
+        date: { type: string, format: date }
+        kind: { $ref: '#/components/schemas/TravelKind' }
+        description: { type: string }
+        amount: { type: number }
+        currency: { type: string }
+    TravelReport:
+      type: object
+      properties:
+        as_of: { type: string, format: date }
+        currency: { type: string, description: reporting currency of total and kinds }
+        projects:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/TravelSummary'
+            - type: object
+              properties:
+                project_key: { type: string }
+                project_name: { type: string }
+                reporting:
+                  anyOf:
+                  - $ref: '#/components/schemas/TravelFigures'
+                  - type: 'null'
+        kinds: { type: array, items: { $ref: '#/components/schemas/TravelFigures' } }
+        total: { $ref: '#/components/schemas/TravelFigures' }
+        days: { $ref: '#/components/schemas/TravelDays' }
+        trips:
+          type: array
+          items:
+            type: object
+            properties:
+              project_key: { type: string }
+              name: { type: string }
+              purpose: { type: string }
+              city: { type: string }
+              country: { type: string }
+              start_date: { type: string, format: date }
+              end_date: { type: string, format: date }
+              days: { type: integer }
+              status: { type: string }
+              estimate: { type: number }
+              actual: { type: number }
+              currency: { type: string }
+        missing_fx: { type: array, items: { type: string } }
+        truncated: { type: boolean }
     BudgetLine:
       type: object
       properties:
@@ -5513,6 +6231,10 @@ components:
         category:
           type: string
           description: labor, expense
+        travel_kind:
+          anyOf:
+          - $ref: '#/components/schemas/TravelKind'
+          - type: 'null'
         label:
           type: string
         amount:
@@ -5541,6 +6263,10 @@ components:
           description: id or key; nil = project level
         category:
           type: string
+        travel_kind:
+          anyOf:
+          - $ref: '#/components/schemas/TravelKind'
+          - type: 'null'
         label:
           type: string
         amount:
@@ -5568,6 +6294,10 @@ components:
         category:
           anyOf:
           - type: string
+          - type: 'null'
+        travel_kind:
+          anyOf:
+          - $ref: '#/components/schemas/TravelKind'
           - type: 'null'
         label:
           anyOf:
@@ -6706,6 +7436,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BudgetRow'
+        travel:
+          anyOf:
+          - $ref: '#/components/schemas/TravelSummary'
+          - type: 'null'
         complete:
           type: boolean
         warnings:

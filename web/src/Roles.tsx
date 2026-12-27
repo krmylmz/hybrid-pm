@@ -26,6 +26,7 @@ const PERM_LABELS: Record<string, [string, string]> = {
   'project.create': [t('Proje oluşturma'), t('Yeni proje açabilir')],
   'project.all': [t('Tüm projeler'), t('Üye olmadan tüm projeleri görür ve yönetir')],
   'tab.budget': [t('Bütçe sekmesi'), t('Projelerde bütçeyi görür')],
+  'tab.travel': [t('Seyahat sekmesi'), t('Projelerde seyahatleri ve seyahat bütçesini görür')],
   'tab.costs': [t('Maliyet sekmeleri'), t('Maliyet ve kazanılmış değer sekmeleri')],
   'tab.billing': [t('Hakediş sekmesi'), t('Yönettiği projelerde hakedişi görür')],
   'users.view': [t('Kullanıcı listesi'), t('Ekip ve seçicilerde kullanıcıları görür')],

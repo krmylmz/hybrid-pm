@@ -12,7 +12,7 @@ import ResetPassword from './ResetPassword'
 import Settings, { Password } from './Settings'
 import { applyTheme, restoreTheme } from './themes'
 import MyWork from './MyWork'
-import type { MyWorkTab } from './nav'
+import type { MyWorkTab, ProjectTarget } from './nav'
 import Notifications from './Notifications'
 import { lang, setLang, t } from './i18n'
 
@@ -115,6 +115,7 @@ export default function App() {
 function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSignedOut: () => void }) {
   const [active, setActive] = useState<NavId>('projects')
   const [myTab, setMyTab] = useState<{ tab: MyWorkTab; n: number } | null>(null)
+  const [target, setTarget] = useState<(ProjectTarget & { n: number }) | null>(null)
   const [pending, setPending] = useState(0)
   const [hands, setHands] = useState(0)
 
@@ -156,6 +157,14 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
     window.addEventListener('hpm:goto', on)
     return () => window.removeEventListener('hpm:goto', on)
   }, [loadPending])
+  useEffect(() => {
+    const on = (e: Event) => {
+      setTarget((x) => ({ ...(e as CustomEvent<ProjectTarget>).detail, n: (x?.n ?? 0) + 1 }))
+      setActive('projects')
+    }
+    window.addEventListener('hpm:project', on)
+    return () => window.removeEventListener('hpm:project', on)
+  }, [])
   const [version, setVersion] = useState<Version | null>(null)
   const [apiDown, setApiDown] = useState(false)
 
@@ -186,6 +195,7 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
               aria-current={n.id === current.id ? 'page' : undefined}
               onClick={() => {
                 setMyTab(null)
+                setTarget(null)
                 setActive(n.id)
               }}
             >
@@ -228,7 +238,7 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
         {current.id === 'my-work' && me.user.id ? (
           <MyWork key={myTab?.n ?? 0} me={me} initialTab={myTab?.tab} pending={pending} onPendingChanged={loadPending} />
         ) : current.id === 'projects' && me.user.id ? (
-          <Projects me={me} />
+          <Projects key={target?.n ?? 0} me={me} initial={target ?? undefined} />
         ) : current.id === 'portfolio' && me.user.id ? (
           <Portfolio me={me} />
         ) : current.id === 'calendar' && me.user.id ? (
@@ -238,7 +248,7 @@ function Shell({ me, onMe, onSignedOut }: { me: Me; onMe: (me: Me) => void; onSi
         ) : current.id === 'help' && me.user.id ? (
           <HelpPool onCount={loadHands} />
         ) : current.id === 'reports' && me.user.id ? (
-          <Reports />
+          <Reports me={me} />
         ) : current.id === 'settings' && me.user.id ? (
           <Settings me={me} onMe={onMe} />
         ) : (

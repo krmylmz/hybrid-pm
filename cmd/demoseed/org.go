@@ -90,6 +90,7 @@ func (s *seeder) run() {
 	s.logTime()
 	s.approveTime()
 	s.backfillHistory() // before hakediş approvals freeze their figures
+	s.businessTrips()
 	s.billingFlow()
 	s.closePeriods()
 	s.collaboration()
@@ -120,7 +121,7 @@ func (s *seeder) setupOrg() {
 	// A custom role besides the six presets (ADR 0046).
 	s.must(admin, "POST", "/roles", map[string]any{"key": "finans", "name": "Finans uzmanı",
 		"description": "Bütçe, maliyet ve hakediş ekranları, tüm raporlar, kur tablosu ve hakediş onayı.",
-		"permissions": []string{"screen.portfolio", "screen.calendar", "screen.reports", "tab.budget", "tab.costs", "tab.billing", "users.view", "data.write",
+		"permissions": []string{"screen.portfolio", "screen.calendar", "screen.reports", "tab.budget", "tab.travel", "tab.costs", "tab.billing", "users.view", "data.write",
 			"fx.manage", "billing.approve", "billing.templates", "reports.all"}}, nil)
 
 	for _, p := range people[1:] {
@@ -275,7 +276,7 @@ func (s *seeder) setupFinance() {
 	s.must(admin, "POST", "/rate-cards", map[string]any{"resource_id": s.resources["kim"], "cost_rate": 38, "bill_rate": 65, "currency": "USD", "valid_from": from}, nil)
 	s.must(admin, "POST", "/rate-cards", map[string]any{"resource_id": s.resources["testpro"], "cost_rate": 650, "bill_rate": 1100, "currency": "TRY", "valid_from": from}, nil)
 
-	// Monthly USD/TRY and EUR/TRY from 18 months back to next month.
+	// Monthly USD/TRY, EUR/TRY and EUR/USD from 18 months back to next month.
 	start := monthStart(s.today).AddDate(0, -18, 0)
 	usd, eur := 39.2, 44.9
 	finance := s.as("serkan")
@@ -286,6 +287,7 @@ func (s *seeder) setupFinance() {
 		}
 		s.must(who, "PUT", "/fx-rates", map[string]any{"base": "USD", "quote": "TRY", "rate_date": ds(m), "rate": round2(usd)}, nil)
 		s.must(who, "PUT", "/fx-rates", map[string]any{"base": "EUR", "quote": "TRY", "rate_date": ds(m), "rate": round2(eur)}, nil)
+		s.must(who, "PUT", "/fx-rates", map[string]any{"base": "EUR", "quote": "USD", "rate_date": ds(m), "rate": round2(eur / usd)}, nil)
 		usd *= 1.0105
 		eur *= 1.0112
 	}

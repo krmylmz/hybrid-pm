@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
-import { api, money, type BudgetFigures, type BudgetLevel, type BudgetLine, type ProjectBudget, type WorkItem } from './api'
+import { api, money, type BudgetFigures, type BudgetLevel, type BudgetLine, type ProjectBudget, type TravelKind, type WorkItem } from './api'
+import { TRAVEL_KIND, TRAVEL_KINDS } from './travelText'
+import { TravelTable } from './TravelTable'
 import { t, locale, num, pct as fmtPct } from './i18n'
 import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
@@ -9,11 +11,14 @@ const LEVEL: Record<BudgetLevel, string> = { none: t('bütçe yok'), green: 'yol
 const CATEGORY = { labor: t('İşçilik'), expense: t('İşçilik dışı') }
 const pct = (v: number | null) => (v === null ? '—' : fmtPct(v.toLocaleString(locale)))
 
-type LineForm = { work_item: string; category: 'labor' | 'expense'; label: string; amount: string; hours: string; currency: string; note: string }
+// category: labor, expense, or one of the travel headings (expense with travel_kind)
+type LineForm = { work_item: string; category: 'labor' | 'expense' | TravelKind; label: string; amount: string; hours: string; currency: string; note: string }
 const emptyForm: LineForm = { work_item: '', category: 'labor', label: '', amount: '', hours: '', currency: '', note: '' }
 
 // Project and phase budget (FR-602) against planned cost and approved time
 // (FR-604). Managers edit lines and thresholds; everyone in the project reads.
+const typeOf = (l: BudgetLine) => (l.travel_kind ? `${t('Seyahat')} · ${TRAVEL_KIND[l.travel_kind]}` : CATEGORY[l.category])
+
 export default function Budget({ projectKey, canManage }: { projectKey: string; canManage: boolean }) {
   const [b, setB] = useState<ProjectBudget | null>(null)
   const [items, setItems] = useState<WorkItem[]>([])
@@ -53,8 +58,9 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
     e.preventDefault()
     const body = {
       work_item: form.work_item || null,
-      category: form.category,
-      label: form.label,
+      category: form.category === 'labor' ? 'labor' : 'expense',
+      travel_kind: form.category === 'labor' || form.category === 'expense' ? null : form.category,
+      label: form.label || (form.category in TRAVEL_KIND ? TRAVEL_KIND[form.category as TravelKind] : ''),
       amount: Number(form.amount),
       hours: form.category === 'labor' && form.hours !== '' ? Number(form.hours) : null,
       currency: form.currency || b?.currency,
@@ -71,7 +77,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
     setEditing(l.id)
     setForm({
       work_item: l.work_item_id ?? '',
-      category: l.category,
+      category: l.travel_kind ?? l.category,
       label: l.label,
       amount: String(l.amount),
       hours: l.hours === null ? '' : String(l.hours),
@@ -98,7 +104,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
     ], [{ ...tot, wbs: '', title: t('Proje toplamı') }, ...b.items.map((r) => ({ ...r, title: `${r.key} ${r.title}` }))]),
     sheet(t('Bütçe kalemleri'), [
       { label: t('Kapsam'), width: 40, value: (l) => (l.work_item_id === null ? t('Proje') : l.work_item_key ? `${l.work_item_key} ${l.work_item_title}` : t('silinmiş iş')) },
-      { label: t('Tür'), value: (l) => CATEGORY[l.category] },
+      { label: t('Tür'), width: 24, value: (l) => typeOf(l) },
       { label: t('Kalem'), width: 32, value: (l) => l.label },
       { label: t('Tutar'), kind: 'money', value: (l) => l.amount },
       { label: t('Para birimi'), width: 12, value: (l) => l.currency },
@@ -157,6 +163,13 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
       </table>
       {b.items.length === 0 && <p className="muted">{t('Faz bazında bütçe yok. Bir kalemi bir faza bağlarsanız burada ayrıca karşılaştırılır.')}</p>}
 
+      {b.travel && (
+        <>
+          <h3>{t('Seyahat bütçesi')}</h3>
+          <TravelTable s={b.travel} />
+        </>
+      )}
+
       <h3>{t('Bütçe kalemleri')}</h3>
       <table className="grid">
         <thead>
@@ -174,7 +187,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
           {b.lines.map((l) => (
             <tr key={l.id}>
               <td>{l.work_item_id === null ? t('Proje') : l.work_item_key ? `${l.work_item_key} ${l.work_item_title}` : t('silinmiş iş')}</td>
-              <td>{CATEGORY[l.category]}</td>
+              <td>{typeOf(l)}</td>
               <td>{l.label}</td>
               <td>{money(l.amount, l.currency)}</td>
               <td>{num(l.hours)}</td>
@@ -212,8 +225,15 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
             <select aria-label={t('Tür')} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as LineForm['category'] })}>
               <option value="labor">{t('İşçilik')}</option>
               <option value="expense">{t('İşçilik dışı')}</option>
+              <optgroup label={t('Seyahat')}>
+                {TRAVEL_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {TRAVEL_KIND[k]}
+                  </option>
+                ))}
+              </optgroup>
             </select>
-            <input aria-label={t('Kalem adı')} placeholder={t('Kalem (ör. Geliştirme, Lisans)')} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required />
+            <input aria-label={t('Kalem adı')} placeholder={t('Kalem (ör. Geliştirme, Lisans)')} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required={!(form.category in TRAVEL_KIND)} />
             <NumberInput aria-label={t('Tutar')} placeholder={t('Tutar')} size={14} value={form.amount} onChange={(v) => setForm({ ...form, amount: v })} required />
             {form.category === 'labor' && <NumberInput aria-label={t('Saat')} placeholder={t('Saat')} size={8} value={form.hours} onChange={(v) => setForm({ ...form, hours: v })} />}
             <input aria-label={t('Para birimi')} placeholder={cur} size={4} maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
@@ -250,7 +270,7 @@ export default function Budget({ projectKey, canManage }: { projectKey: string; 
         </div>
       )}
       <p className="muted">
-        {t('Planlanan: atamalar × oran (Maliyet sekmesi). Gerçekleşen: onaylı zaman girişleri, girişteki maliyetle. İşçilik dışı gerçekleşen gider girişi (FR-605) henüz yok. Tutarlar {cur}; başka para birimindeki kalemler {as_of} kuruyla çevrilir.', { cur, as_of: b.as_of })}
+        {t('Planlanan: atamalar × oran (Maliyet sekmesi). Gerçekleşen: onaylı zaman girişleri, girişteki maliyetle. İşçilik dışı gerçekleşen: Seyahat ve Hakediş sekmelerinde girilen giderler. Tutarlar {cur}; başka para birimindeki kalemler {as_of} kuruyla çevrilir.', { cur, as_of: b.as_of })}
       </p>
     </>
   )

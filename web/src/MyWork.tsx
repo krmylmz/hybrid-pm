@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { can, api, ApiError, type DueBucket, type Me, type MyWork as MyWorkData, type MyWorkItem } from './api'
 import Leaves from './Leaves'
+import MyTrips from './MyTrips'
 import Timesheet, { Approvals } from './Timesheet'
 import type { MyWorkTab } from './nav'
 import WorkItemPanel from './WorkItemPanel'
@@ -65,8 +66,11 @@ export default function MyWork({ me, initialTab, pending, onPendingChanged }: { 
         <button role="tab" aria-selected={tab === 'leave'} className={tab === 'leave' ? 'active' : ''} onClick={() => setTab('leave')}>
           {t('İzinlerim')}
         </button>
+        <button role="tab" aria-selected={tab === 'trips'} className={tab === 'trips' ? 'active' : ''} onClick={() => setTab('trips')}>
+          {t('Seyahatlerim')}
+        </button>
       </div>
-      {tab === 'list' ? <MyWorkList /> : tab === 'sheet' ? <Timesheet /> : tab === 'approvals' ? <Approvals me={me} onDecided={onPendingChanged} /> : <Leaves mine />}
+      {tab === 'list' ? <MyWorkList /> : tab === 'sheet' ? <Timesheet /> : tab === 'approvals' ? <Approvals me={me} onDecided={onPendingChanged} /> : tab === 'trips' ? <MyTrips /> : <Leaves mine />}
     </div>
   )
 }

@@ -34,14 +34,15 @@ import Costs from './Costs'
 import EarnedValue from './EarnedValue'
 import ProjectInfo, { CurrencyInput } from './ProjectInfo'
 import Gantt from './gantt/Gantt'
+import Travel from './Travel'
 import { t, dmy } from './i18n'
 
-const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), ev: t('Kazanılmış değer'), billing: t('Hakediş'), team: t('Ekip'), import: t('İçe / dışa aktar') }
+const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), travel: t('Seyahat'), ev: t('Kazanılmış değer'), billing: t('Hakediş'), team: t('Ekip'), import: t('İçe / dışa aktar') }
 
 // Project list and creation (FR-202); selecting a project opens its work items.
-export default function Projects({ me }: { me: Me }) {
+export default function Projects({ me, initial }: { me: Me; initial?: { key: string; tab: Tab } }) {
   const [projects, setProjects] = useState<Project[] | null>(null)
-  const [selected, setSelected] = useState<{ key: string; tab?: Tab } | null>(null)
+  const [selected, setSelected] = useState<{ key: string; tab?: Tab } | null>(initial ?? null)
   const [error, setError] = useState<string | null>(null)
   const empty = { key: '', name: '', methodology: 'hybrid', currency: me.tenant.base_currency || 'TRY', start_date: '' }
   const [form, setForm] = useState(empty)
@@ -147,10 +148,10 @@ export default function Projects({ me }: { me: Me }) {
 const METHOD_LABEL: Record<Project['methodology'], string> = { hybrid: t('Hibrit'), waterfall: t('Waterfall'), agile: t('Agile') }
 const STATUS_LABEL: Record<Project['status'], string> = { planned: t('Planlandı'), active: t('Aktif'), on_hold: t('Beklemede'), closed: t('Kapandı') }
 
-const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'ev', 'billing', 'team', 'import'] as const
+const TABS = ['summary', 'info', 'list', 'gantt', 'backlog', 'board', 'sprints', 'costs', 'budget', 'travel', 'ev', 'billing', 'team', 'import'] as const
 type Tab = (typeof TABS)[number]
 // Money tabs the caller's role must allow (ADR 0046).
-const TAB_PERM: Partial<Record<Tab, string>> = { costs: 'tab.costs', ev: 'tab.costs', budget: 'tab.budget', billing: 'tab.billing' }
+const TAB_PERM: Partial<Record<Tab, string>> = { costs: 'tab.costs', ev: 'tab.costs', budget: 'tab.budget', travel: 'tab.travel', billing: 'tab.billing' }
 
 // Work item tree (FR-301..303): rows come back in tree order with WBS codes.
 function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey: string; initialTab?: Tab; onBack: () => void }) {
@@ -255,6 +256,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
       {tab === 'board' && <Board key={stamp} projectKey={projectKey} canWrite={canWrite} canManage={canManage} onOpen={setOpen} />}
       {tab === 'sprints' && <SprintReports projectKey={projectKey} />}
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
+      {tab === 'travel' && <Travel projectKey={projectKey} canManage={canManage} />}
       {tab === 'billing' && canManage && <Billing projectKey={projectKey} canTemplates={can(me, 'billing.templates')} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
       {tab === 'import' && <ExportFiles projectKey={projectKey} />}
