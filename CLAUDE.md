@@ -141,6 +141,11 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/help.go` — raise your hand (ADR 0039): `help_request` open → in_progress → resolved/cancelled,
   pool `GET /help-requests` (everyone who sees the project), take / resolve / cancel, notifications
   `help_raised` / `help_taken` / `help_resolved`. Web `Help.tsx` (pool, nav badge), `RaiseHand.tsx` (item panel).
+  Comments (ADR 0049): `helpcomment.go`, `help_comment`, `GET/POST /help-requests/{id}/comments`, kind `help_comment`;
+  web `HelpComments.tsx`, shared @mention box `mentions.tsx`.
+- Print + Excel (ADR 0050): reports wrap their body in `PrintReport` (`PrintDialog.tsx`), the Gantt draws pages in
+  `gantt/GanttPrint.tsx` (shared geometry `gantt/draw.ts`); tabs export what they show with `ExportButton` + `sheet()`
+  (`xlsx.ts`, in the browser). Whole-project files live only in the "İçe / dışa aktar" tab (`ExportFiles.tsx`).
 - Settings (ADR 0040): `Settings.tsx` = left section menu ("Hesabım": profile, security, notifications, API;
   "Organizasyon": organization, users (admin), FX); new org settings become new sections. `PATCH /auth/me {display_name, locale}`.
 - `internal/project/budget.go` — budget lines (FR-602) and budget vs planned vs actual (FR-604,
@@ -183,7 +188,7 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/jira` — pure Jira CSV export reader (FR-1005, ADR 0032). `project/jiraimport.go`:
   `POST /projects/{key}/import/jira` `{csv, dry_run}`, same flow as MS Project; parent = Parent id else Epic Link,
   status by board column name / status category, Blocks → FS links. Imports run with `quiet(ctx)` (no notifications).
-- Import review (ADR 0037): "İçe aktar" project tab (`ImportWizard.tsx`, managers). `project/importpeople.go`:
+- Import review (ADR 0037): "İçe / dışa aktar" project tab (`ImportWizard.tsx`, managers). `project/importpeople.go`:
   `people` choices (user/resource/create/skip, auto = e-mail, name, resource name), creating resources (+ MS Project
   StandardRate as rate card) is admin/PMO only; matched users join the team; Jira "Sprint" → planned sprints back to
   back (`sprint_start`, `sprint_days`). Notes are `internal/importlog` `{level, code, item, args, message}`; web

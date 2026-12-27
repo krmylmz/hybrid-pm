@@ -103,6 +103,16 @@ export type ProjectBlock = { user_id: string; display_name: string; email: strin
 
 export const ITEM_TYPES = ['phase', 'epic', 'feature', 'story', 'task', 'subtask', 'bug', 'milestone'] as const
 export type ItemType = (typeof ITEM_TYPES)[number]
+export const ITEM_TYPE_LABEL: Record<ItemType, string> = {
+  phase: t('Faz'),
+  epic: t('Epic'),
+  feature: t('Feature'),
+  story: t('Story'),
+  task: t('Görev'),
+  subtask: t('Subtask'),
+  bug: t('Bug'),
+  milestone: t('Milestone'),
+}
 
 export type WorkItem = {
   id: string
@@ -639,7 +649,7 @@ export type EffortReport = {
 }
 
 // Notifications (FR-901..FR-903).
-export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold' | 'help_raised' | 'help_taken' | 'help_resolved'
+export type NotificationKind = 'mention' | 'assigned' | 'comment' | 'status' | 'time_submitted' | 'time_approved' | 'time_rejected' | 'deadline_soon' | 'milestone_soon' | 'budget_threshold' | 'help_raised' | 'help_taken' | 'help_resolved' | 'help_comment'
 export type AppNotification = {
   id: string
   kind: NotificationKind
@@ -671,6 +681,7 @@ export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   help_raised: t('Yardım istendi'),
   help_taken: t('Yardım talebiniz üstlenildi'),
   help_resolved: t('Yardım talebi çözüldü'),
+  help_comment: t('Yardım talebine yorum'),
 }
 
 // API tokens and service accounts (FR-1002).
@@ -722,10 +733,14 @@ export type HelpRequest = {
   closed_at: string | null
   resolution: string | null
   created_at: string
+  comments: number
   mine: boolean
   can_take: boolean
   can_close: boolean
 }
+
+// Comments on help requests (ADR 0049).
+export type HelpComment = { id: string; help_request_id: string; work_item_id: string; author_id: string; author: string; body: string; mentions: string[]; created_at: string; edited_at: string | null }
 
 // Percent complete over time (ADR 0041).
 export type ProgressHistory = { project_key: string; weighting: 'hours' | 'count'; leaves: number; points: { date: string; percent: number; done: number }[] }

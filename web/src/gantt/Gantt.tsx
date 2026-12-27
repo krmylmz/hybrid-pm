@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { api, ApiError, money, type Baseline, type BaselineComparison, type BaselineRow, type Dependency, type ScheduleResult, type ScheduledItem } from '../api'
+import { api, ApiError, ITEM_TYPE_LABEL, money, type Baseline, type BaselineComparison, type BaselineRow, type Dependency, type ScheduleResult, type ScheduledItem } from '../api'
 import { dayOf, formatDay, parseDay, parts, today, WorkCalendar, type Day } from './time'
+import { ROW, baseTip, depPath, isCrit, rowVariance, timeHeader, varClass, variance, type Row, type Zoom } from './draw'
+import GanttPrint from './GanttPrint'
+import ExportButton from '../ExportButton'
+import { PrintButton } from '../PrintDialog'
+import { sheet } from '../xlsx'
 import { t } from '../i18n'
 
 // Gantt view (FR-401, FR-403, FR-406) on the scheduling API (ADR 0008).
@@ -11,7 +16,6 @@ import { t } from '../i18n'
 //   * drag from the dot after a bar onto another bar: finish-to-start link.
 // Rows are virtualised (only visible rows render), so 5,000 rows stay cheap.
 
-const ROW = 28
 const HEADER = 44
 // The left grid's columns: fixed widths except the name, which takes the
 // rest of the grid. Users resize columns and the grid/chart split by
@@ -35,12 +39,9 @@ function loadLayout(): Layout {
 const fixedWidth = (l: Layout) => Object.values(l.cols).reduce((a, b) => a + b, 0) + GAPS
 const BUFFER = 8 // extra rows rendered above and below the viewport
 
-type Zoom = 'day' | 'week' | 'month' | 'quarter'
 const PX_PER_DAY: Record<Zoom, number> = { day: 28, week: 10, month: 3, quarter: 1.2 }
 const ZOOM_LABEL: Record<Zoom, string> = { day: t('Gün'), week: t('Hafta'), month: t('Ay'), quarter: t('Çeyrek') }
-const MONTHS = [t('Oca'), t('Şub'), t('Mar'), t('Nis'), t('May'), t('Haz'), t('Tem'), t('Ağu'), t('Eyl'), t('Eki'), t('Kas'), t('Ara')]
 
-type Row = { it: ScheduledItem; start: Day; finish: Day; depth: number; hasKids: boolean }
 type Drag =
   | { kind: 'move' | 'resize'; row: Row; x0: number; dx: number }
   | { kind: 'link'; row: Row; x0: number; y0: number; x: number; y: number }
@@ -54,7 +55,7 @@ type MultiGanttResult = Omit<ScheduleResult, 'saved' | 'changed' | 'warnings'> &
 
 // With projects set the view is the read-only multi-project Gantt (FR-410):
 // those projects' current plans, each under a project row, links between them drawn.
-export default function Gantt({ projectKey = '', projects, canWrite, canManage }: { projectKey?: string; projects?: string[]; canWrite: boolean; canManage: boolean }) {
+export default function Gantt({ projectKey = '', projects, title, canWrite, canManage }: { projectKey?: string; projects?: string[]; title?: string; canWrite: boolean; canManage: boolean }) {
   const multi = projects !== undefined
   const projectList = (projects ?? []).join(',')
   const [sched, setSched] = useState<ScheduleResult | null>(null)
@@ -72,6 +73,7 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
   const [baselineID, setBaselineID] = useState('')
   const [cmpData, setCmp] = useState<BaselineComparison | null>(null)
   const [newBaseline, setNewBaseline] = useState('')
+  const [printing, setPrinting] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const [layout, setLayout] = useState<Layout>(loadLayout)
   const GRID = layout.grid
@@ -321,6 +323,32 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
     }, t('Plan kaydedildi.'))
   }
 
+  // All rows of the plan (also the collapsed ones), with links in text form.
+  function exportSheet() {
+    const preds = new Map<string, string[]>()
+    for (const d of deps) preds.set(d.successor_id, [...(preds.get(d.successor_id) ?? []), `${d.predecessor_key} ${d.type}${d.lag_days ? (d.lag_days > 0 ? '+' : '') + d.lag_days : ''}`])
+    return sheet<ScheduledItem>(t('Gantt'), [
+      { label: t('WBS'), width: 10, value: (r) => r.wbs },
+      { label: t('Anahtar'), width: 12, value: (r) => r.key },
+      { label: t('Ad'), width: 48, value: (r) => r.title },
+      { label: t('Tip'), width: 12, value: (r) => (r.type === 'project' ? t('Proje') : ITEM_TYPE_LABEL[r.type]) },
+      { label: t('Süre (iş günü)'), kind: 'int', value: (r) => r.duration_days },
+      { label: t('Başlangıç'), kind: 'date', value: (r) => r.start_date },
+      { label: t('Bitiş'), kind: 'date', value: (r) => r.finish_date },
+      { label: t('Bolluk (iş günü)'), kind: 'int', value: (r) => r.total_float },
+      { label: t('Kritik yol'), width: 10, value: (r) => (r.critical ? t('Evet') : '') },
+      { label: t('Son tarih'), kind: 'date', value: (r) => r.deadline },
+      { label: t('Öncüller'), width: 28, value: (r) => preds.get(r.id)?.join('; ') },
+      ...(cmp
+        ? [
+            { label: t('Baseline başlangıç'), kind: 'date' as const, width: 18, value: (r: ScheduledItem) => baseOf.get(r.id)?.baseline_start },
+            { label: t('Baseline bitiş'), kind: 'date' as const, width: 18, value: (r: ScheduledItem) => baseOf.get(r.id)?.baseline_finish },
+            { label: t('Bitiş sapması (iş günü)'), kind: 'int' as const, width: 22, value: (r: ScheduledItem) => baseOf.get(r.id)?.finish_variance_days },
+          ]
+        : []),
+    ], sched?.items ?? [])
+  }
+
   // ---- drawing ----
 
   const header = useMemo(() => timeHeader(zoom, origin, days, ppd, dayLo, dayHi), [zoom, origin, days, ppd, dayLo, dayHi])
@@ -404,6 +432,9 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
             {t('Planı kaydet')}
           </button>
         )}
+        <ExportButton name={`${multi ? t('coklu-proje') : projectKey}-gantt`} disabled={!sched || sched.items.length === 0} sheets={() => [exportSheet()]} />
+        <PrintButton disabled={rows.length === 0} onClick={() => setPrinting(true)} />
+        {printing && sched && <GanttPrint title={title ?? projectKey} rows={rows} rowOf={rowOf} deps={deps} calendar={cal} finish={sched.finish_date} start={sched.start_date} baseline={cmp?.baseline.name ?? null} baseOf={baseOf} onClose={() => setPrinting(false)} />}
         <span className="muted gantt-legend">
           <i className="lg crit" />{' '}{t('kritik yol')}{' '}<i className="lg norm" />{' '}{t('görev')}{' '}<i className="lg ms" />{' '}{t('milestone')}
           {cmp && (
@@ -623,109 +654,4 @@ export default function Gantt({ projectKey = '', projects, canWrite, canManage }
       {sched && rows.length === 0 && <p className="muted">{t('Henüz iş öğesi yok.')}</p>}
     </div>
   )
-}
-
-function isCrit(d: Dependency, rows: Row[], rowOf: Map<string, number>): boolean {
-  return rows[rowOf.get(d.predecessor_id)!].it.critical && rows[rowOf.get(d.successor_id)!].it.critical
-}
-
-// depPath draws an elbow arrow between the anchor points the link type names:
-// FS end→start, SS start→start, FF end→end, SF start→end.
-function depPath(d: Dependency, rows: Row[], rowOf: Map<string, number>, x: (d: Day) => number): string {
-  const pi = rowOf.get(d.predecessor_id)!
-  const si = rowOf.get(d.successor_id)!
-  const p = rows[pi]
-  const s = rows[si]
-  const edge = (r: Row, end: boolean) => (r.it.type === 'milestone' ? x(r.finish + 1) : end ? x(r.finish + 1) : x(r.start))
-  const fromEnd = d.type === 'FS' || d.type === 'FF'
-  const toStart = d.type === 'FS' || d.type === 'SS'
-  const x1 = edge(p, fromEnd)
-  const x2 = edge(s, !toStart)
-  const y1 = pi * ROW + ROW / 2
-  const y2 = si * ROW + ROW / 2
-  const a = x1 + (fromEnd ? 8 : -8)
-  const b = x2 + (toStart ? -8 : 8)
-  const ym = y1 + (y2 > y1 ? ROW / 2 : -ROW / 2)
-  if (fromEnd === toStart) {
-    // FS / SF: straight elbow when there is room, else a detour between rows.
-    const room = toStart ? b >= a : b <= a
-    return room ? `M${x1} ${y1} H${b} V${y2} H${x2}` : `M${x1} ${y1} H${a} V${ym} H${b} V${y2} H${x2}`
-  }
-  const v = toStart ? Math.min(a, b) : Math.max(a, b) // SS / FF
-  return `M${x1} ${y1} H${v} V${y2} H${x2}`
-}
-
-type HeadCell = { key: string; x: number; w: number; label: string; top: boolean }
-
-// timeHeader builds the two header rows for the visible days only.
-function timeHeader(zoom: Zoom, origin: Day, days: number, ppd: number, lo: Day, hi: Day): HeadCell[] {
-  const out: HeadCell[] = []
-  const end = origin + days
-  const push = (top: boolean, from: Day, to: Day, label: string) => {
-    if (to < lo || from > hi) return
-    out.push({ key: (top ? 't' : 'b') + from, x: (from - origin) * ppd, w: (Math.min(to, end) - from) * ppd, label, top })
-  }
-  const monthStart = (d: Day) => {
-    const p = parts(d)
-    return dayOf(p.y, p.m, 1)
-  }
-  const nextMonth = (d: Day) => {
-    const p = parts(d)
-    return dayOf(p.y, p.m + 1, 1)
-  }
-  // Top row: months (day, week) or years (month, quarter).
-  for (let d = zoom === 'day' || zoom === 'week' ? monthStart(origin) : dayOf(parts(origin).y, 0, 1); d < end; ) {
-    const p = parts(d)
-    const n = zoom === 'day' || zoom === 'week' ? nextMonth(d) : dayOf(p.y + 1, 0, 1)
-    push(true, Math.max(d, origin), n, zoom === 'day' || zoom === 'week' ? `${MONTHS[p.m]} ${p.y}` : String(p.y))
-    d = n
-  }
-  // Bottom row: days, weeks (Mondays), months or quarters.
-  for (let d = origin; d < end; ) {
-    const p = parts(d)
-    let n: Day
-    let label: string
-    switch (zoom) {
-      case 'day':
-        n = d + 1
-        label = String(p.day)
-        break
-      case 'week':
-        n = d + 7
-        label = String(p.day)
-        break
-      case 'month':
-        n = nextMonth(d)
-        label = MONTHS[p.m]
-        break
-      default:
-        n = dayOf(p.y, p.m - (p.m % 3) + 3, 1)
-        label = t('Ç{v}', { v: Math.floor(p.m / 3) + 1 })
-    }
-    push(false, d, n, label)
-    d = n
-  }
-  return out
-}
-
-function variance(d: number | null | undefined): string {
-  if (d == null) return ''
-  return d === 0 ? '0g' : `${d > 0 ? '+' : ''}${d}g`
-}
-
-function rowVariance(b?: BaselineRow): string {
-  if (!b) return ''
-  if (b.state === 'added') return 'yeni'
-  return variance(b.finish_variance_days)
-}
-
-function varClass(b?: BaselineRow): string {
-  const d = b?.finish_variance_days
-  return d && d > 0 ? 'var late' : d && d < 0 ? 'var early' : 'var'
-}
-
-function baseTip(b?: BaselineRow): string {
-  if (!b) return ''
-  if (b.state === 'added') return t('\nBaseline: yok (sonradan eklendi)')
-  return t('\nBaseline: {baseline_start} → {baseline_finish} · başlangıç {start_variance_days}, bitiş {finish_variance_days}, süre {duration_variance_days}', { baseline_start: b.baseline_start, baseline_finish: b.baseline_finish, start_variance_days: variance(b.start_variance_days), finish_variance_days: variance(b.finish_variance_days), duration_variance_days: variance(b.duration_variance_days) })
 }

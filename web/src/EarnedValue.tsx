@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type PointerEvent } from 'react'
 import { api, ApiError, money, type Baseline, type EarnedValue as EV, type EVPoint } from './api'
 import { t, locale, pct } from './i18n'
+import ExportButton from './ExportButton'
+import { sheet } from './xlsx'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const idx = (v: number | null) => (v === null ? '—' : v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
@@ -48,6 +50,26 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
   }
 
   const cur = ev?.currency
+  const exportSheets = (d: EV) => [
+    sheet(t('İş kalemleri'), [
+      { label: t('WBS'), width: 10, value: (r) => r.wbs },
+      { label: t('Anahtar'), width: 12, value: (r) => r.key || t('(silindi)') },
+      { label: t('Başlık'), width: 48, value: (r) => r.title },
+      { label: t('Baseline başlangıç'), kind: 'date', width: 18, value: (r) => r.baseline_start },
+      { label: t('Baseline bitiş'), kind: 'date', width: 18, value: (r) => r.baseline_finish },
+      { label: t('Tamamlanma'), kind: 'pct', value: (r) => r.percent_complete },
+      { label: `BAC (${d.currency})`, kind: 'money', width: 18, value: (r) => r.bac },
+      { label: `PV (${d.currency})`, kind: 'money', width: 18, value: (r) => r.pv },
+      { label: `EV (${d.currency})`, kind: 'money', width: 18, value: (r) => r.ev },
+      { label: `AC (${d.currency})`, kind: 'money', width: 18, value: (r) => r.ac },
+    ], d.items),
+    sheet(t('S-eğrisi'), [
+      { label: t('Tarih'), kind: 'date', value: (r) => r.date },
+      { label: 'PV', kind: 'money', value: (r) => r.pv },
+      { label: 'AC', kind: 'money', value: (r) => r.ac },
+      { label: 'EV', kind: 'money', value: (r) => r.ev },
+    ], d.series),
+  ]
   return (
     <div className="ev-root">
       <div className="inline-form">
@@ -62,6 +84,7 @@ export default function EarnedValue({ projectKey, canWrite }: { projectKey: stri
         <label className="muted">
           {t('Durum tarihi')}{' '}<input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
+        <ExportButton name={`${projectKey}-${t('kazanilmis-deger')}`} disabled={!ev} sheets={() => (ev ? exportSheets(ev) : [])} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {ev && (

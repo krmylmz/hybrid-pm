@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { api, type Board, type ItemType, type ProjectMember, type Sprint, type WorkItem } from './api'
 import { t, locale, colName, dmy } from './i18n'
+import ExportButton from './ExportButton'
+import { sheet } from './xlsx'
 
 const ROW = 34 // px, fixed so the list can be virtualised
 const OVERSCAN = 12
@@ -188,6 +190,25 @@ export default function ItemList({
   }
   const patch = (p: Record<string, unknown>) => void bulk({ patch: p }, (r) => t('{updated} öğe güncellendi.', { updated: r.updated }))
 
+  // The rows as filtered.
+  const exportSheet = () =>
+    sheet(t('Liste'), [
+      { label: t('WBS'), width: 10, value: (w) => w.wbs },
+      { label: t('Anahtar'), width: 12, value: (w) => w.key },
+      { label: t('Tip'), width: 12, value: (w) => typeLabel[w.type] },
+      { label: t('Başlık'), width: 48, value: (w) => w.title },
+      { label: t('Durum'), value: (w) => statusName.get(w.status) ?? w.status },
+      { label: t('Sorumlu'), width: 24, value: (w) => w.assignee },
+      { label: t('Öncelik'), kind: 'int', width: 10, value: (w) => w.priority },
+      { label: t('Süre (iş günü)'), kind: 'int', value: (w) => w.duration_days },
+      { label: t('Başlangıç'), kind: 'date', value: (w) => w.start_date },
+      { label: t('Bitiş'), kind: 'date', value: (w) => w.finish_date },
+      { label: t('Son tarih'), kind: 'date', value: (w) => w.deadline },
+      { label: t('Tahmin (sa)'), kind: 'num', value: (w) => w.estimate_hours },
+      { label: t('Story point'), kind: 'num', value: (w) => w.story_points },
+      { label: t('Tamamlanma'), kind: 'pct', value: (w) => w.percent_complete },
+    ], rows)
+
   const allChecked = rows.length > 0 && visibleSel.size === rows.length
 
   return (
@@ -197,6 +218,7 @@ export default function ItemList({
         <span className="muted small">
           {rows.length}{' '}{t('öğe')}{visibleSel.size > 0 ? t(' · {size} seçili', { size: visibleSel.size }) : ''}{' '}{canWrite ? t('· ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü · hücreye çift tıkla (ya da F2) düzenle, Tab sonraki hücre') : t('· ↑↓ gez, Boşluk seç, Shift aralık, Enter aç, Ctrl+A tümü')}
         </span>
+        <ExportButton name={`${projectKey}-${t('liste')}`} disabled={rows.length === 0} sheets={() => [exportSheet()]} />
       </div>
       {canWrite && visibleSel.size === 0 && <div className="il-bulk il-bulk-empty muted">{t('Toplu düzenleme için satır seçin.')}</div>}
       {canWrite && visibleSel.size > 0 && (

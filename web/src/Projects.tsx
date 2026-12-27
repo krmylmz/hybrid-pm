@@ -4,6 +4,7 @@ import {
   can,
   ApiError,
   ITEM_TYPES,
+  ITEM_TYPE_LABEL,
   PROJECT_ROLE_LABELS,
   PROJECT_ROLES,
   type ItemType,
@@ -23,6 +24,9 @@ import SprintReports from './SprintReports'
 import WorkItemPanel from './WorkItemPanel'
 import ItemList from './ItemList'
 import ImportWizard from './ImportWizard'
+import ExportFiles from './ExportFiles'
+import ExportButton from './ExportButton'
+import { sheet } from './xlsx'
 import Budget from './Budget'
 import Billing from './Billing'
 import Dashboard from './Dashboard'
@@ -32,18 +36,7 @@ import ProjectInfo, { CurrencyInput } from './ProjectInfo'
 import Gantt from './gantt/Gantt'
 import { t, dmy } from './i18n'
 
-const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), ev: t('Kazanılmış değer'), billing: t('Hakediş'), team: t('Ekip'), import: t('İçe aktar') }
-
-const TYPE_LABEL: Record<ItemType, string> = {
-  phase: t('Faz'),
-  epic: t('Epic'),
-  feature: t('Feature'),
-  story: t('Story'),
-  task: t('Görev'),
-  subtask: t('Subtask'),
-  bug: t('Bug'),
-  milestone: t('Milestone'),
-}
+const TAB_LABEL = { summary: t('Özet'), info: t('Künye'), list: t('Liste'), gantt: t('Gantt'), backlog: t('Backlog'), board: t('Board'), sprints: t('Sprintler'), costs: t('Maliyet'), budget: t('Bütçe'), ev: t('Kazanılmış değer'), billing: t('Hakediş'), team: t('Ekip'), import: t('İçe / dışa aktar') }
 
 // Project list and creation (FR-202); selecting a project opens its work items.
 export default function Projects({ me }: { me: Me }) {
@@ -227,7 +220,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
         {project && <span className="muted"> · {project.name}</span>}
       </h2>
       <div className="tabs" role="tablist">
-        {TABS.filter((k) => ((k !== 'import' && k !== 'billing') || canManage) && (!TAB_PERM[k] || can(me, TAB_PERM[k]))).map((k) => (
+        {TABS.filter((k) => (k !== 'billing' || canManage) && (!TAB_PERM[k] || can(me, TAB_PERM[k]))).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
             {TAB_LABEL[k]}
           </button>
@@ -255,8 +248,8 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
           }}
         />
       )}
-      {tab === 'summary' && <Dashboard key={stamp} projectKey={projectKey} onOpen={setOpen} />}
-      {tab === 'gantt' && <Gantt projectKey={projectKey} canWrite={canWrite} canManage={canManage} />}
+      {tab === 'summary' && <Dashboard key={stamp} projectKey={projectKey} title={project ? `${projectKey} · ${project.name}` : projectKey} onOpen={setOpen} />}
+      {tab === 'gantt' && <Gantt projectKey={projectKey} title={project ? `${projectKey} · ${project.name}` : projectKey} canWrite={canWrite} canManage={canManage} />}
       {tab === 'costs' && <Costs projectKey={projectKey} canWrite={canWrite} />}
       {tab === 'backlog' && <Backlog key={stamp} projectKey={projectKey} canWrite={canWrite} canManage={canManage} onOpen={setOpen} />}
       {tab === 'board' && <Board key={stamp} projectKey={projectKey} canWrite={canWrite} canManage={canManage} onOpen={setOpen} />}
@@ -264,6 +257,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
       {tab === 'budget' && <Budget projectKey={projectKey} canManage={canManage} />}
       {tab === 'billing' && canManage && <Billing projectKey={projectKey} canTemplates={can(me, 'billing.templates')} />}
       {tab === 'ev' && <EarnedValue projectKey={projectKey} canWrite={canWrite} />}
+      {tab === 'import' && <ExportFiles projectKey={projectKey} />}
       {tab === 'import' && canManage && (
         <ImportWizard
           projectKey={projectKey}
@@ -277,25 +271,12 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
       {tab === 'team' && <Members projectKey={projectKey} canManage={canManage} canResources={can(me, 'resources.manage')} />}
       {tab === 'list' && (
         <>
-        <p className="small">
-          <a href={`/api/v1/projects/${projectKey}/work-items/export?format=xlsx`}>{t('Excel\'e aktar')}</a> · <a href={`/api/v1/projects/${projectKey}/work-items/export?format=csv`}>{t('CSV')}</a>
-          {' · '}
-          <a href={`/api/v1/projects/${projectKey}/export/msproject`}>{t('MS Project XML')}</a>
-          {canManage && (
-            <>
-              {' · '}
-              <button className="link" onClick={() => setTab('import')}>
-                {t('İçe aktar (MS Project / Jira)…')}
-              </button>
-            </>
-          )}
-        </p>
         {canWrite && (
           <form className="inline-form" onSubmit={create}>
             <select aria-label={t('Tip')} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as ItemType })}>
               {ITEM_TYPES.map((k) => (
                 <option key={k} value={k}>
-                  {TYPE_LABEL[k]}
+                  {ITEM_TYPE_LABEL[k]}
                 </option>
               ))}
             </select>
@@ -333,7 +314,7 @@ function WorkItems({ me, projectKey, initialTab, onBack }: { me: Me; projectKey:
           <ItemList
             projectKey={projectKey}
             items={items}
-            typeLabel={TYPE_LABEL}
+            typeLabel={ITEM_TYPE_LABEL}
             canWrite={canWrite}
             critical={critical}
             warnings={warnings}
@@ -408,7 +389,10 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
 
   return (
     <>
-      <h3>{t('Ekip')}</h3>
+      <div className="tab-tools">
+        <h3>{t('Ekip')}</h3>
+        <ExportButton name={`${projectKey}-${t('ekip')}`} disabled={!members?.length} sheets={() => [memberSheet(members ?? [])]} />
+      </div>
       {canManage && (
         <form className="inline-form" onSubmit={add}>
           <select aria-label={t('Kişi')} value={form.user_id} onChange={(e) => setForm({ ...form, user_id: e.target.value })} required>
@@ -570,3 +554,13 @@ function Members({ projectKey, canManage, canResources }: { projectKey: string; 
     </>
   )
 }
+
+const memberSheet = (members: ProjectMember[]) =>
+  sheet(t('Ekip'), [
+    { label: t('Ad'), width: 26, value: (m) => m.display_name },
+    { label: t('E-posta'), width: 32, value: (m) => m.email },
+    { label: t('Proje rolü'), value: (m) => PROJECT_ROLE_LABELS[m.role] },
+    { label: t('Kaynak'), width: 26, value: (m) => m.resource_name },
+    { label: t('Kaynak rolü'), width: 22, value: (m) => m.resource_role },
+    { label: t('Bu projede engelli'), value: (m) => (m.blocked ? t('Evet') : '') },
+  ], members)
