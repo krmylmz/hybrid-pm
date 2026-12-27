@@ -2,13 +2,15 @@
 # Run Hybrid PM on your own computer with Docker only (no Go, Node or local
 # PostgreSQL needed). From the repository folder:
 #
-#   ./scripts/local.sh          update: git pull, rebuild the image, restart the app (data is kept)
+#   ./scripts/local.sh          update: switch to main, git pull, rebuild, restart the app (data is kept)
 #   ./scripts/local.sh demo     same, then DELETE the database and fill it with fresh demo data
 #   ./scripts/local.sh logs     follow the app's log
 #   ./scripts/local.sh stop     stop the app (the database keeps running)
 #
 # Any command takes --port N (default 8080) to run the app on another port;
-# each port is its own app container, all sharing the one database.
+# each port is its own app container, all sharing the one database. Whatever
+# container already holds the port (an older manual run, docker compose's app)
+# is replaced.
 #   ./scripts/local.sh --port 8081
 # `demo -y` skips the question.
 #
@@ -82,7 +84,8 @@ stop_app() {
 	# (e.g. an older `docker run` started by hand).
 	ids=$( (docker ps -aq -f "name=^${APP_CONTAINER}$"; docker ps -q -f "publish=$APP_PORT") | sort -u)
 	if [ -n "$ids" ]; then
-		say "Stopping the app on port $APP_PORT"
+		# shellcheck disable=SC2086
+		say "Replacing what runs on port $APP_PORT: $(docker inspect -f '{{.Name}}' $ids | tr -d / | tr '\n' ' ')"
 		# shellcheck disable=SC2086
 		docker rm -f $ids >/dev/null
 	fi
@@ -104,8 +107,13 @@ start_app() {
 }
 
 update_code() {
+	branch=$(git rev-parse --abbrev-ref HEAD)
+	if [ "$branch" != main ]; then
+		say "Switching from branch $branch to main"
+		git checkout main || die "could not switch to main (uncommitted changes?). Run: git stash && git checkout main"
+	fi
 	say "Updating the code (git pull)"
-	git pull --ff-only || die "git pull failed (local changes or another branch?). Fix that, or run: git stash && git pull"
+	git pull --ff-only origin main || die "git pull failed (local commits on main?). Run: git status"
 	say "Building the app image (the first time takes a few minutes)"
 	commit=$(git rev-parse --short HEAD)
 	docker build --build-arg VERSION=local --build-arg COMMIT="$commit" -t "$IMAGE" .
