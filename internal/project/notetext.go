@@ -16,6 +16,15 @@ import (
 var noteLocales = map[string]bool{"tr": true, "en": true}
 
 // defaultColumnEN: the board columns the server creates (ADR 0020) in English.
+// ColumnEN is the English name of a default board column; renamed columns
+// stay as typed (the web client does the same in colName).
+func ColumnEN(name string) string {
+	if en, ok := defaultColumnEN[name]; ok {
+		return en
+	}
+	return name
+}
+
 var defaultColumnEN = map[string]string{"Yapılacak": "To do", "Devam ediyor": "In progress", "İncelemede": "In review", "Tamamlandı": "Done"}
 
 var budgetLevel = map[string]map[string]string{

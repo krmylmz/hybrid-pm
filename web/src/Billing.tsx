@@ -4,6 +4,7 @@ import BillingTemplates from './BillingTemplates'
 import { placeText, useTemplates } from './templateLines'
 import { api, ApiError, money, type Billing as Bill, type BillingFigures, type BillingKind, type Contract, type CostCategory, type ProjectBilling } from './api'
 import { ColumnChart, Tiles, type Series, type Tile } from './charts'
+import { builtin } from './i18n/server'
 import { t, num, dmy, pct as fmtPct, locale } from './i18n'
 import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
@@ -12,17 +13,6 @@ const pct = (v: number) => fmtPct(num(v))
 // whole amounts for tiles and tables: millions do not need cents
 const amt = (v: number, cur: string) => `${v.toLocaleString(locale, { maximumFractionDigits: 0 })} ${cur}`
 const compact = (v: number, cur: string) => `${v.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 1 })} ${cur}`
-
-// Server warnings, worded in the reader's language.
-function warning(w: string): string {
-  let m = /^(\d+) approved time entries have no recorded cost$/.exec(w)
-  if (m) return t('{n} onaylı zaman kaydının maliyeti yok (saatleri sayılır, maliyeti sayılmaz).', { n: m[1] })
-  m = /^no exchange rate (\w+)->(\w+)/.exec(w)
-  if (m) return t('{from}→{to} döviz kuru yok; bazı maliyetler hesaba katılmadı.', { from: m[1], to: m[2] })
-  m = /^([\d.]+) logged hours on or before (\S+) are not approved yet$/.exec(w)
-  if (m) return t('{date} dahil {h} saat zaman girişi henüz onaylanmadı; maliyete girmedi.', { h: num(Number(m[1])), date: dmy(m[2]) })
-  return w
-}
 
 // Progress billing / hakediş (ADR 0045): the contract, the billing plan
 // (advance / progress / final) and, at every billing date and today, planned
@@ -50,8 +40,8 @@ function explain(err: unknown): string {
       case 'no_contract':
         return t('Önce sözleşme bilgilerini girin.')
     }
-    if (err.field === 'percent') return err.message.includes('add up') ? t('Hakedişlerin toplamı sözleşmenin %100’ünü aşamaz.') : t('Oran 0’dan büyük ve en fazla 100 olmalı.')
-    if (err.field === 'due_date') return err.message.includes('after the last') ? t('Tarih son onaylanan hakedişten sonra olmalı.') : err.message.includes('approved on or after') ? t('Hakediş tarihi gelmeden onaylanamaz.') : t('Geçerli bir tarih girin.')
+    if (err.field === 'percent') return err.raw.includes('add up') ? t('Hakedişlerin toplamı sözleşmenin %100’ünü aşamaz.') : t('Oran 0’dan büyük ve en fazla 100 olmalı.')
+    if (err.field === 'due_date') return err.raw.includes('after the last') ? t('Tarih son onaylanan hakedişten sonra olmalı.') : err.raw.includes('approved on or after') ? t('Hakediş tarihi gelmeden onaylanamaz.') : t('Geçerli bir tarih girin.')
     if (err.field === 'end_date') return t('Bitiş tarihi başlangıçtan önce olamaz.')
     if (err.field === 'currency') return t('Para birimi 3 harfli ISO kodu olmalı (ör. USD).')
     if (err.status === 403) return t('Bu işlem için yetkiniz yok.')
@@ -95,7 +85,7 @@ export default function Billing({ projectKey, canTemplates = false }: { projectK
     try {
       await api('POST', `/billings/${b.id}/approve`, { force: forced })
       setForce(null)
-      setMsg({ ok: true, text: t('{name} onaylandı. {date} dahil zaman ve maliyetler kapandı.', { name: b.name, date: dmy(b.due_date) }) })
+      setMsg({ ok: true, text: t('{name} onaylandı. {date} dahil zaman ve maliyetler kapandı.', { name: builtin(b.name), date: dmy(b.due_date) }) })
       load()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'billing_has_open_time') setForce(b)
@@ -162,7 +152,7 @@ export default function Billing({ projectKey, canTemplates = false }: { projectK
       {c && data.today && data.today.warnings.length > 0 && (
         <ul className="muted small billing-warn">
           {data.today.warnings.map((w) => (
-            <li key={w}>{warning(w)}</li>
+            <li key={w}>{w}</li>
           ))}
         </ul>
       )}
@@ -317,7 +307,7 @@ const exportSheets = (data: ProjectBilling, cur: string) => {
   const actual = (b: Bill) => (b.due_date <= today ? b.figures : null)
   return [
     sheet<Bill>(t('Hakediş planı'), [
-      { label: t('Hakediş'), width: 28, value: (b) => b.name },
+      { label: t('Hakediş'), width: 28, value: (b) => builtin(b.name) },
       { label: t('Tür'), value: (b) => KIND[b.kind] },
       { label: t('Tarih'), kind: 'date', value: (b) => b.due_date },
       { label: t('Kilometre taşı'), width: 22, value: (b) => b.milestone },
@@ -377,7 +367,7 @@ function PlanTable({ data, cur, busy, onApprove, onDelete }: { data: ProjectBill
             return (
               <tr key={b.id} className={b.status === 'approved' ? 'billing-approved' : undefined}>
                 <td>
-                  <strong>{b.name}</strong>
+                  <strong>{builtin(b.name)}</strong>
                   <div className="muted small">{KIND[b.kind]}</div>
                   {b.milestone && <div className="muted small">◆ {b.milestone}</div>}
                 </td>
@@ -413,7 +403,7 @@ function PlanTable({ data, cur, busy, onApprove, onDelete }: { data: ProjectBill
                     </button>
                   )}
                   {b.status === 'planned' && data.can_manage && (
-                    <button className="chip" disabled={busy} aria-label={t('{name} sil', { name: b.name })} onClick={() => onDelete(b)}>
+                    <button className="chip" disabled={busy} aria-label={t('{name} sil', { name: builtin(b.name) })} onClick={() => onDelete(b)}>
                       ✕
                     </button>
                   )}
@@ -520,7 +510,7 @@ function PlanForm({ projectKey, data, run, canTemplates }: { projectKey: string;
 
 function Chart({ data, cur }: { data: ProjectBilling; cur: string }) {
   const today = data.today?.cutoff ?? ''
-  const rows = data.billings.filter((b) => b.figures && b.due_date <= today).map((b) => ({ label: b.name, f: b.figures as BillingFigures }))
+  const rows = data.billings.filter((b) => b.figures && b.due_date <= today).map((b) => ({ label: builtin(b.name), f: b.figures as BillingFigures }))
   if (data.today) rows.push({ label: t('Bugün'), f: data.today })
   rows.sort((a, b) => a.f.cutoff.localeCompare(b.f.cutoff))
   return (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from 'react'
-import { api, ITEM_TYPE_LABEL, type Backlog as BacklogData, type BacklogItem, type ProjectMember, type Sprint } from './api'
-import { t, locale, pct } from './i18n'
+import { api, ITEM_TYPE_LABEL, type ItemType, type Backlog as BacklogData, type BacklogItem, type ProjectMember, type Sprint } from './api'
+import { t, locale, pct, colName } from './i18n'
 import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
 
@@ -117,7 +117,7 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
           onDragOver={(e) => canWrite && e.preventDefault()}
           onDrop={(e) => drop(e, sprintID, it.id)}
         >
-          <span className="bl-type" title={it.type}>
+          <span className="bl-type" title={ITEM_TYPE_LABEL[it.type as ItemType] ?? it.type}>
             {TYPE_ICON[it.type] ?? '•'}
           </span>
           <span className="bl-key">{it.key}</span>
@@ -129,7 +129,7 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
               {it.epic_title}
             </span>
           )}
-          <span className="bl-status">{it.status}</span>
+          <span className="bl-status">{colName(it.status_name)}</span>
           {canWrite ? (
             <select aria-label={t('Sorumlu')} className="bl-assignee" value={it.assignee_id ?? ''} onChange={(e) => void run(() => api('PATCH', `/work-items/${it.id}`, { assignee_id: e.target.value || null }))}>
               <option value="">{t('Atanmadı')}</option>
@@ -168,7 +168,7 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
       { label: t('Tip'), width: 12, value: (x) => ITEM_TYPE_LABEL[x.it.type] },
       { label: t('Başlık'), width: 48, value: (x) => x.it.title },
       { label: t('Epic'), width: 28, value: (x) => x.it.epic_title },
-      { label: t('Durum'), value: (x) => x.it.status },
+      { label: t('Durum'), value: (x) => colName(x.it.status_name) },
       { label: t('Sorumlu'), width: 24, value: (x) => x.it.assignee },
       { label: t('Öncelik'), kind: 'int', width: 10, value: (x) => x.it.priority },
       { label: t('Story point'), kind: 'num', value: (x) => x.it.story_points },

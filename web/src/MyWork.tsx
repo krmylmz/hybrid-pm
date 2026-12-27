@@ -5,7 +5,7 @@ import MyTrips from './MyTrips'
 import Timesheet, { Approvals } from './Timesheet'
 import type { MyWorkTab } from './nav'
 import WorkItemPanel from './WorkItemPanel'
-import { t, locale, dmy } from './i18n'
+import { t, locale, dmy, colName } from './i18n'
 
 // "İşlerim" (FR-502, FR-504, ADR 0023): the caller's items from every project,
 // grouped by due date, with planned / spent / remaining effort, quick time
@@ -225,7 +225,7 @@ function Row({ it, timer, prefill, onOpen, onStart, onStop, onLog }: { it: MyWor
         {!it.assigned_to_me && <span className="muted small" title={t('Kaynağınıza planlanmış')}>{' '}{t('· planlı')}</span>}
       </td>
       <td title={it.project_name}>{it.project_key}</td>
-      <td>{it.status}</td>
+      <td>{colName(it.status_name)}</td>
       <td className={`mw-${it.due_bucket}`} title={it.deadline ? t('Son tarih') : it.finish_date ? t('Planlanan bitiş') : undefined}>
         {dmy(it.due)}
         {it.deadline ? ' ⚑' : ''}

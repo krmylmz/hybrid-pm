@@ -3,7 +3,7 @@ import { api, type Sprint, type SprintDay, type SprintReport, type Velocity } fr
 import { t, locale } from './i18n'
 
 type Chart = 'burndown' | 'burnup' | 'hours'
-const STATE_LABEL = { planned: t('planlandı'), active: 'aktif', closed: t('kapandı') }
+const STATE_LABEL = { planned: t('planlandı'), active: t('aktif'), closed: t('kapandı') }
 const n = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString(locale))
 
 // Sprint reports (FR-803): burn-down (points or hours), burn-up and

@@ -23,7 +23,7 @@ function hours(v: number): string {
 
 function explain(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.field === 'hours') return err.message.startsWith('more than 24') ? t('Bir günde en fazla 24 saat girilebilir.') : t('Saat 0’dan büyük ve en fazla 24 olmalı (iki ondalık).')
+    if (err.field === 'hours') return err.raw.startsWith('more than 24') ? t('Bir günde en fazla 24 saat girilebilir.') : t('Saat 0’dan büyük ve en fazla 24 olmalı (iki ondalık).')
     if (err.field === 'work_item') return t('Bu iş bulunamadı ya da bu projeye zaman giremezsiniz.')
     if (err.field === 'note') return t('Reddetmek için bir gerekçe yazın.')
     if (err.code === 'time_submitted') return t('Bu kayıt onay bekliyor; değiştirilemez.')

@@ -7,7 +7,7 @@ import { t, locale, num, pct as fmtPct } from './i18n'
 import ExportButton from './ExportButton'
 import { sheet } from './xlsx'
 
-const LEVEL: Record<BudgetLevel, string> = { none: t('bütçe yok'), green: 'yolunda', amber: t('uyarı'), red: t('aşım') }
+const LEVEL: Record<BudgetLevel, string> = { none: t('bütçe yok'), green: t('yolunda'), amber: t('uyarı'), red: t('aşım') }
 const CATEGORY = { labor: t('İşçilik'), expense: t('İşçilik dışı') }
 const pct = (v: number | null) => (v === null ? '—' : fmtPct(v.toLocaleString(locale)))
 

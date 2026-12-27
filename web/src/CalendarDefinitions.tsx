@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { can, api, ApiError, type Calendar, type CalendarDay, type CalendarDetail, type Me, type Project, type Resource } from './api'
 import { addDays, addMonths, daysBetween, diffDays, fmtDay, isoWeekday, today } from './dates'
 import { dmy, num, t } from './i18n'
+import { builtin } from './i18n/server'
 
 // Calendar definitions (FR-404, ADR 0024, 0051): the working week, hours,
 // holidays and short days of each calendar on a year view, and which projects
@@ -19,7 +20,6 @@ function explain(err: unknown): string {
     if (err.field === 'working_days') return t('En az bir çalışma günü seçin.')
     if (err.field === 'hours' || err.field === 'hours_per_day') return t('Saat 0’dan büyük ve en fazla 24 olmalı.')
     if (err.status === 403) return t('Bunu değiştirme yetkiniz yok.')
-    if (err.field) return `${err.field}: ${err.message}`
   }
   return err instanceof Error ? err.message : String(err)
 }
@@ -418,7 +418,7 @@ function dayTitle(d: string, x: DayInfo | undefined): string {
   const s = x?.own ?? x?.inherited
   if (!x || !s) return dmy(d)
   const what = !x.working ? t('Tatil') : s.hours ? t('Kısa gün, {hours} sa', { hours: num(s.hours) }) : t('Ek çalışma günü')
-  return [`${dmy(d)} · ${what}`, s.note, x.inherited && t('{name} takviminden', { name: x.inherited.from })].filter(Boolean).join('\n')
+  return [`${dmy(d)} · ${what}`, builtin(s.note), x.inherited && t('{name} takviminden', { name: x.inherited.from })].filter(Boolean).join('\n')
 }
 
 function Month({ first, days, range, onPick }: { first: string; days: Map<string, DayInfo>; range: { from: string; to: string } | null; onPick?: (d: string, extend: boolean) => void }) {
@@ -451,7 +451,7 @@ function DayForm({ cal, range, info, days, run, onRange }: { cal: Calendar; rang
   const known = info?.own ?? info?.inherited
   const [kind, setKind] = useState<Kind>(known?.working ? (known.hours ? 'short' : 'extra') : 'holiday')
   const [hours, setHours] = useState(String(known?.hours ?? cal.hours_per_day / 2))
-  const [note, setNote] = useState(known?.note ?? '')
+  const [note, setNote] = useState(builtin(known?.note) ?? '')
   const [busy, setBusy] = useState(false)
   if (!range)
     return (
@@ -549,7 +549,7 @@ function DayList({ items, onEdit, onRemove }: { items: [string, DayInfo][]; onEd
                 {dmy(d)} <span className="muted small">{WEEKDAYS[isoWeekday(d) - 1]}</span>
               </td>
               <td>{!s.working ? t('Tatil') : s.hours ? t('Kısa gün, {hours} sa', { hours: num(s.hours) }) : t('Ek çalışma günü')}</td>
-              <td>{s.note ?? ''}</td>
+              <td>{builtin(s.note) ?? ''}</td>
               <td className="muted">{x.inherited ? x.inherited.from : t('Bu takvim')}</td>
               <td className="actions-cell">
                 {onEdit && (

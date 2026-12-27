@@ -59,7 +59,7 @@ func Parse(data []byte) (*File, error) {
 	r.LazyQuotes = true
 	header, err := r.Read()
 	if err != nil {
-		return nil, errors.New("not a CSV file with a header row")
+		return nil, errors.New("not a CSV file with a header row") //servertext
 	}
 	cols := map[string][]int{}
 	for i, h := range header {
@@ -67,7 +67,7 @@ func Parse(data []byte) (*File, error) {
 		cols[n] = append(cols[n], i)
 	}
 	if cols["summary"] == nil || cols["issue key"] == nil && cols["issue id"] == nil {
-		return nil, errors.New(`not a Jira export: "Summary" and "Issue key" columns are required`)
+		return nil, errors.New(`not a Jira export: "Summary" and "Issue key" columns are required`) //servertext
 	}
 	f := &File{}
 	used := map[string]bool{}
@@ -126,7 +126,7 @@ func Parse(data []byte) (*File, error) {
 			}
 			var pe *csv.ParseError
 			if errors.As(err, &pe) {
-				return nil, fmt.Errorf("CSV line %d: %v", pe.Line, pe.Err)
+				return nil, fmt.Errorf("CSV line %d: %v", pe.Line, pe.Err) //servertext
 			}
 			return nil, err
 		}
@@ -135,7 +135,7 @@ func Parse(data []byte) (*File, error) {
 			continue
 		}
 		if len(f.Issues) == MaxIssues {
-			return nil, fmt.Errorf("more than %d issues; split the export", MaxIssues)
+			return nil, fmt.Errorf("more than %d issues; split the export", MaxIssues) //servertext
 		}
 		is := Issue{Row: row, ID: id(rec), Key: key(rec), Summary: summary(rec), Type: typ(rec), Status: status(rec),
 			StatusCat: statusCat(rec), Priority: priority(rec), Description: description(rec), Parent: parent(rec),

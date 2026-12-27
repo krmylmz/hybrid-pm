@@ -229,6 +229,10 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   UI text goes through `t('Türkçe metin', { vars })` from `web/src/i18n` (ADR 0033); add the English to
   `i18n/en.ts` in the same change (`npm run i18n` checks, also in `make test`). Numbers `toLocaleString(locale)`,
   percentages `pct()`, dates `dmy()`. User language = `app_user.locale` (`PATCH /auth/me`).
+  Every text ships in Turkish AND English (owner's standing rule). Server errors / warnings (ADR 0056) stay English in
+  Go and are worded in `i18n/server.ts` + `server.json`: add the Turkish there with every new `apperr` / warning text or
+  field (`go test ./internal/servertext` fails otherwise; `//servertext` marks texts built elsewhere). Tell errors apart
+  by `code` / `field` / `raw`, never `message`. Built-in names via `builtin()`, server-made files via `httpapi/labels.go`.
 
 ## Rules that must not break
 - Multi-tenancy: every tenant-owned table has `tenant_id` + RLS (ENABLE + FORCE).
