@@ -125,6 +125,8 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
   (`/my-travel-documents`, no API tokens), read with `travel.documents`; managers get only `documents.status` per
   traveller (`checkDocuments`, added on reads via `addVerdicts`, never in audited write results). Contents never go to
   audit, notifications, e-mail or exports. Web `TravelDocuments.tsx`.
+  Per diem (ADR 0054, `perdiem.go`): `per_diem_rate` per country (`fx.manage`), `trip_cost.from_table` follows it until
+  activation fixes the amount; web Settings "Harcırah" (`PerDiem.tsx`). Team calendar absence kind `trip`.
 - `internal/project/mywork.go` — my work (FR-502, FR-504, ADR 0023), `GET /my-work`: the caller's
   items (assignee or resource assignment) across projects, due buckets, planned/spent/remaining.
   Web `MyWork.tsx`: quick time entry reuses `POST /time-entries`; timer lives in localStorage.

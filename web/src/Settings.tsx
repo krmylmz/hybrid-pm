@@ -6,6 +6,7 @@ import ApiTokens from './ApiTokens'
 import Users from './Users'
 import Roles from './Roles'
 import BillingTemplates from './BillingTemplates'
+import PerDiem from './PerDiem'
 import { ThemePicker } from './theme'
 import Language from './Language'
 import TimePeriods from './TimePeriods'
@@ -15,7 +16,7 @@ import { t } from './i18n'
 // menu of sections, personal ones first, then the organisation's. The open
 // section is remembered per browser.
 
-type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'roles' | 'fx' | 'time' | 'billing'
+type SectionId = 'profile' | 'security' | 'notifications' | 'api' | 'organization' | 'users' | 'roles' | 'fx' | 'time' | 'billing' | 'perdiem'
 type Section = { id: SectionId; group: 'me' | 'org'; label: string; title: string; desc: string; icon: string; show?: (me: Me) => boolean }
 
 const SECTIONS: Section[] = [
@@ -29,6 +30,7 @@ const SECTIONS: Section[] = [
   { id: 'time', group: 'org', icon: '🗓', label: t('Zaman politikası'), title: t('Zaman politikası'), desc: t('Ay kapanışı ve fazla mesai kuralları: biten ayı kilitleyin, fazla mesainin nasıl sayılıp onaylanacağını belirleyin.'), show: (me) => can(me, 'period.close') },
   { id: 'billing', group: 'org', icon: '🧾', label: t('Hakediş şablonları'), title: t('Hakediş şablonları'), desc: t('Projelerin Hakediş sekmesinde uygulanabilen ödeme planı şablonları: avans, ara ve kesin hakediş oranları.'), show: (me) => can(me, 'billing.templates') },
   { id: 'fx', group: 'org', icon: '💱', label: t('Döviz kurları'), title: t('Döviz kurları'), desc: t('Maliyet ve bütçe çevrimlerinde kullanılan elle girilen kurlar.') },
+  { id: 'perdiem', group: 'org', icon: '✈', label: t('Harcırah'), title: t('Harcırah tutarları'), desc: t('İş seyahatlerinde ülkeye göre günlük harcırah.') },
 ]
 
 const KEY = 'hpm.settings.section'
@@ -97,6 +99,9 @@ export default function Settings({ me, onMe }: { me: Me; onMe: (me: Me) => void 
       break
     case 'fx':
       body = <FXRates me={me} />
+      break
+    case 'perdiem':
+      body = <PerDiem me={me} />
       break
     case 'time':
       body = <TimePeriods me={me} />

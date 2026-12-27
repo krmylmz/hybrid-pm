@@ -1348,7 +1348,6 @@ const en: Record<string, string> = {
   'Çalışma takvimleri, herkesin izinleri': 'Working calendars, everyone\'s leave',
   'Portföy tanımlama': 'Define portfolios',
   'Portföy ve programları tanımlar': 'Defines portfolios and programs',
-  'Kur girer ve siler': 'Enters and deletes rates',
   'Zaman girişi': 'Time entry',
   'Kendi zamanını girer ve onaya gönderir': 'Logs own time and submits it',
   'Tüm zaman onayları': 'All time approvals',
@@ -1674,6 +1673,19 @@ const en: Record<string, string> = {
   'Sınıf (ör. B, C1)': 'Class (e.g. B, C1)',
   'Uluslararası ehliyet': 'International licence',
   'Belgeleriniz kaydedildi.': 'Your documents are saved.',
+  'Tablodan': 'From the table',
+  'Seyahatte: {place}': 'Travelling: {place}',
+  'Seyahatte': 'Travelling',
+  'Harcırah tutarları': 'Per diem amounts',
+  'İş seyahatlerinde ülkeye göre günlük harcırah.': 'Daily allowance per country on business trips.',
+  'Günlük tutar': 'Daily amount',
+  'Henüz harcırah tutarı girilmedi.': 'No per diem amounts yet.',
+  '{country}: günde {amount} kaydedildi.': '{country}: {amount} per day saved.',
+  'Tutar sıfırdan büyük olmalı.': 'The amount must be above zero.',
+  '{name}: düzenle': '{name}: edit',
+  'Döviz kurları ve harcırah': 'Exchange rates and per diem',
+  'Kur ve harcırah tutarı girer, siler': 'Enters and deletes rates and per diem amounts',
+  'Seyahat planındaki harcırah bu tablodan gelir. Plan aktifleşene kadar tablodaki değişikliği izler, aktifleştiği gün tutar sabitlenir. Planı yapan isterse tutarı elle girebilir.': 'The per diem in a trip plan comes from this table. The plan follows changes here until it is activated; that day the amount is fixed. The planner can also type an amount by hand.',
 }
 
 export default en

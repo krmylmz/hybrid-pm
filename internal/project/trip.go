@@ -68,6 +68,9 @@ type TripCost struct {
 	Quantity   float64 `json:"quantity"`
 	UnitAmount float64 `json:"unit_amount"`
 	Currency   string  `json:"currency"`
+	// FromTable: a per diem that follows the country's rate until the trip
+	// is activated (ADR 0054); amount and currency then come from the table.
+	FromTable bool `json:"from_table"`
 }
 
 type TripExpense struct {
@@ -429,12 +432,14 @@ func loadTrips(ctx context.Context, tx pgx.Tx, projectID, tripID, userID string)
 		}
 		return rows.Err()
 	}
-	if err := each(`SELECT traveller_id, kind, quantity::float8, unit_amount::float8, currency FROM trip_cost
-		WHERE traveller_id = ANY($1::uuid[]) ORDER BY array_position(ARRAY['ticket','accommodation','per_diem','vehicle','visa','other'], kind), id`,
+	if err := each(`SELECT c.traveller_id, c.kind, c.quantity::float8, coalesce(r.amount, c.unit_amount)::float8, coalesce(r.currency, c.currency), c.from_table
+		FROM trip_cost c JOIN trip_traveller x ON x.id = c.traveller_id JOIN trip t ON t.id = x.trip_id
+		LEFT JOIN per_diem_rate r ON c.from_table AND r.country = t.country AND x.status IN ('draft','pending','accepted')
+		WHERE c.traveller_id = ANY($1::uuid[]) ORDER BY array_position(ARRAY['ticket','accommodation','per_diem','vehicle','visa','other'], c.kind), c.id`,
 		func(r pgx.Rows) error {
 			var id string
 			var c TripCost
-			if err := r.Scan(&id, &c.Kind, &c.Quantity, &c.UnitAmount, &c.Currency); err != nil {
+			if err := r.Scan(&id, &c.Kind, &c.Quantity, &c.UnitAmount, &c.Currency, &c.FromTable); err != nil {
 				return err
 			}
 			at(id).Costs = append(at(id).Costs, c)
@@ -692,7 +697,8 @@ func checkTripDates(start, end string) error {
 	return nil
 }
 
-func setTripCosts(ctx context.Context, tx pgx.Tx, travellerID, currency string, costs []TripCost) error {
+// fixed is the per diem an active trip keeps, nil = take the table's.
+func setTripCosts(ctx context.Context, tx pgx.Tx, travellerID, country, currency string, fixed *TripCost, costs []TripCost) error {
 	if len(costs) > 50 {
 		return apperr.Invalid("costs", "at most 50 lines")
 	}
@@ -706,6 +712,23 @@ func setTripCosts(ctx context.Context, tx pgx.Tx, travellerID, currency string, 
 		if !(c.Quantity >= 0.01 && c.Quantity <= 9999) {
 			return apperr.Invalid("costs", "quantity must be between 0.01 and 9999")
 		}
+		if c.FromTable {
+			if c.Kind != "per_diem" {
+				return apperr.Invalid("costs", "only the per diem can follow the table")
+			}
+			if fixed != nil {
+				c.UnitAmount, c.Currency = fixed.UnitAmount, fixed.Currency
+			} else {
+				r, err := perDiemOf(ctx, tx, country)
+				if err != nil {
+					return err
+				}
+				if r == nil {
+					return apperr.Invalid("costs", "there is no per diem rate for this country")
+				}
+				c.UnitAmount, c.Currency = r.Amount, r.Currency
+			}
+		}
 		if err := validAmount("costs", c.UnitAmount); err != nil {
 			return err
 		}
@@ -716,9 +739,9 @@ func setTripCosts(ctx context.Context, tx pgx.Tx, travellerID, currency string, 
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO trip_cost (tenant_id, traveller_id, kind, quantity, unit_amount, currency)
-			VALUES (app.current_tenant(), $1, $2, round($3::numeric, 2), round($4::numeric, 2), $5)`,
-			travellerID, c.Kind, c.Quantity, c.UnitAmount, cur); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO trip_cost (tenant_id, traveller_id, kind, quantity, unit_amount, currency, from_table)
+			VALUES (app.current_tenant(), $1, $2, round($3::numeric, 2), round($4::numeric, 2), $5, $6)`,
+			travellerID, c.Kind, c.Quantity, c.UnitAmount, cur, c.FromTable); err != nil {
 			return mapDBError(err)
 		}
 	}
@@ -766,7 +789,7 @@ func addTraveller(ctx context.Context, tx pgx.Tx, a Actor, t Trip, in TravellerI
 		}
 		return mapDBError(err)
 	}
-	return setTripCosts(ctx, tx, id, t.Currency, in.Costs)
+	return setTripCosts(ctx, tx, id, t.Country, t.Currency, nil, in.Costs)
 }
 
 // tripByID loads a trip the actor may see; managed: may change.
@@ -850,7 +873,7 @@ func (s *Service) CreateTrip(ctx context.Context, a Actor, key string, in TripIn
 				return err
 			}
 		}
-		t := Trip{projectID: p.ID, Currency: p.Currency}
+		t := Trip{projectID: p.ID, Currency: p.Currency, Country: in.Country}
 		if err := tx.QueryRow(ctx, `INSERT INTO trip (tenant_id, project_id, work_item_id, purpose, city, country, note, created_by)
 			VALUES (app.current_tenant(), $1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 			p.ID, item, purpose, city, in.Country, nullIfBlank(in.Note), nilIfEmpty(a.UserID)).Scan(&t.ID); err != nil {
@@ -898,6 +921,10 @@ func (s *Service) UpdateTrip(ctx context.Context, a Actor, id string, in TripPat
 				return err
 			}
 			moved = moved || in.Country.V != before.Country
+			// Kept in case the new country has no rate.
+			if err := fixPerDiem(ctx, tx, `t.id = $1 AND x.status IN ('draft','pending','accepted')`, id); err != nil {
+				return err
+			}
 			u.set("country", "", in.Country.V)
 		}
 		if in.Note.Set {
@@ -930,6 +957,9 @@ func (s *Service) UpdateTrip(ctx context.Context, a Actor, id string, in TripPat
 					return err
 				}
 			}
+			if err := releasePerDiem(ctx, tx); err != nil { // drafts are not asked again
+				return err
+			}
 			if out, err = tripByID(ctx, tx, a, id, false); err != nil {
 				return err
 			}
@@ -946,6 +976,9 @@ func askAgain(ctx context.Context, tx pgx.Tx, a Actor, t Trip, v TripTraveller) 
 	}
 	if _, err := tx.Exec(ctx, `UPDATE trip_traveller SET status = 'pending', responded_at = NULL, activated_by = NULL, activated_at = NULL
 		WHERE id = $1`, v.ID); err != nil {
+		return err
+	}
+	if err := releasePerDiem(ctx, tx); err != nil {
 		return err
 	}
 	return tripNotify(ctx, tx, a, "trip_proposed", t, v, nil)
@@ -1018,7 +1051,14 @@ func (s *Service) UpdateTraveller(ctx context.Context, a Actor, id string, in Tr
 			}
 		}
 		if in.Costs.Set {
-			if err := setTripCosts(ctx, tx, id, t.Currency, in.Costs.V); err != nil {
+			// An active trip keeps the per diem fixed on activation.
+			var fixed *TripCost
+			for i := range v.Costs {
+				if v.Status == "active" && v.Costs[i].FromTable {
+					fixed = &v.Costs[i]
+				}
+			}
+			if err := setTripCosts(ctx, tx, id, t.Country, t.Currency, fixed, in.Costs.V); err != nil {
 				return err
 			}
 		}
@@ -1084,6 +1124,11 @@ func (s *Service) MoveTraveller(ctx context.Context, a Actor, id, step string) (
 		}
 		if step == "complete" && v.StartDate > time.Now().UTC().Format(time.DateOnly) {
 			return apperr.Conflict("trip_not_started", "the trip has not started yet")
+		}
+		if step == "activate" || step == "cancel" { // from now on the per diem no longer follows the table
+			if err := fixPerDiem(ctx, tx, `x.id = $1 AND x.status IN ('pending','accepted')`, id); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE trip_traveller SET status = $2,
 				activated_by = CASE WHEN $2 = 'active' THEN $3::uuid ELSE activated_by END,

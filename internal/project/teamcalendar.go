@@ -23,6 +23,9 @@ import (
 //     carry hours (spread evenly, as in the capacity heatmap).
 //   - A day off or a whole day of leave hides the planned work of that day;
 //     the absence says so (planned) because the plan needs attention.
+//   - A trip (ADR 0052; active or completed) shows as such on every day,
+//     weekends too, and keeps the day's work. It is never a free day. Where
+//     it goes is for the person and those who see the project's trips.
 //   - Who sees whom: roles with reports.all or project.all see everyone;
 //     others themselves and the people of the projects they can see. Projects
 //     the caller cannot see are masked ("busy elsewhere"), and the kind of
@@ -52,10 +55,10 @@ type TeamItem struct {
 
 // TeamAbsence is consecutive days off, on holiday or on leave.
 type TeamAbsence struct {
-	Kind      string   `json:"kind"` // off (weekly pattern), holiday, leave
+	Kind      string   `json:"kind"` // off (weekly pattern), holiday, leave, trip
 	From      string   `json:"from"`
 	To        string   `json:"to"`
-	Note      string   `json:"note"`       // holiday name
+	Note      string   `json:"note"`       // holiday name, or where the trip goes
 	LeaveKind *string  `json:"leave_kind"` // nil when the caller may not know
 	Hours     *float64 `json:"hours"`      // part-day leave, hours per day
 	Planned   bool     `json:"planned"`    // work is planned on these days
@@ -98,6 +101,12 @@ type teamLeave struct {
 	kind string
 }
 
+// teamTrip is a trip; place "" = not for the caller.
+type teamTrip struct {
+	start, end schedule.Day
+	place      string
+}
+
 // teamWork is one item a person works on; projectKey "" = masked.
 type teamWork struct {
 	capAssignment
@@ -126,7 +135,7 @@ func sameHours(a, b *float64) bool {
 }
 
 // teamRow lays out one person's days in from..to.
-func teamRow(from, to schedule.Day, cal *schedule.Calendar, dayHours map[schedule.Day]float64, holidays map[schedule.Day]string, daily float64, leaves []teamLeave, work []teamWork, withItems bool) TeamRow {
+func teamRow(from, to schedule.Day, cal *schedule.Calendar, dayHours map[schedule.Day]float64, holidays map[schedule.Day]string, daily float64, leaves []teamLeave, trips []teamTrip, work []teamWork, withItems bool) TeamRow {
 	row := TeamRow{Bars: []TeamBar{}, Absences: []TeamAbsence{}}
 	byDay := map[schedule.Day]map[string]*teamDay{}
 	for _, w := range work {
@@ -160,10 +169,19 @@ func teamRow(from, to schedule.Day, cal *schedule.Calendar, dayHours map[schedul
 	for d := from; d <= to; d++ {
 		planned := len(byDay[d]) > 0
 		a, whole := absenceOn(cal, dayHours, holidays, daily, leaves, d)
+		trip := false
+		if a == nil || a.Kind == "off" || a.Kind == "holiday" {
+			for _, t := range trips {
+				if d >= t.start && d <= t.end {
+					a, trip = &TeamAbsence{Kind: "trip", Note: t.place}, true
+					break
+				}
+			}
+		}
 		if a == nil {
 			lastAbsence = -1
 		} else {
-			a.Planned = planned
+			a.Planned = planned && !trip
 			if n := lastAbsence; n >= 0 && row.Absences[n].Kind == a.Kind && row.Absences[n].Note == a.Note && row.Absences[n].Planned == a.Planned &&
 				sameHours(row.Absences[n].Hours, a.Hours) && equalPtr(row.Absences[n].LeaveKind, a.LeaveKind) {
 				row.Absences[n].To = d.String()
@@ -181,7 +199,11 @@ func teamRow(from, to schedule.Day, cal *schedule.Calendar, dayHours map[schedul
 			continue
 		}
 		if !planned {
-			row.FreeDays++
+			if trip {
+				row.BusyDays++
+			} else {
+				row.FreeDays++
+			}
 			open = map[string]int{}
 			continue
 		}
@@ -350,6 +372,14 @@ func (s *Service) TeamCalendar(ctx context.Context, a Actor, from, to string) (T
 			}
 		}
 
+		trips, err := teamTrips(ctx, tx, ids, out.From, out.To, func(rid, project string) bool {
+			_, sees := projects[project]
+			return sees && a.Can(perm.TabTravel) || slices.ContainsFunc(rs, func(r Resource) bool { return r.ID == rid && mine(r) })
+		})
+		if err != nil {
+			return err
+		}
+
 		cals := map[string]*schedule.Calendar{}
 		calOf := func(id *string) (*schedule.Calendar, error) {
 			k := ""
@@ -397,7 +427,7 @@ func (s *Service) TeamCalendar(ctx context.Context, a Actor, from, to string) (T
 				}
 				exc[k] = x
 			}
-			row := teamRow(first, last, cal, x.hours, x.holidays, r.DailyCapacityHours, leaves[r.ID], work[r.ID], last-first < maxTeamCalendarItemDays)
+			row := teamRow(first, last, cal, x.hours, x.holidays, r.DailyCapacityHours, leaves[r.ID], trips[r.ID], work[r.ID], last-first < maxTeamCalendarItemDays)
 			row.ResourceID, row.Name, row.RoleName, row.Department, row.Generic, row.Me = r.ID, r.DisplayName, r.RoleName, r.Department, r.Generic, mine(r)
 			for _, b := range row.Bars {
 				used[b.ProjectKey] = true
@@ -437,6 +467,38 @@ func teamLeaves(ctx context.Context, tx pgx.Tx, ids []string, from, to string) (
 			return nil, err
 		}
 		out[rid] = append(out[rid], l)
+	}
+	return out, rows.Err()
+}
+
+// teamTrips reads the active and completed trips of resources overlapping
+// from..to; sees says whether the caller may know where a trip goes.
+func teamTrips(ctx context.Context, tx pgx.Tx, ids []string, from, to string, sees func(resource, project string) bool) (map[string][]teamTrip, error) {
+	rows, err := tx.Query(ctx, `SELECT x.resource_id, t.project_id, t.city, to_char(x.start_date, 'YYYY-MM-DD'), to_char(x.end_date, 'YYYY-MM-DD')
+		FROM trip_traveller x JOIN trip t ON t.id = x.trip_id
+		WHERE x.resource_id = ANY($1) AND x.status IN ('active', 'done') AND x.end_date >= $2::date AND x.start_date <= $3::date
+		ORDER BY x.start_date, x.id`, ids, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]teamTrip{}
+	for rows.Next() {
+		var rid, project, city, sd, ed string
+		if err := rows.Scan(&rid, &project, &city, &sd, &ed); err != nil {
+			return nil, err
+		}
+		var t teamTrip
+		if t.start, err = schedule.ParseDay(sd); err != nil {
+			return nil, err
+		}
+		if t.end, err = schedule.ParseDay(ed); err != nil {
+			return nil, err
+		}
+		if sees(rid, project) {
+			t.place = city
+		}
+		out[rid] = append(out[rid], t)
 	}
 	return out, rows.Err()
 }

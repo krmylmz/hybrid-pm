@@ -597,7 +597,7 @@ export type Leave = { id: string; resource_id: string; resource: string; start_d
 
 // Team calendar (ADR 0051). project_key '' = a project the caller cannot see.
 export type TeamBar = { project_key: string; from: string; to: string; hours: number | null; items?: { key: string; title: string; hours: number | null }[] }
-export type TeamAbsence = { kind: 'off' | 'holiday' | 'leave'; from: string; to: string; note: string; leave_kind: LeaveKind | null; hours: number | null; planned: boolean }
+export type TeamAbsence = { kind: 'off' | 'holiday' | 'leave' | 'trip'; from: string; to: string; note: string; leave_kind: LeaveKind | null; hours: number | null; planned: boolean }
 export type TeamRow = { resource_id: string; name: string; role_name: string | null; department: string | null; generic: boolean; me: boolean; bars: TeamBar[]; absences: TeamAbsence[]; busy_days: number; free_days: number; leave_days: number }
 export type TeamCalendar = { from: string; to: string; scope: 'all' | 'team' | 'own'; projects: { key: string; name: string; slot: number }[]; rows: TeamRow[] }
 
@@ -767,7 +767,8 @@ export type TravelFigures = { kind: TravelKind | ''; budget: number; actual: num
 export type TravelDays = { budget: number | null; used: number; reserved: number; queued: number; remaining: number | null }
 export type TravelSummary = { currency: string; as_of: string; kinds: TravelFigures[]; total: TravelFigures; days: TravelDays; missing_fx: string[] }
 export type TripStatus = 'draft' | 'pending' | 'accepted' | 'active' | 'done' | 'cancelled'
-export type TripCost = { kind: TravelKind; quantity: number; unit_amount: number; currency: string }
+export type TripCost = { kind: TravelKind; quantity: number; unit_amount: number; currency: string; from_table: boolean }
+export type PerDiemRate = { country: string; amount: number; currency: string; updated_by: string | null; updated_at: string }
 export type TripTraveller = {
   id: string
   resource_id: string

@@ -66,6 +66,7 @@ const inRange = (x: { from: string; to: string }, day: string) => x.from <= day 
 function absenceText(a: TeamAbsence): string {
   if (a.kind === 'off') return t('Çalışma günü değil')
   if (a.kind === 'holiday') return a.note ? t('Tatil: {note}', { note: a.note }) : t('Tatil')
+  if (a.kind === 'trip') return a.note ? t('Seyahatte: {place}', { place: a.note }) : t('Seyahatte')
   const kind = a.leave_kind ? LEAVE_KIND_LABELS[a.leave_kind] : ''
   const text = a.hours ? t('İzinli, günde {hours} sa', { hours: num(a.hours) }) : t('İzinde')
   return kind ? `${text} · ${kind}` : text
@@ -84,7 +85,7 @@ type Merged = { key: string; from: string; to: string; parts: TeamBar[] }
 // mergeBars joins consecutive stretches per project; bridge also joins over
 // weekends and holidays (year view, where a day is a few pixels).
 function mergeBars(row: TeamRow, bridge: boolean): Merged[] {
-  const gap = (from: string, to: string) => daysBetween(from, to).every((d) => bridge && row.absences.some((a) => a.kind !== 'leave' && inRange(a, d)))
+  const gap = (from: string, to: string) => daysBetween(from, to).every((d) => bridge && row.absences.some((a) => a.kind !== 'leave' && a.kind !== 'trip' && inRange(a, d)))
   const last = new Map<string, Merged>()
   const out: Merged[] = []
   for (const b of [...row.bars].sort((x, y) => x.from.localeCompare(y.from))) {
@@ -245,6 +246,9 @@ export default function TeamCalendar() {
           <i className="tc-leave" /> {t('İzinde')}
         </span>
         <span className="tc-key-static">
+          <i className="tc-trip" /> {t('Seyahatte')}
+        </span>
+        <span className="tc-key-static">
           <i className="tc-holiday" /> {t('Tatil')}
         </span>
         <span className="tc-key-static">
@@ -344,7 +348,7 @@ function Cells({ row, from, to, projects, filter, detail }: { row: TeamRow; from
         return (
           <div key={d} className={`tc-cell${d === now ? ' today' : ''}${whole ? ` tc-${a.kind}` : ''}`} title={a ? absenceTitle(a) : undefined}>
             {a && (a.kind !== 'off' || detail) && (
-              <span className={a.kind === 'leave' ? 'tc-tag leave' : 'tc-tag'}>
+              <span className={a.kind === 'leave' || a.kind === 'trip' ? `tc-tag ${a.kind}` : 'tc-tag'}>
                 {absenceText(a)}
                 {a.kind === 'leave' && whole && a.planned && <span aria-label={t('Bu günlere iş de planlanmış.')}> ⚠</span>}
               </span>
@@ -392,6 +396,7 @@ function Timeline({ row, from, to, projects, filter, view }: { row: TeamRow; fro
         .map((a) => (
           <div key={a.kind + a.from} className={`tc-abs tc-${a.kind}${a.hours ? ' part' : ''}`} style={at(a.from, a.to)} title={absenceTitle(a)}>
             {a.kind === 'leave' && !a.hours && fits(a.from, a.to, t('İzinde').length) && <span>{t('İzinde')}</span>}
+            {a.kind === 'trip' && !row.bars.some((b) => b.from <= a.to && b.to >= a.from) && fits(a.from, a.to, t('Seyahatte').length) && <span>{t('Seyahatte')}</span>}
           </div>
         ))}
       {months.map((m) => (

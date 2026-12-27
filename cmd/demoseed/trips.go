@@ -123,6 +123,13 @@ func (s *seeder) businessTrips() {
 	}
 	m := monday(s.today)
 	day := func(n int) time.Time { return m.AddDate(0, 0, n) }
+	for _, r := range []struct {
+		country  string
+		amount   float64
+		currency string
+	}{{"TR", 1500, "TRY"}, {"DE", 45, "EUR"}, {"NL", 47, "EUR"}, {"FR", 47, "EUR"}, {"KR", 60, "USD"}} {
+		s.must(s.as("ahmet"), "PUT", "/per-diem-rates/"+r.country, map[string]any{"amount": r.amount, "currency": r.currency}, nil)
+	}
 	for _, tp := range tripPlans() {
 		p := s.projects[tp.project]
 		pm := s.as(p.spec.pm)
@@ -141,7 +148,7 @@ func (s *seeder) businessTrips() {
 		for _, w := range tp.who {
 			var costs []map[string]any
 			for _, c := range w.costs {
-				costs = append(costs, map[string]any{"kind": c.kind, "quantity": c.quantity, "unit_amount": c.amount, "currency": c.currency})
+				costs = append(costs, map[string]any{"kind": c.kind, "quantity": c.quantity, "unit_amount": c.amount, "currency": c.currency, "from_table": c.kind == "per_diem"})
 			}
 			who = append(who, map[string]any{"user_id": s.users[w.key].id, "start_date": ds(day(w.from)), "end_date": ds(day(w.to)), "costs": costs, "visa_required": w.visa})
 		}
