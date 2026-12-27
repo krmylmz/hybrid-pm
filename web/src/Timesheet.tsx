@@ -269,7 +269,7 @@ export default function Timesheet() {
 // organization-wide permission when the rule's own approvers cannot).
 function who(a: ProjectApprovers): string {
   if (a.names.length === 0) return t('yönetici / PMO')
-  return a.fallback ? t('kuraldaki onaylayan yok, yetkili: {names}', { names: a.names.join(', ') }) : a.names.join(', ')
+  return a.fallback ? t('kurala uyan başka onaylayan yok, yetkili: {names}', { names: a.names.join(', ') }) : a.names.join(', ')
 }
 
 const label = (a: ProjectApprovers) => (a.step === 'overtime' ? t('{key} (fazla mesai)', { key: a.project_key }) : a.project_key)

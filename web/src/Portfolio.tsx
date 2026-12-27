@@ -60,7 +60,7 @@ export default function Portfolio({ me }: { me: Me }) {
       return true
     } catch (err) {
       if (err instanceof ApiError && err.code === 'portfolio_not_empty') setMsg({ ok: false, text: t('Önce altındaki programları ve projeleri başka yere taşıyın.') })
-      else if (err instanceof ApiError && err.status === 403 && err.message.includes('program or portfolio manager')) setMsg({ ok: false, text: t('Bu projenin onayları program ya da portföy yöneticisine gidiyor; yerini yalnızca portföy tanımlayanlar değiştirebilir.') })
+      else if (err instanceof ApiError && err.status === 403) setMsg({ ok: false, text: t('Bu projenin onayları program ya da portföy yöneticisine gidiyor; yerini yalnızca portföy tanımlayanlar değiştirebilir.') })
       else if (err instanceof ApiError && err.field === 'parent_id') setMsg({ ok: false, text: t('Program bir portföyün ya da programın altında olmalı; portföyün üstü olmaz.') })
       else setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
       return false

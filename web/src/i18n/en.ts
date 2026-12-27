@@ -1745,7 +1745,7 @@ const en: Record<string, string> = {
   'Bu ayı kendi içinde kapatan proje / zaman girilen proje': 'Projects that closed this month themselves / projects with time',
   'Kapatan proje': 'Projects closed',
   'Kilitli günler kurum ya da proje için kapanmış bir aya ait: bu günlere zaman girilemez, değiştirilemez ve onaylanamaz. Düzeltme gerekirse yöneticiden ayı yeniden açmasını isteyin.': 'Locked days are in a month closed for the organization or the project: time on them cannot be entered, changed or approved. If a correction is needed, ask an administrator to reopen the month.',
-  'kuraldaki onaylayan yok, yetkili: {names}': 'nobody the rule names, authorized: {names}',
+  'kurala uyan başka onaylayan yok, yetkili: {names}': 'no other approver by the rule, authorized: {names}',
   '{key} (fazla mesai)': '{key} (overtime)',
   'Onayınızı bekleyen zaman kaydı yok.': 'No time entry is waiting for your approval.',
   'Onayınızı bekleyen bütçe değişikliği': 'Budget change waiting for your approval',

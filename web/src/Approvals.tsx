@@ -11,12 +11,12 @@ import { t, dmy, num, pct } from './i18n'
 export default function Approvals({ onDecided }: { onDecided: () => void }) {
   return (
     <div className="inbox">
-      <TimeApprovals onDecided={onDecided} />
       <section className="panel">
         <h3>{t('Onay bekleyen bütçe değişiklikleri')}</h3>
         <BudgetChanges onChanged={onDecided} />
       </section>
       <Billings onDecided={onDecided} />
+      <TimeApprovals onDecided={onDecided} />
     </div>
   )
 }
