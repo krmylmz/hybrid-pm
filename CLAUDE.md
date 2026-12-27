@@ -121,10 +121,13 @@ Reference function IDs (e.g. `FR-503`) in commits and PRs.
 - `internal/project/calendar.go` — working calendars and leave (FR-404, ADR 0024): admin/pmo
   define calendars (weekdays, hours/day, parent, exception days, built-in fixed TR/KR holidays);
   one `is_default` calendar per tenant is what `loadCalendar(nil)` uses. `resource_leave`: own
-  leave via `resource: "me"`, anyone's for admin/pmo. Web `Calendars.tsx`, `Leaves.tsx`.
+  leave via `resource: "me"`, anyone's for admin/pmo. Web `CalendarDefinitions.tsx` ("Takvim tanımları": year view, day / range editor, usage), `Leaves.tsx`.
 - `internal/project/capacity.go` — capacity + load heatmap (FR-701, FR-702, ADR 0025), `GET /capacity`:
   pure `capacityRow` (calendar x daily hours, exception-day hours, leave) vs assignment hours spread
   evenly over the item's saved working days; admin/pmo all resources, others own row. Web `Capacity.tsx`.
+- `internal/project/teamcalendar.go` — team calendar (ADR 0051), `GET /team-calendar?from=&to=`, `screen.calendar`: pure
+  `teamRow` → `bars` (project per day runs) + `absences` (off / holiday / leave; new kinds go here); masks projects the
+  caller cannot see and the kind of others' leave. Web `TeamCalendar.tsx` (day / week cells, month+ bars), `dates.ts`.
 - `internal/project/dashboard.go` — project dashboard (FR-801, ADR 0026), `GET /projects/{key}/dashboard`:
   leaf progress by board category, effort, budget totals, milestones, late / at-risk / due-soon items,
   active sprint; computed per request. Web `Dashboard.tsx` = "Özet" tab (first tab).

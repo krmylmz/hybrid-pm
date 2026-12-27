@@ -11,7 +11,7 @@ var ama havuzda görünmüyor ve talebin konuşması işin genel akışına kar�
 
 ## Karar
 
-- `help_comment` tablosu (migration 0028, RLS): talep, yazan, metin (1-5000),
+- `help_comment` tablosu (migration 0030, RLS): talep, yazan, metin (1-5000),
   @anmalar, düzenleme ve silme zamanı. İşin `comment` tablosu kullanılmaz.
 - Kurallar iş yorumlarıyla aynı (ADR 0022): projeyi okuyabilen herkes yazar
   (rolü salt okunur olanlar hariç), kapanmış talebe de yazılabilir; yazan kendi

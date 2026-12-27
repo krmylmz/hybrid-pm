@@ -1,4 +1,4 @@
--- 0028_help_comments: comments on help requests (ADR 0049). The pool is a
+-- 0030_help_comments: comments on help requests (ADR 0049). The pool is a
 -- place to talk a problem through, before and after someone takes it.
 
 CREATE TABLE help_comment (

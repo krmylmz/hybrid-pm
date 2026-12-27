@@ -120,7 +120,7 @@ func (s *seeder) setupOrg() {
 	// A custom role besides the six presets (ADR 0046).
 	s.must(admin, "POST", "/roles", map[string]any{"key": "finans", "name": "Finans uzmanı",
 		"description": "Bütçe, maliyet ve hakediş ekranları, tüm raporlar, kur tablosu ve hakediş onayı.",
-		"permissions": []string{"screen.portfolio", "screen.reports", "tab.budget", "tab.costs", "tab.billing", "users.view", "data.write",
+		"permissions": []string{"screen.portfolio", "screen.calendar", "screen.reports", "tab.budget", "tab.costs", "tab.billing", "users.view", "data.write",
 			"fx.manage", "billing.approve", "billing.templates", "reports.all"}}, nil)
 
 	for _, p := range people[1:] {

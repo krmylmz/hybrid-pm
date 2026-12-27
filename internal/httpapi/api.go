@@ -308,6 +308,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	h("POST /api/v1/projects/{key}/work-items/bulk", a.bulkEditWorkItems)
 	// Capacity and resource load (FR-701, FR-702): ?from=&weeks= (<= 26).
 	h("GET /api/v1/capacity", need(perm.ScreenResources, a.capacity))
+	// Team calendar (ADR 0051): person x day, ?from=&to= (<= 371 days).
+	h("GET /api/v1/team-calendar", need(perm.ScreenCalendar, a.teamCalendar))
 	// My work (FR-502): the caller's items across projects, ?today=&done=true.
 	h("GET /api/v1/my-work", need(perm.ScreenMyWork, a.myWork))
 	h("POST /api/v1/timesheet/submit", need(perm.TimeLog, a.submitTimesheet))

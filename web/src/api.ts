@@ -593,6 +593,12 @@ export type LeaveKind = 'annual' | 'sick' | 'training' | 'other'
 export const LEAVE_KIND_LABELS: Record<LeaveKind, string> = { annual: t('Yıllık izin'), sick: t('Hastalık'), training: t('Eğitim'), other: t('Diğer') }
 export type Leave = { id: string; resource_id: string; resource: string; start_date: string; end_date: string; hours: number | null; kind: LeaveKind; note: string | null }
 
+// Team calendar (ADR 0051). project_key '' = a project the caller cannot see.
+export type TeamBar = { project_key: string; from: string; to: string; hours: number | null; items?: { key: string; title: string; hours: number | null }[] }
+export type TeamAbsence = { kind: 'off' | 'holiday' | 'leave'; from: string; to: string; note: string; leave_kind: LeaveKind | null; hours: number | null; planned: boolean }
+export type TeamRow = { resource_id: string; name: string; role_name: string | null; department: string | null; generic: boolean; me: boolean; bars: TeamBar[]; absences: TeamAbsence[]; busy_days: number; free_days: number; leave_days: number }
+export type TeamCalendar = { from: string; to: string; scope: 'all' | 'team' | 'own'; projects: { key: string; name: string; slot: number }[]; rows: TeamRow[] }
+
 // Capacity and resource load heatmap (FR-701, FR-702).
 export type CapacityWeek = { capacity_hours: number; leave_hours: number; load_hours: number; load_pct: number | null }
 export type CapacityRow = {

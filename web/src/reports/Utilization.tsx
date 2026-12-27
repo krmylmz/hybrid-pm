@@ -98,7 +98,7 @@ export default function Utilization() {
       { label: t('Aşırı yüklü hafta'), kind: 'int', width: 18, value: (r) => r.overloaded_weeks },
       { label: t('Tarihsiz (sa)'), kind: 'num', value: (r) => r.unscheduled_hours },
     ], rows),
-    sheet(t('Haftalık'), [
+    sheet(t('Haftalık yük'), [
       { label: t('Kaynak'), width: 28, value: (x) => x.r.name },
       { label: t('Hafta'), kind: 'date', value: (x) => x.week },
       { label: t('Kapasite (sa)'), kind: 'num', value: (x) => x.w.capacity_hours },
