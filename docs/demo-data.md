@@ -5,6 +5,7 @@ every feature. Use it for demos, pilot walkthroughs and screenshots.
 
 ```sh
 make demo                                     # DATABASE_URL = an empty (or demo-free) database
+./scripts/local.sh demo                       # Docker only: pull, rebuild, reset the local database, seed, start
 go run ./cmd/demoseed -today 2026-12-20       # pin "today" (default: the current date)
 go run ./cmd/demoseed -files ./demo-files     # also keep the generated MS Project XML / Jira CSV
 go run ./cmd/demoseed -tenant demo2 -password 'Other.Pass1'

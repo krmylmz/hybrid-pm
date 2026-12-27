@@ -20,6 +20,22 @@ make run          # sunucu: http://localhost:8080
 Arayüz geliştirirken iki terminal kullanın: birinde `make run`, diğerinde
 `cd web && npm run dev` (http://localhost:5173, API çağrıları :8080'e yönlenir).
 
+## Sadece Docker ile (Mac / kendi bilgisayarınız)
+
+Go, Node veya yerel PostgreSQL gerekmez; repo klasöründe tek komut:
+
+```bash
+./scripts/local.sh              # git pull + imajı derle + uygulamayı yeniden başlat (veri silinmez)
+./scripts/local.sh demo         # aynısı + veritabanını SİLİP güncel demo verisiyle doldurur (onay sorar)
+./scripts/local.sh --port 8081  # başka portta ayrı bir uygulama (veritabanı ortak)
+./scripts/local.sh logs         # uygulama logu
+./scripts/local.sh stop         # uygulamayı durdurur
+```
+
+Veritabanı `hpm-pg` konteynerinde (port 5433, ilk seferde kurulur), uygulama
+http://localhost:8080 adresinde arka planda çalışır. Demo girişi: organizasyon `demo`,
+kullanıcı `admin`, şifre `Demo.2026!` (bkz. [docs/demo-data.md](docs/demo-data.md)).
+
 ## Testler
 
 ```bash

@@ -21,6 +21,16 @@ RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
       -o /out/hybrid-pm ./cmd/server
 
+# Demo data seeder (`docker build --target demoseed`, used by scripts/local.sh demo).
+# Not part of the default image: BuildKit skips this stage unless it is asked for.
+FROM server AS demoseed-build
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/demoseed ./cmd/demoseed
+
+FROM gcr.io/distroless/static-debian12:nonroot AS demoseed
+COPY --from=demoseed-build /out/demoseed /demoseed
+USER nonroot
+ENTRYPOINT ["/demoseed"]
+
 # 3) Minimal runtime: one binary, non-root, no shell.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=server /out/hybrid-pm /hybrid-pm
