@@ -65,6 +65,51 @@ func (a *api) closeHelpRequest(resolved bool) http.HandlerFunc {
 	}
 }
 
+// Comments on help requests (ADR 0049).
+
+func (a *api) listHelpComments(w http.ResponseWriter, r *http.Request) {
+	items, err := a.projects.ListHelpComments(r.Context(), actor(r), r.PathValue("id"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *api) addHelpComment(w http.ResponseWriter, r *http.Request) {
+	var in project.CommentInput
+	if !decode(w, r, &in) {
+		return
+	}
+	c, err := a.projects.AddHelpComment(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, c)
+}
+
+func (a *api) updateHelpComment(w http.ResponseWriter, r *http.Request) {
+	var in project.CommentInput
+	if !decode(w, r, &in) {
+		return
+	}
+	c, err := a.projects.UpdateHelpComment(r.Context(), actor(r), r.PathValue("id"), in)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (a *api) deleteHelpComment(w http.ResponseWriter, r *http.Request) {
+	if err := a.projects.DeleteHelpComment(r.Context(), actor(r), r.PathValue("id")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Project status report (FR-802): one row per visible project.
 func (a *api) projectStatusReport(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

@@ -18,7 +18,7 @@ import (
 
 // NotificationKinds lists every kind in display order.
 var NotificationKinds = []string{"mention", "assigned", "comment", "status", "time_submitted", "time_approved", "time_rejected",
-	"deadline_soon", "milestone_soon", "budget_threshold", "help_raised", "help_taken", "help_resolved"}
+	"deadline_soon", "milestone_soon", "budget_threshold", "help_raised", "help_taken", "help_resolved", "help_comment"}
 
 // emailByDefault: kinds that go out by e-mail when the user has no
 // preference row. Chatty kinds (comment, status) stay in the app.

@@ -192,7 +192,7 @@ export default function Portfolio({ me }: { me: Me }) {
           ))}
       </div>
       <p className="muted small">{t('Her projenin güncel planı kendi satırının altında gösterilir; projeler arası bağlantılar çizilir. Planı değiştirmek için projenin kendi Gantt\'ını kullanın.')}</p>
-      {keys.length === 0 ? <p className="muted">{t('Bu kapsamda başlangıç tarihi olan proje yok.')}</p> : <Gantt projects={keys} canWrite={false} canManage={false} />}
+      {keys.length === 0 ? <p className="muted">{t('Bu kapsamda başlangıç tarihi olan proje yok.')}</p> : <Gantt projects={keys} title={portfolios.find((f) => f.id === scope)?.name ?? t('Çok projeli')} canWrite={false} canManage={false} />}
     </section>
   )
 }

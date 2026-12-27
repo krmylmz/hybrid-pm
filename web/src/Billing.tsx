@@ -5,6 +5,8 @@ import { placeText, useTemplates } from './templateLines'
 import { api, ApiError, money, type Billing as Bill, type BillingFigures, type BillingKind, type Contract, type CostCategory, type ProjectBilling } from './api'
 import { ColumnChart, Tiles, type Series, type Tile } from './charts'
 import { t, num, dmy, pct as fmtPct, locale } from './i18n'
+import ExportButton from './ExportButton'
+import { sheet } from './xlsx'
 
 const pct = (v: number) => fmtPct(num(v))
 // whole amounts for tiles and tables: millions do not need cents
@@ -127,7 +129,10 @@ export default function Billing({ projectKey, canTemplates = false }: { projectK
       {c && (
         <>
           <section className="viz-section">
-            <h3>{t('Hakediş planı')}</h3>
+            <div className="tab-tools">
+              <h3>{t('Hakediş planı')}</h3>
+              <ExportButton name={`${projectKey}-${t('hakedis')}`} sheets={() => exportSheets(data, cur)} />
+            </div>
             <p className="muted small">
               {t('Her hakediş sözleşme bedelinin bir oranıdır. Hakediş tarihinde planlanan ve gerçekleşen karşılaştırılır; onaylanan hakediş dondurulur ve o tarihe kadarki zaman ve maliyetler bir daha açılmaz.')}
               {data.billed_until && <> {t('Kapanan dönem: {date} dahil.', { date: dmy(data.billed_until) })}</>}
@@ -303,6 +308,40 @@ function TodayTiles({ c, f }: { c: Contract; f: BillingFigures }) {
       <Tiles items={items} />
     </section>
   )
+}
+
+// The billing plan with its figures, and the other actual costs.
+const exportSheets = (data: ProjectBilling, cur: string) => {
+  // A future billing has no actuals yet, like in PlanTable.
+  const today = data.today?.cutoff ?? ''
+  const actual = (b: Bill) => (b.due_date <= today ? b.figures : null)
+  return [
+    sheet<Bill>(t('Hakediş planı'), [
+      { label: t('Hakediş'), width: 28, value: (b) => b.name },
+      { label: t('Tür'), value: (b) => KIND[b.kind] },
+      { label: t('Tarih'), kind: 'date', value: (b) => b.due_date },
+      { label: t('Kilometre taşı'), width: 22, value: (b) => b.milestone },
+      { label: t('Oran (%)'), kind: 'num', value: (b) => b.percent },
+      { label: t('Tutar ({cur})', { cur }), kind: 'money', width: 18, value: (b) => b.amount },
+      { label: t('Faturalanan (küm.)'), kind: 'money', width: 20, value: (b) => b.figures?.billed },
+      { label: t('Tamamlanma (%)'), kind: 'num', value: (b) => actual(b)?.complete_pct },
+      { label: t('Kazanılan'), kind: 'money', value: (b) => actual(b)?.earned },
+      { label: t('Planlanan adam-gün'), kind: 'num', width: 20, value: (b) => b.figures?.planned_man_days },
+      { label: t('Gerçekleşen adam-gün'), kind: 'num', width: 20, value: (b) => actual(b)?.actual_man_days },
+      { label: t('Planlanan maliyet'), kind: 'money', width: 18, value: (b) => b.figures?.planned_cost },
+      { label: t('Gerçekleşen maliyet'), kind: 'money', width: 20, value: (b) => actual(b)?.cost },
+      { label: t('Ort. adam-gün'), kind: 'money', value: (b) => actual(b)?.avg_day_rate },
+      { label: t('Marj'), kind: 'money', value: (b) => actual(b)?.margin },
+      { label: t('Durum'), value: (b) => (b.status === 'approved' ? t('Onaylandı') : b.due_date <= today ? t('Onay bekliyor') : t('Planlandı')) },
+    ], data.billings),
+    sheet(t('Diğer maliyetler'), [
+      { label: t('Tarih'), kind: 'date', value: (c) => c.date },
+      { label: t('Tür'), value: (c) => CATEGORY[c.category] },
+      { label: t('Açıklama'), width: 40, value: (c) => c.description },
+      { label: t('Tutar'), kind: 'money', value: (c) => c.amount },
+      { label: t('Para birimi'), width: 12, value: (c) => c.currency },
+    ], data.costs),
+  ]
 }
 
 function PlanTable({ data, cur, busy, onApprove, onDelete }: { data: ProjectBilling; cur: string; busy: boolean; onApprove: (b: Bill) => void; onDelete: (b: Bill) => void }) {

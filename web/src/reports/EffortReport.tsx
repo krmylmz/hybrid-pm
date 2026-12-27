@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { api, type EffortDim, type EffortReport, type Project } from '../api'
 import { t, locale, dmy, pct } from '../i18n'
 import { BarList, ColumnChart, Tiles } from '../charts'
+import ExportButton from '../ExportButton'
+import { PrintReport } from '../PrintDialog'
+import { sheet } from '../xlsx'
 
 // Effort reports (FR-804, ADR 0027): hours by person, project, item,
 // activity, week or month over a date range, with CSV / Excel download
@@ -61,6 +64,61 @@ export default function EffortReport() {
   }
   const label = (d: EffortDim, v: string) => (d === 'activity' ? (ACTIVITY[v] ?? v) : v)
 
+  const body = data && (
+    <>
+      <p className="muted small">
+        {SCOPE[data.scope]}{' '}{t('· toplam {hours} saat ({approved_hours} onaylı, {billable_hours} faturalanır)', { hours: h(data.hours), approved_hours: h(data.approved_hours), billable_hours: h(data.billable_hours) })}
+      </p>
+      {data.rows.length > 0 && <EffortCharts data={data} label={label} />}
+      {data.rows.length === 0 ? (
+        <p className="muted">{t('Bu aralıkta kayıt yok.')}</p>
+      ) : (
+        <table className="grid">
+          <thead>
+            <tr>
+              {data.by.map((d) => (
+                <th key={d}>{DIMS[d]}</th>
+              ))}
+              <th className="num">{t('Saat')}</th>
+              <th className="num">{t('Onaylı')}</th>
+              <th className="num">{t('Faturalanır')}</th>
+              <th className="num">{t('Kayıt')}</th>
+              <th style={{ width: '20%' }} />
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map((r, i) => (
+              <tr key={i}>
+                {r.labels.map((l, j) => (
+                  <td key={j}>{j > 0 || i === 0 || data.rows[i - 1].labels[0] !== l ? label(data.by[j], l) : ''}</td>
+                ))}
+                <td className="num">{h(r.hours)}</td>
+                <td className="num">{h(r.approved_hours)}</td>
+                <td className="num">{h(r.billable_hours)}</td>
+                <td className="num">{r.entries}</td>
+                <td>
+                  <div className="dash-bar" aria-hidden>
+                    <i style={{ width: `${data.hours ? (r.hours / Math.max(...data.rows.map((x) => x.hours))) * 100 : 0}%` }} />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  )
+  const exportSheets = (d: EffortReport) => [
+    sheet(t('Efor'), [
+      ...d.by.map((dim, i) => ({ label: DIMS[dim], width: 28, value: (r: EffortReport['rows'][number]) => label(dim, r.labels[i]) })),
+      { label: t('Saat'), kind: 'num', value: (r) => r.hours },
+      { label: t('Onaylı'), kind: 'num', value: (r) => r.approved_hours },
+      { label: t('Faturalanır'), kind: 'num', value: (r) => r.billable_hours },
+      { label: t('Kayıt'), kind: 'int', value: (r) => r.entries },
+    ], d.rows),
+  ]
+  const project = projects.find((p) => p.key === q.project)
+
   return (
     <section>
       <div className="inline-form">
@@ -99,58 +157,15 @@ export default function EffortReport() {
           <option value="submitted">{t('Onayda')}</option>
           <option value="draft">{t('Taslak')}</option>
         </select>
-        <a className="chip" href={`/api/v1/reports/effort?${qs}&format=xlsx`}>
-          {t('Excel indir')}
-        </a>
-        <a className="chip" href={`/api/v1/reports/effort?${qs}&format=csv`}>
-          {t('CSV indir')}
-        </a>
+        <span className="tools">
+          <ExportButton name={`${t('efor')}-${q.from}-${q.to}`} disabled={!data?.rows.length} sheets={() => (data ? exportSheets(data) : [])} />
+          <PrintReport title={t('Efor raporu')} subtitle={`${dmy(q.from)} – ${dmy(q.to)} · ${project ? `${project.key} · ${project.name}` : t('Tüm projeler')}`} disabled={!data?.rows.length}>
+            {body}
+          </PrintReport>
+        </span>
       </div>
       {error && <p className="error">{error}</p>}
-      {data && (
-        <>
-          <p className="muted small">
-            {SCOPE[data.scope]}{' '}{t('· toplam {hours} saat ({approved_hours} onaylı, {billable_hours} faturalanır)', { hours: h(data.hours), approved_hours: h(data.approved_hours), billable_hours: h(data.billable_hours) })}
-          </p>
-          {data.rows.length > 0 && <EffortCharts data={data} label={label} />}
-          {data.rows.length === 0 ? (
-            <p className="muted">{t('Bu aralıkta kayıt yok.')}</p>
-          ) : (
-            <table className="grid">
-              <thead>
-                <tr>
-                  {data.by.map((d) => (
-                    <th key={d}>{DIMS[d]}</th>
-                  ))}
-                  <th className="num">{t('Saat')}</th>
-                  <th className="num">{t('Onaylı')}</th>
-                  <th className="num">{t('Faturalanır')}</th>
-                  <th className="num">{t('Kayıt')}</th>
-                  <th style={{ width: '20%' }} />
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.map((r, i) => (
-                  <tr key={i}>
-                    {r.labels.map((l, j) => (
-                      <td key={j}>{j > 0 || i === 0 || data.rows[i - 1].labels[0] !== l ? label(data.by[j], l) : ''}</td>
-                    ))}
-                    <td className="num">{h(r.hours)}</td>
-                    <td className="num">{h(r.approved_hours)}</td>
-                    <td className="num">{h(r.billable_hours)}</td>
-                    <td className="num">{r.entries}</td>
-                    <td>
-                      <div className="dash-bar" aria-hidden>
-                        <i style={{ width: `${data.hours ? (r.hours / Math.max(...data.rows.map((x) => x.hours))) * 100 : 0}%` }} />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
-      )}
+      {body}
     </section>
   )
 }

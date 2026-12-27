@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type DragEvent, type FormEvent } from 'react'
-import { api, type Backlog as BacklogData, type BacklogItem, type ProjectMember, type Sprint } from './api'
+import { api, ITEM_TYPE_LABEL, type Backlog as BacklogData, type BacklogItem, type ProjectMember, type Sprint } from './api'
 import { t, locale, pct } from './i18n'
+import ExportButton from './ExportButton'
+import { sheet } from './xlsx'
 
 const TYPE_ICON: Record<string, string> = { story: '📗', task: '☑️', bug: '🐞' }
 const STATE_LABEL = { planned: t('Planlandı'), active: t('Aktif'), closed: t('Kapandı') }
@@ -158,8 +160,28 @@ export default function Backlog({ projectKey, canWrite, canManage, onOpen }: { p
     onDrop: (e: DragEvent) => drop(e, sprintID, null),
   })
 
+  const exportSheets = () => [
+    sheet(t('Backlog'), [
+      { label: t('Sprint'), value: (x) => x.sprint?.name ?? t('Backlog') },
+      { label: t('Sprint durumu'), value: (x) => (x.sprint ? STATE_LABEL[x.sprint.state] : '') },
+      { label: t('Anahtar'), width: 12, value: (x) => x.it.key },
+      { label: t('Tip'), width: 12, value: (x) => ITEM_TYPE_LABEL[x.it.type] },
+      { label: t('Başlık'), width: 48, value: (x) => x.it.title },
+      { label: t('Epic'), width: 28, value: (x) => x.it.epic_title },
+      { label: t('Durum'), value: (x) => x.it.status },
+      { label: t('Sorumlu'), width: 24, value: (x) => x.it.assignee },
+      { label: t('Öncelik'), kind: 'int', width: 10, value: (x) => x.it.priority },
+      { label: t('Story point'), kind: 'num', value: (x) => x.it.story_points },
+      { label: t('Tahmin (sa)'), kind: 'num', value: (x) => x.it.estimate_hours },
+      { label: t('Kalan (sa)'), kind: 'num', value: (x) => x.it.remaining_hours },
+    ], [...data.sprints.flatMap((s) => s.entries.map((it) => ({ sprint: s as Sprint | null, it }))), ...data.backlog.map((it) => ({ sprint: null, it }))]),
+  ]
+
   return (
     <div className="bl-root">
+      <div className="tab-tools">
+        <ExportButton name={`${projectKey}-backlog`} sheets={exportSheets} />
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       {data.sprints.map((s) => {
         const capPct = s.capacity_points ? Math.round((s.points / s.capacity_points) * 100) : null

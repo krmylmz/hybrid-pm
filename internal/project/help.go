@@ -44,6 +44,7 @@ type HelpRequest struct {
 	ClosedAt      *time.Time `json:"closed_at"`
 	Resolution    *string    `json:"resolution"`
 	CreatedAt     time.Time  `json:"created_at"`
+	Comments      int        `json:"comments"` // number of comments (ADR 0049)
 	// What the caller may do with it.
 	Mine     bool `json:"mine"` // raised by the caller
 	CanTake  bool `json:"can_take"`
@@ -69,7 +70,8 @@ type HelpQuery struct {
 }
 
 const helpCols = `h.id, p.key, p.name, w.id, p.key || '-' || w.seq, w.title, h.requested_by, ru.display_name,
-	h.message, h.urgency, h.status, h.helper_id, hu.display_name, h.taken_at, h.closed_by, h.closed_at, h.resolution, h.created_at, p.id`
+	h.message, h.urgency, h.status, h.helper_id, hu.display_name, h.taken_at, h.closed_by, h.closed_at, h.resolution, h.created_at,
+	(SELECT count(*) FROM help_comment hc WHERE hc.help_request_id = h.id AND hc.deleted_at IS NULL), p.id`
 const helpFrom = ` FROM help_request h JOIN project p ON p.id = h.project_id JOIN work_item w ON w.id = h.work_item_id
 	JOIN app_user ru ON ru.id = h.requested_by LEFT JOIN app_user hu ON hu.id = h.helper_id`
 
@@ -77,7 +79,7 @@ func scanHelp(row pgx.Row) (HelpRequest, string, error) {
 	var h HelpRequest
 	var projectID string
 	err := row.Scan(&h.ID, &h.ProjectKey, &h.ProjectName, &h.WorkItemID, &h.WorkItemKey, &h.WorkItemTitle, &h.RequestedBy, &h.Requester,
-		&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &projectID)
+		&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &h.Comments, &projectID)
 	return h, projectID, err
 }
 
@@ -227,7 +229,7 @@ func (s *Service) ListHelpRequests(ctx context.Context, a Actor, q HelpQuery) ([
 			var h HelpRequest
 			var projectID, role string
 			if err := rows.Scan(&h.ID, &h.ProjectKey, &h.ProjectName, &h.WorkItemID, &h.WorkItemKey, &h.WorkItemTitle, &h.RequestedBy, &h.Requester,
-				&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &projectID, &role); err != nil {
+				&h.Message, &h.Urgency, &h.Status, &h.HelperID, &h.Helper, &h.TakenAt, &h.ClosedBy, &h.ClosedAt, &h.Resolution, &h.CreatedAt, &h.Comments, &projectID, &role); err != nil {
 				return err
 			}
 			acc := accessFor(a, role)

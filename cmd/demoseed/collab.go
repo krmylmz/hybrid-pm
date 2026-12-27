@@ -137,13 +137,19 @@ func (s *seeder) collaboration() {
 	// Raise your hand (ADR 0039): open, taken and resolved requests.
 	type help struct {
 		project, item, who, msg, urgency, helper, resolution string
+		comments                                             []msg
 	}
 	helps := []help{
-		{"ERP", "Veri taşıma programları", "mehmet", "Malzeme ana verisinde 3.000 kayıtta birim dönüşümü eksik; LSMW mi yoksa migration cockpit mi kullanalım?", "high", "gizem", ""},
-		{"SHOP", "Filtreleme ve sıralama", "murat", "Elasticsearch sorgusu 2 sn üzeri sürüyor, indeks tasarımına bakabilecek biri var mı?", "normal", "kim", "Çok alanlı indeks + önbellekle 180 ms'ye indi."},
-		{"DCM", "Dalga 1: test ve geliştirme sistemleri", "oguz", "Eski ortamdaki lisans sunucusu yeni IP'yi kabul etmiyor, üretici desteği gerekiyor.", "blocker", "", ""},
-		{"HRIS", "Vardiya planlama", "emre", "Vardiya kurallarında yasal 11 saat dinlenme kuralını kim doğrulayabilir?", "normal", "", ""},
-		{"MOB", "Kart limitleri ve ekstre", "oguz", "Ekstre PDF'i Türkçe karakterlerde bozuk çıkıyor, font gömme konusunda deneyimi olan?", "normal", "deniz", ""},
+		{"ERP", "Veri taşıma programları", "mehmet", "Malzeme ana verisinde 3.000 kayıtta birim dönüşümü eksik; LSMW mi yoksa migration cockpit mi kullanalım?", "high", "gizem", "", []msg{
+			{"gizem", "Kayıt sayısı 5.000'in altındaysa migration cockpit yeterli olur. Birim dönüşüm tablosunu Excel olarak paylaşabilir misin?"},
+			{"mehmet", "Tabloyu işin eklerine koydum; 214 malzemede hedef birim boş."},
+			{"burak", "Boş olanları malzeme sorumlusuyla yarın netleştirelim, geçiş takvimini etkilemesin."}}},
+		{"SHOP", "Filtreleme ve sıralama", "murat", "Elasticsearch sorgusu 2 sn üzeri sürüyor, indeks tasarımına bakabilecek biri var mı?", "normal", "kim", "Çok alanlı indeks + önbellekle 180 ms'ye indi.", []msg{
+			{"kim", "Can you share the slow query and the index mapping?"},
+			{"murat", "İşin yorumlarına ekledim, facet sayımı en pahalı kısım."}}},
+		{"DCM", "Dalga 1: test ve geliştirme sistemleri", "oguz", "Eski ortamdaki lisans sunucusu yeni IP'yi kabul etmiyor, üretici desteği gerekiyor.", "blocker", "", "", []msg{{"can", "Üreticiyle destek kaydı açtım, bugün dönüş bekliyoruz."}}},
+		{"HRIS", "Vardiya planlama", "emre", "Vardiya kurallarında yasal 11 saat dinlenme kuralını kim doğrulayabilir?", "normal", "", "", nil},
+		{"MOB", "Kart limitleri ve ekstre", "oguz", "Ekstre PDF'i Türkçe karakterlerde bozuk çıkıyor, font gömme konusunda deneyimi olan?", "normal", "deniz", "", nil},
 	}
 	for _, h := range helps {
 		it := s.projects[h.project].byName[h.item]
@@ -152,6 +158,9 @@ func (s *seeder) collaboration() {
 		}
 		var hr struct{ ID string }
 		s.must(s.as(h.who), "POST", "/work-items/"+it.Key+"/help-requests", map[string]any{"message": h.msg, "urgency": h.urgency}, &hr)
+		for _, c := range h.comments {
+			s.must(s.as(c.who), "POST", "/help-requests/"+hr.ID+"/comments", map[string]any{"body": c.text}, nil)
+		}
 		if h.helper != "" {
 			s.must(s.as(h.helper), "POST", "/help-requests/"+hr.ID+"/take", map[string]any{}, nil)
 			if h.resolution != "" {

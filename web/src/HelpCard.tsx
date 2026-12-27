@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type HelpRequest } from './api'
 import { t, locale } from './i18n'
+import HelpComments from './HelpComments'
 import { HELP_STATUS, URGENCY, helpError as message } from './helpText'
 
 // One help request with its actions (ADR 0039): used by the pool and the
@@ -16,11 +17,11 @@ function ago(s: string, now: number): string {
   return t('{n} gün önce', { n: Math.round(m / 1440) })
 }
 
-
 // HelpCard is one request with its actions.
 export function HelpCard({ h, now, onChanged, onOpen }: { h: HelpRequest; now: number; onChanged: (h: HelpRequest) => void; onOpen?: () => void }) {
   const [closing, setClosing] = useState(false)
   const [note, setNote] = useState('')
+  const [talk, setTalk] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const active = h.status === 'open' || h.status === 'in_progress'
   async function act(path: string, body: object) {
@@ -58,6 +59,10 @@ export function HelpCard({ h, now, onChanged, onOpen }: { h: HelpRequest; now: n
       </div>
       {h.resolution && <p className="help-res">{h.resolution}</p>}
       {error && <p className="error small">{error}</p>}
+      <button className="help-talk" aria-expanded={talk} onClick={() => setTalk(!talk)}>
+        💬 {h.comments > 0 ? t('Yorumlar ({n})', { n: h.comments }) : t('Yorum yaz')}
+      </button>
+      {talk && <HelpComments h={h} onCount={(n) => onChanged({ ...h, comments: n })} />}
       {active && (h.can_take || h.can_close) && !closing && (
         <div className="help-actions">
           {h.can_take && (

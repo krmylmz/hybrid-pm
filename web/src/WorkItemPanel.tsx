@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { Highlighted, MentionBox } from './mentions'
 import { api, upload, CONSTRAINT_TYPES, type Activity, type ConstraintType, type Dependency, type WorkItem, type Attachment, type Board, type ChecklistItem, type Comment, type Me, type ProjectMember, type Watchers, type WorkItemDetail } from './api'
 import { t, locale, colName } from './i18n'
 import { CONSTRAINT_LABEL, DEP_LABEL } from './constraints'
@@ -12,7 +13,7 @@ const FIELD_LABEL: Record<string, string> = {
   remaining_hours: t('Kalan (sa)'), story_points: 'SP', percent_complete: t('Tamamlanma %'), sprint_id: t('Sprint'), parent_id: t('Üst öğe'),
   sort_order: t('Sıra'), constraint_type: t('Kısıt'), constraint_date: t('Kısıt tarihi'),
 }
-const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: t('kontrol maddesi'), assignment: 'atama', time_entry: t('zaman girişi'), work_item: t('iş'), help_request: t('yardım talebi') }
+const ENTITY_LABEL: Record<string, string> = { comment: 'yorum', attachment: 'dosya', checklist_item: t('kontrol maddesi'), assignment: 'atama', time_entry: t('zaman girişi'), work_item: t('iş'), help_request: t('yardım talebi'), help_comment: t('yardım talebi yorumu') }
 const ACTION_LABEL: Record<string, string> = { create: 'ekledi', update: t('değiştirdi'), delete: 'sildi', plan: t('sprint planladı'), take: t('üstlendi'), resolved: t('çözdü'), cancelled: t('geri çekti') }
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v))
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? t('{v} KB', { v: (n / 1024).toFixed(1) }) : t('{v} MB', { v: (n / (1 << 20)).toFixed(1) }))
@@ -478,8 +479,6 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
 
   // Mentions are the members whose "@Name" appears in the text.
   const mentionsIn = (text: string) => members.filter((m) => text.includes(`@${m.display_name}`)).map((m) => m.user_id)
-  const query = /@([^\s@]*)$/.exec(body)?.[1]
-  const suggestions = query === undefined ? [] : members.filter((m) => m.display_name.toLocaleLowerCase(locale).startsWith(query.toLocaleLowerCase(locale))).slice(0, 6)
 
   async function send(e: FormEvent) {
     e.preventDefault()
@@ -528,36 +527,18 @@ function Comments({ itemRef, members }: { itemRef: string; members: ProjectMembe
                 <button className="primary">{t('Kaydet')}</button> <button type="button" onClick={() => setEditing(null)}>{t('Vazgeç')}</button>
               </form>
             ) : (
-              <p className="wp-body">{highlight(c.body, members)}</p>
+              <p className="wp-body"><Highlighted text={c.body} members={members} /></p>
             )}
           </li>
         ))}
       </ul>
       {error && <p className="error">{error}</p>}
       <form onSubmit={(e) => void send(e)} className="wp-new-comment">
-        <textarea aria-label={t('Yorum')} rows={3} placeholder={t('Yorum yazın; birini anmak için @ yazın')} value={body} onChange={(e) => setBody(e.target.value)} required />
-        {suggestions.length > 0 && (
-          <div className="wp-suggest">
-            {suggestions.map((m) => (
-              <button type="button" key={m.user_id} onClick={() => setBody(body.replace(/@([^\s@]*)$/, `@${m.display_name} `))}>
-                @{m.display_name}
-              </button>
-            ))}
-          </div>
-        )}
+        <MentionBox value={body} onChange={setBody} members={members} />
         <button className="primary">{t('Gönder')}</button>
       </form>
     </section>
   )
-}
-
-// highlight marks @mentions of known members in a comment.
-function highlight(text: string, members: ProjectMember[]) {
-  const names = members.map((m) => m.display_name).sort((a, b) => b.length - a.length)
-  if (names.length === 0) return text
-  const esc = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  const parts = text.split(new RegExp(`(@(?:${esc.join('|')}))`, 'g'))
-  return parts.map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))
 }
 
 function History({ itemRef }: { itemRef: string }) {
@@ -599,6 +580,7 @@ function summaryText(entity: string, s: Record<string, unknown>): string {
   const pick = (k: string) => (typeof s[k] === 'string' || typeof s[k] === 'number' ? String(s[k]) : '')
   switch (entity) {
     case 'comment':
+    case 'help_comment':
       return `"${pick('body').slice(0, 80)}"`
     case 'attachment':
       return pick('file_name')

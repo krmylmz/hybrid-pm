@@ -56,6 +56,7 @@ func TestSeed(t *testing.T) {
 		`select count(*) from sprint_day`:                            50,
 		`select count(*) from comment`:                               10,
 		`select count(*) from help_request`:                          5,
+		`select count(*) from help_comment`:                          6,
 		`select count(*) from app_user where status = 'disabled'`:    1,
 		`select count(*) from notification where read_at is null`:    20,
 		`select count(*) from dependency d join work_item a on a.id = d.predecessor_id join work_item b on b.id = d.successor_id where a.project_id <> b.project_id`: 2,

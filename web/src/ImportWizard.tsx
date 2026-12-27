@@ -168,6 +168,7 @@ export default function ImportWizard({ projectKey, onDone }: { projectKey: strin
     <section className="imp">
       {!file && (
         <>
+          <h3 className="imp-title">{t('İçe aktar')}</h3>
           <p className="muted">{t('Önce dosya kontrol edilir ve ne ekleneceği gösterilir; siz onaylayana kadar hiçbir şey yazılmaz.')}</p>
           <div className="imp-sources">
             {(Object.keys(SOURCES) as Kind[]).map((k) => (
@@ -178,14 +179,6 @@ export default function ImportWizard({ projectKey, onDone }: { projectKey: strin
                   {t('Dosya seç')}
                   <input type="file" accept={SOURCES[k].accept} onChange={(e) => void pick(k, e)} hidden />
                 </label>
-                {k === 'msproject' && (
-                  <>
-                    {' '}
-                    <a className="small" href={`/api/v1/projects/${projectKey}/export/msproject`}>
-                      {t('Bu projeyi MS Project XML olarak dışa aktar')}
-                    </a>
-                  </>
-                )}
               </div>
             ))}
           </div>
