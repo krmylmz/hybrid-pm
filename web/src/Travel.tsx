@@ -6,7 +6,7 @@ import { Tiles } from './charts'
 import { t, dmy, num } from './i18n'
 import { budgetSheet, tripRows, tripSheet } from './travelSheets'
 import { TravelTable } from './TravelTable'
-import { COUNTRIES, TRAVEL_KIND, TRAVEL_KINDS, TRAVEL_UNIT, TRIP_STATUS, TRIP_TONE, countryName, dayCount, defaultQuantity, tripError } from './travelText'
+import { COUNTRIES, DOC_STATUS, DOC_TONE, TRAVEL_KIND, TRAVEL_KINDS, TRAVEL_UNIT, TRIP_STATUS, TRIP_TONE, countryName, dayCount, defaultQuantity, tripError } from './travelText'
 
 // "Seyahat" project tab (ADR 0052): the travel budget with what is left of
 // it, and the project's trips. Managers plan, send, activate and enter the
@@ -179,6 +179,7 @@ export default function Travel({ projectKey, canManage }: { projectKey: string; 
 
 function PlanForm({ members, items, currency, onSave, onCancel }: { members: ProjectMember[]; items: WorkItem[]; currency: string; onSave: (body: object) => Promise<unknown>; onCancel: () => void }) {
   const [f, setF] = useState({ purpose: '', city: '', country: 'TR', work_item: '', note: '', from: '', to: '' })
+  const [visa, setVisa] = useState(false)
   const [who, setWho] = useState<string[]>([])
   const [rows, setRows] = useState<CostRow[]>(emptyRows)
   const [busy, setBusy] = useState(false)
@@ -193,7 +194,7 @@ function PlanForm({ members, items, currency, onSave, onCancel }: { members: Pro
       country: f.country,
       work_item: f.work_item || null,
       note: f.note || null,
-      travellers: who.map((user_id) => ({ user_id, start_date: f.from, end_date: f.to, costs })),
+      travellers: who.map((user_id) => ({ user_id, start_date: f.from, end_date: f.to, costs, visa_required: visa })),
     })
     setBusy(false)
   }
@@ -253,6 +254,10 @@ function PlanForm({ members, items, currency, onSave, onCancel }: { members: Pro
         ))}
         {members.length === 0 && <span className="muted">{t('Önce Ekip sekmesinden projeye kişi ekleyin.')}</span>}
       </fieldset>
+      <label className="trip-check">
+        <input type="checkbox" checked={visa} onChange={(e) => setVisa(e.target.checked)} /> {t('Vize gerekiyor')}
+        <span className="muted small">{t('Kişiye göre değişiyorsa kaydettikten sonra kişinin satırında ayarlayın.')}</span>
+      </label>
       <h4>{t('Kişi başına tahmini gider')}</h4>
       <CostRows rows={rows} onChange={setRows} from={f.from} to={f.to} currency={currency} />
       <p className="muted small">
@@ -380,7 +385,7 @@ function TripCard({ asOf, trip, members, canManage, run }: { asOf: string; trip:
                 const user_id = e.target.value
                 setAdding('')
                 // Same dates and estimates as the first person; both can be changed after.
-                if (user_id) void run(() => api('POST', `/trips/${trip.id}/travellers`, { user_id, start_date: model.start_date, end_date: model.end_date, costs: model.costs }))
+                if (user_id) void run(() => api('POST', `/trips/${trip.id}/travellers`, { user_id, start_date: model.start_date, end_date: model.end_date, costs: model.costs, visa_required: model.visa_required }))
               }}
             >
               <option value="">{t('+ Kişi ekle')}</option>
@@ -426,6 +431,7 @@ function TravellerRows({ asOf, v, trip, canManage, run }: { asOf: string; v: Tri
         <td className="num">{v.days}</td>
         <td>
           <span className={`lvl ${TRIP_TONE[v.status]}`}>{TRIP_STATUS[v.status]}</span>
+          {v.documents && v.documents.status !== 'not_needed' && <div className={`lvl trip-docs ${DOC_TONE[v.documents.status]}`}>{DOC_STATUS[v.documents.status]}</div>}
         </td>
         <td className="num">{money(v.estimate, trip.currency)}</td>
         <td className="num">{money(v.actual, trip.currency)}</td>
@@ -486,6 +492,7 @@ function TravellerRows({ asOf, v, trip, canManage, run }: { asOf: string; v: Tri
 function TravellerDetail({ v, trip, canManage, run }: { v: TripTraveller; trip: Trip; canManage: boolean; run: Run }) {
   const editable = canManage && v.status !== 'done' && v.status !== 'cancelled'
   const [dates, setDates] = useState({ from: v.start_date, to: v.end_date })
+  const [visa, setVisa] = useState(v.visa_required)
   const [rows, setRows] = useState(() => rowsOf(v.costs))
   const [x, setX] = useState({ date: v.start_date, kind: 'ticket' as TravelKind, amount: '', currency: '', description: '' })
   const asked = v.status === 'pending' || v.status === 'accepted' || v.status === 'active'
@@ -499,7 +506,7 @@ function TravellerDetail({ v, trip, canManage, run }: { v: TripTraveller; trip: 
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              void run(() => api('PATCH', `/trip-travellers/${v.id}`, { start_date: dates.from, end_date: dates.to, costs: costsOf(rows, dates.from, dates.to, trip.currency) }))
+              void run(() => api('PATCH', `/trip-travellers/${v.id}`, { start_date: dates.from, end_date: dates.to, costs: costsOf(rows, dates.from, dates.to, trip.currency), visa_required: visa }))
             }}
           >
             <div className="trip-fields">
@@ -512,6 +519,9 @@ function TravellerDetail({ v, trip, canManage, run }: { v: TripTraveller; trip: 
                 <input type="date" required min={dates.from} value={dates.to} onChange={(e) => setDates({ ...dates, to: e.target.value })} />
               </label>
             </div>
+            <label className="trip-check">
+              <input type="checkbox" checked={visa} onChange={(e) => setVisa(e.target.checked)} /> {t('Vize gerekiyor')}
+            </label>
             <CostRows rows={rows} onChange={setRows} from={dates.from} to={dates.to} currency={trip.currency} />
             {moved && asked && <p className="trip-warn">{t('Tarih değiştiği için kişiden yeniden yanıt istenecek.')}</p>}
             <button className="chip">{t('Planı kaydet')}</button>

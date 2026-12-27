@@ -169,3 +169,37 @@ func intOrNil(v *int) any {
 	}
 	return *v
 }
+
+// sessionOnly refuses API tokens: travel documents are personal data.
+func sessionOnly(w http.ResponseWriter, r *http.Request) bool {
+	if p, _ := PrincipalFrom(r.Context()); p.TokenID != "" {
+		writeError(w, http.StatusForbidden, "forbidden", "not available to API tokens")
+		return false
+	}
+	return true
+}
+
+func (a *api) myTravelDocuments(w http.ResponseWriter, r *http.Request) {
+	if !sessionOnly(w, r) {
+		return
+	}
+	out, err := a.projects.MyTravelDocuments(r.Context(), actor(r))
+	a.reply(w, r, http.StatusOK, out, err)
+}
+
+func (a *api) setMyTravelDocuments(w http.ResponseWriter, r *http.Request) {
+	var in project.TravelDocuments
+	if !sessionOnly(w, r) || !decode(w, r, &in) {
+		return
+	}
+	out, err := a.projects.SetMyTravelDocuments(r.Context(), actor(r), in)
+	a.reply(w, r, http.StatusOK, out, err)
+}
+
+func (a *api) userTravelDocuments(w http.ResponseWriter, r *http.Request) {
+	if !sessionOnly(w, r) {
+		return
+	}
+	out, err := a.projects.UserTravelDocuments(r.Context(), actor(r), r.PathValue("id"))
+	a.reply(w, r, http.StatusOK, out, err)
+}

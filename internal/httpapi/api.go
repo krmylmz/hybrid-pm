@@ -317,6 +317,11 @@ func (a *api) routes(mux *http.ServeMux) {
 	self("GET /api/v1/my-trips", a.myTrips)
 	self("POST /api/v1/trip-travellers/{id}/accept", a.answerTrip(true))
 	self("POST /api/v1/trip-travellers/{id}/decline", a.answerTrip(false))
+	// Travel documents (ADR 0053): the person's own, and read-only for roles
+	// with travel.documents. Never through an API token.
+	self("GET /api/v1/my-travel-documents", a.myTravelDocuments)
+	self("PUT /api/v1/my-travel-documents", a.setMyTravelDocuments)
+	h("GET /api/v1/users/{id}/travel-documents", need(perm.TravelDocuments, a.userTravelDocuments))
 	h("GET /api/v1/reports/travel", need(perm.ScreenReports, need(perm.TabTravel, a.travelReport)))
 	h("GET /api/v1/projects/{key}/work-items/export", a.exportWorkItems)
 	// MS Project XML (FR-1004): import {xml, dry_run} (managers), export as a file.

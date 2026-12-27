@@ -108,6 +108,10 @@ type TripTraveller struct {
 	// OverBudget lists the headings whose remaining budget does not cover
 	// this person's plan (not active yet): a warning, never a block.
 	OverBudget []string `json:"over_budget"`
+	// VisaRequired: set by the planner, seen by managers and the traveller.
+	VisaRequired bool `json:"visa_required"`
+	// Documents: reads only, for managers (verdict) and the traveller.
+	Documents *TripDocuments `json:"documents,omitempty"`
 }
 
 type Trip struct {
@@ -140,6 +144,7 @@ type TravellerInput struct {
 	StartDate string     `json:"start_date"`
 	EndDate   string     `json:"end_date"`
 	Costs     []TripCost `json:"costs"`
+	Visa      bool       `json:"visa_required"`
 }
 
 type TripInput struct {
@@ -163,6 +168,7 @@ type TravellerPatch struct {
 	StartDate Opt[string]     `json:"start_date"`
 	EndDate   Opt[string]     `json:"end_date"`
 	Costs     Opt[[]TripCost] `json:"costs"`
+	Visa      Opt[bool]       `json:"visa_required"`
 }
 
 type TripAnswer struct {
@@ -382,7 +388,7 @@ func loadTrips(ctx context.Context, tx pgx.Tx, projectID, tripID, userID string)
 	type pos struct{ trip, traveller int }
 	where := map[string]pos{}
 	rows, err = tx.Query(ctx, `SELECT x.trip_id, x.id, x.resource_id, r.user_id, r.display_name, to_char(x.start_date, 'YYYY-MM-DD'),
-			to_char(x.end_date, 'YYYY-MM-DD'), x.status, x.decline_reason, x.responded_at, x.activated_at
+			to_char(x.end_date, 'YYYY-MM-DD'), x.status, x.decline_reason, x.responded_at, x.activated_at, x.visa_required
 		FROM trip_traveller x JOIN resource r ON r.id = x.resource_id
 		WHERE x.trip_id = ANY($1::uuid[]) AND ($2::uuid IS NULL OR r.user_id = $2)
 		ORDER BY x.start_date, lower(r.display_name), x.id`, ids, nilIfEmpty(userID))
@@ -394,7 +400,7 @@ func loadTrips(ctx context.Context, tx pgx.Tx, projectID, tripID, userID string)
 		var trip string
 		v := TripTraveller{Costs: []TripCost{}, Expenses: []TripExpense{}, Conflicts: []TripConflict{}, OverBudget: []string{}}
 		if err := rows.Scan(&trip, &v.ID, &v.ResourceID, &v.UserID, &v.Name, &v.StartDate, &v.EndDate, &v.Status,
-			&v.DeclineReason, &v.RespondedAt, &v.ActivatedAt); err != nil {
+			&v.DeclineReason, &v.RespondedAt, &v.ActivatedAt, &v.VisaRequired); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -603,8 +609,14 @@ func travelOf(ctx context.Context, tx pgx.Tx, p Project, asOf string) (travelDat
 	}
 	if p.Access < AccessManage { // a draft is the managers' business until it is sent
 		d.trips = withoutDrafts(d.trips)
+		for _, t := range d.trips {
+			for i := range t.Travellers {
+				t.Travellers[i].VisaRequired = false
+			}
+		}
+		return d, nil
 	}
-	return d, nil
+	return d, addVerdicts(ctx, tx, d.trips, false)
 }
 
 func withoutDrafts(ts []Trip) []Trip {
@@ -641,8 +653,11 @@ func (s *Service) MyTrips(ctx context.Context, a Actor) ([]Trip, error) {
 	}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {
 		ts, err := loadTrips(ctx, tx, "", "", a.UserID)
+		if err != nil {
+			return err
+		}
 		out = withoutDrafts(ts)
-		return err
+		return addVerdicts(ctx, tx, out, true)
 	})
 	return out, err
 }
@@ -744,8 +759,8 @@ func addTraveller(ctx context.Context, tx pgx.Tx, a Actor, t Trip, in TravellerI
 		return err
 	}
 	var id string
-	if err := tx.QueryRow(ctx, `INSERT INTO trip_traveller (tenant_id, trip_id, resource_id, start_date, end_date)
-		VALUES (app.current_tenant(), $1, $2, $3::date, $4::date) RETURNING id`, t.ID, rid, in.StartDate, in.EndDate).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO trip_traveller (tenant_id, trip_id, resource_id, start_date, end_date, visa_required)
+		VALUES (app.current_tenant(), $1, $2, $3::date, $4::date, $5) RETURNING id`, t.ID, rid, in.StartDate, in.EndDate, in.Visa).Scan(&id); err != nil {
 		if isUnique(err) {
 			return apperr.Conflict("traveller_exists", "this person is already on the trip")
 		}
@@ -996,6 +1011,11 @@ func (s *Service) UpdateTraveller(ctx context.Context, a Actor, id string, in Tr
 		}
 		if err := checkTripDates(start, end); err != nil {
 			return err
+		}
+		if in.Visa.Set {
+			if _, err := tx.Exec(ctx, `UPDATE trip_traveller SET visa_required = $2 WHERE id = $1`, id, in.Visa.V); err != nil {
+				return err
+			}
 		}
 		if in.Costs.Set {
 			if err := setTripCosts(ctx, tx, id, t.Currency, in.Costs.V); err != nil {

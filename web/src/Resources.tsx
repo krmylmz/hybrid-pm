@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
 import NumberInput from './NumberInput'
 import { can, api, ApiError, money, type Me, type RateCard, type Resource, type User } from './api'
 import { t, num } from './i18n'
+import { UserDocuments } from './TravelDocuments'
 
 // Resources and rate cards (FR-601). Everyone sees the resource list;
 // admins and the PMO add resources, link them to users (a person's resource
@@ -11,6 +12,8 @@ export default function Resources({ me }: { me: Me }) {
   const [resources, setResources] = useState<Resource[] | null>(null)
   const [rates, setRates] = useState<RateCard[]>([])
   const [form, setForm] = useState({ user_id: '', display_name: '', role_name: '', department: '' })
+  const canDocs = can(me, 'travel.documents')
+  const [docsOf, setDocsOf] = useState<string | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const [rate, setRate] = useState({ target: '', cost_rate: '', currency: me.tenant.base_currency || 'TRY', valid_from: '', valid_to: '' })
@@ -126,7 +129,7 @@ export default function Resources({ me }: { me: Me }) {
               <th>{t('Rol (maliyet oranı)')}</th>
               <th>{t('Departman')}</th>
               <th className="num">{t('Günlük kapasite (sa)')}</th>
-              {canManage && <th />}
+              {(canManage || canDocs) && <th />}
             </tr>
           </thead>
           <tbody>
@@ -142,20 +145,36 @@ export default function Resources({ me }: { me: Me }) {
                   }}
                 />
               ) : (
-                <tr key={r.id}>
+                <Fragment key={r.id}>
+                <tr>
                   <td>{r.display_name}</td>
                   <td>{r.user_id ? `${r.user_name ?? ''}${r.user_email ? ` (${r.user_email})` : ''}` : <span className="muted">{t('genel kaynak')}</span>}</td>
                   <td>{r.role_name ?? ''}</td>
                   <td>{r.department ?? ''}</td>
                   <td className="num">{num(r.daily_capacity_hours)}</td>
-                  {canManage && (
-                    <td>
-                      <button className="link" onClick={() => setEditing(r.id)}>
-                        {t('Düzenle')}
-                      </button>
+                  {(canManage || canDocs) && (
+                    <td className="trip-actions">
+                      {canDocs && r.user_id && (
+                        <button className="link" aria-expanded={docsOf === r.id} onClick={() => setDocsOf(docsOf === r.id ? null : r.id)}>
+                          {t('Seyahat belgeleri')}
+                        </button>
+                      )}
+                      {canManage && (
+                        <button className="link" onClick={() => setEditing(r.id)}>
+                          {t('Düzenle')}
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>
+                {docsOf === r.id && r.user_id && (
+                  <tr className="trip-detail">
+                    <td colSpan={6}>
+                      <UserDocuments userId={r.user_id} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ),
             )}
           </tbody>

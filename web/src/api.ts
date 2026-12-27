@@ -786,6 +786,8 @@ export type TripTraveller = {
   actual: number
   conflicts: { kind: 'leave' | 'trip'; start_date: string; end_date: string }[]
   over_budget: TravelKind[]
+  visa_required: boolean
+  documents?: TripDocuments
 }
 export type Trip = {
   id: string
@@ -814,3 +816,18 @@ export type TravelReport = {
   missing_fx: string[]
   truncated: boolean
 }
+
+// Travel documents (ADR 0053): personal data of the user. A manager gets the
+// status only, the traveller also the checks behind it.
+export type TripDocuments = { status: 'not_needed' | 'ok' | 'expiring' | 'missing'; checks?: { kind: 'passport' | 'visa' | 'licence'; status: 'ok' | 'expiring' | 'missing' }[] }
+export type TravelDocument = {
+  kind: 'passport' | 'visa' | 'residence' | 'licence'
+  area: string
+  valid_from: string | null
+  valid_until: string | null
+  visa_type: string | null
+  entries: 'single' | 'multiple' | null
+  classes: string[]
+  international: boolean
+}
+export type TravelDocuments = { citizenships: string[]; documents: TravelDocument[] }

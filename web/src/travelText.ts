@@ -1,4 +1,4 @@
-import { ApiError, type TravelFigures, type TravelKind, type TripStatus } from './api'
+import { ApiError, type TravelDocument, type TravelFigures, type TravelKind, type TripDocuments, type TripStatus } from './api'
 import { t, lang } from './i18n'
 
 // Words of the travel screens (ADR 0052).
@@ -35,6 +35,19 @@ export const TRIP_STATUS: Record<TripStatus, string> = {
 
 export const TRIP_TONE: Record<TripStatus, string> = { draft: '', pending: 'amber', accepted: 'green', active: 'blue', done: '', cancelled: '' }
 
+export const DOC_STATUS: Record<TripDocuments['status'], string> = { not_needed: t('Belge gerekmiyor'), ok: t('Belgeler uygun'), expiring: t('Belge süresi doluyor'), missing: t('Belge eksik') }
+
+export const DOC_TONE: Record<TripDocuments['status'], string> = { not_needed: '', ok: 'green', expiring: 'amber', missing: 'red' }
+
+export const DOC_KIND: Record<TravelDocument['kind'], string> = { passport: t('Pasaport'), visa: t('Vize'), residence: t('Oturum izni'), licence: t('Ehliyet') }
+
+// What the traveller has to do about a check that is not ok.
+export const DOC_ADVICE: Record<'passport' | 'visa' | 'licence', { expiring: string; missing: string }> = {
+  passport: { expiring: t('Pasaportunuzun süresi dönüşten sonraki 6 ay içinde doluyor; bazı ülkeler kabul etmez.'), missing: t('Dönüş gününe kadar geçerli bir pasaport girilmemiş.') },
+  visa: { expiring: '', missing: t('Bu ülke ve tarihler için geçerli bir vize veya oturum izni girilmemiş.') },
+  licence: { expiring: '', missing: t('Araç kiralanacak; dönüş gününe kadar geçerli bir otomobil ehliyeti girilmemiş.') },
+}
+
 export const LEVEL_TEXT: Record<TravelFigures['level'], string> = { none: '—', green: t('Yolunda'), amber: t('Sınırda'), red: t('Aşıldı') }
 
 const CODES =
@@ -45,6 +58,13 @@ const names = new Intl.DisplayNames([lang], { type: 'region' })
 
 export function countryName(code: string): string {
   return names.of(code) ?? code
+}
+
+// A visa or residence permit may be valid in the whole Schengen area.
+export const SCHENGEN = 'SCHENGEN'
+
+export function areaName(area: string): string {
+  return area === SCHENGEN ? t('Schengen bölgesi') : countryName(area)
 }
 
 export const COUNTRIES = CODES.map((code) => ({ code, name: countryName(code) })).sort((a, b) => a.name.localeCompare(b.name, lang))
@@ -85,6 +105,14 @@ export function tripError(err: unknown): string {
         return t('Lütfen gerekçe yazın.')
       case 'costs':
         return t('Giderlerde adet 0’dan büyük, para birimi 3 harfli olmalı.')
+      case 'citizenships':
+        return t('En çok 10 vatandaşlık girilebilir.')
+      case 'valid_until':
+        return t('Geçerlilik sonu gerekli ve başlangıçtan önce olamaz.')
+      case 'valid_from':
+        return t('Vizenin geçerlilik başlangıcını girin.')
+      case 'classes':
+        return t('Ehliyet sınıfını girin (ör. B, C1).')
       case 'currency':
         return t('Para birimi 3 harfli olmalı (ör. EUR).')
       case 'amount':
