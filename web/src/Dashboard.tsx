@@ -22,7 +22,7 @@ function localToday(): string {
 function Bar({ value, label }: { value: number | null; label: string }) {
   const v = Math.max(0, Math.min(100, value ?? 0))
   return (
-    <div className="dash-bar" role="img" aria-label={`${label}: %${value ?? 0}`}>
+    <div className="dash-bar" role="img" aria-label={`${label}: ${pct(value ?? 0)}`}>
       <i style={{ width: `${v}%` }} />
     </div>
   )
@@ -87,7 +87,7 @@ export default function Dashboard({ projectKey, title, onOpen }: { projectKey: s
           <p className="small muted">
             {t('{done} / {items} iş bitti · {in_progress} devam ediyor · {todo} bekliyor', { done: p.done, items: p.items, in_progress: p.in_progress, todo: p.todo })}
           </p>
-          {p.estimate_hours > 0 && <p className="small muted">{t('Tahmini saatin {pct}\'i biten işlerde', { pct: pct(p.done_hours_pct ?? 0) })}</p>}
+          {p.estimate_hours > 0 && <p className="small muted">{t('Biten işlerin tahmini saatteki payı: {pct}', { pct: pct(p.done_hours_pct ?? 0) })}</p>}
         </div>
         <div className="dash-card">
           <h3>{t('Efor')}</h3>

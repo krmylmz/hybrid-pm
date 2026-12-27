@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, ApiError, CURRENCIES, type Calendar, type Portfolio, type Project, type UserAdmin as User } from './api'
+import { api, CURRENCIES, type Calendar, type Portfolio, type Project, type UserAdmin as User } from './api'
 import { t, dmy } from './i18n'
 
 // Project info ("Künye", pilot feedback): the settings that affect the whole
@@ -80,8 +80,7 @@ export default function ProjectInfo({ project, onSaved }: { project: Project; on
       onSaved(p)
       setMsg({ ok: true, text: currencyChanged ? t('Kaydedildi. Maliyet ve bütçe artık {currency} cinsinden; eksik kur varsa Ayarlar > Döviz kurlarından ekleyin.', { currency: p.currency }) : t('Kaydedildi.') })
     } catch (err) {
-      if (err instanceof ApiError && err.field) setMsg({ ok: false, text: `${err.field}: ${err.message}` })
-      else setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) })
     } finally {
       setBusy(false)
     }

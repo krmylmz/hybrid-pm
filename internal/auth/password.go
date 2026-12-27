@@ -34,7 +34,7 @@ const (
 )
 
 var (
-	ErrWeakPassword  = fmt.Errorf("auth: password must be %d to %d characters", MinPasswordLen, MaxPasswordLen)
+	ErrWeakPassword  = fmt.Errorf("must be %d to %d characters", MinPasswordLen, MaxPasswordLen) //servertext
 	ErrInvalidHash   = errors.New("auth: invalid password hash")
 	ErrPasswordWrong = errors.New("auth: password does not match")
 )

@@ -11,8 +11,7 @@ import (
 	"github.com/krmylmz/hybrid-pm/internal/mail"
 )
 
-// E-mail texts. Turkish only for now (all users default to locale "tr");
-// per-locale templates come with i18n.
+// E-mail texts, in the reader's language (app_user.locale; Turkish unless "en").
 
 // link builds an absolute link into the SPA. The token goes in the URL
 // fragment, which browsers never send to servers or in Referer headers.
@@ -21,6 +20,23 @@ func (a *api) link(path, token string) string {
 }
 
 func (a *api) passwordResetMail(to auth.Recipient, token string) mail.Message {
+	if to.Locale == "en" {
+		return mail.Message{
+			To:      to.Email,
+			Subject: "Reset your Hybrid PM password",
+			Text: fmt.Sprintf(`Hello %s,
+
+We received a request to reset the password of your Hybrid PM account. Open
+the link below to choose a new password. It is valid for %d minutes and can
+be used only once.
+
+%s
+
+If you did not ask for this, you can ignore this e-mail; your password does
+not change.
+`, to.DisplayName, int(auth.PasswordResetTTL/time.Minute), a.link("/reset-password", token)),
+		}
+	}
 	return mail.Message{
 		To:      to.Email,
 		Subject: "Hybrid PM parola sıfırlama",
@@ -39,6 +55,22 @@ değişmez.
 }
 
 func (a *api) inviteMail(u auth.UserAdmin, inviter, tenantName, token string) mail.Message {
+	if u.Locale == "en" {
+		return mail.Message{
+			To:      u.Email,
+			Subject: fmt.Sprintf("%s invited you to Hybrid PM", inviter),
+			Text: fmt.Sprintf(`Hello %s,
+
+%s invited you to the organization "%s" in Hybrid PM. Open the link below to
+accept the invitation and choose your password. It is valid for %d days and
+can be used only once.
+
+%s
+
+If you did not expect this invitation, you can ignore this e-mail.
+`, u.DisplayName, inviter, tenantName, int(auth.InviteTTL/(24*time.Hour)), a.link("/accept-invite", token)),
+		}
+	}
 	return mail.Message{
 		To:      u.Email,
 		Subject: fmt.Sprintf("%s sizi Hybrid PM'e davet etti", inviter),

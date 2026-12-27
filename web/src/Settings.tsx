@@ -11,6 +11,7 @@ import { ThemePicker } from './theme'
 import Language from './Language'
 import TimePeriods from './TimePeriods'
 import { t } from './i18n'
+import { builtin } from './i18n/server'
 
 // Settings (FR-101, FR-105, FR-606, FR-902, FR-1002, FR-1102): a left-hand
 // menu of sections, personal ones first, then the organisation's. The open
@@ -155,7 +156,7 @@ function Profile({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
         </label>
         <Field label={t('E-posta')}>{me.user.email}</Field>
         {me.user.username && <Field label={t('Kullanıcı adı')}>{me.user.username}</Field>}
-        <Field label={t('Rol')}>{me.user.role_name ?? me.user.role}</Field>
+        <Field label={t('Rol')}>{builtin(me.user.role_name) ?? me.user.role}</Field>
         {msg && (
           <p className={msg.ok ? 'info' : 'error'} role={msg.ok ? 'status' : 'alert'}>
             {msg.text}

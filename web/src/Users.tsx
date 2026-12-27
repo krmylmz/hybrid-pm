@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type UserAdmin } from './api'
 import { useRoles } from './useRoles'
 import { t } from './i18n'
+import { builtin } from './i18n/server'
 
 const STATUS_LABELS: Record<UserAdmin['status'], string> = { invited: t('Davet edildi'), active: t('Aktif'), disabled: t('Engellendi') }
 
@@ -150,7 +151,7 @@ export default function Users({ meId }: { meId: string }) {
                 </td>
                 <td>
                   <select aria-label={t('Rol')} value={u.role} disabled={u.status === 'disabled'} onChange={(e) => void patch(u, { role: e.target.value })}>
-                    {!roles.some((r) => r.key === u.role) && <option value={u.role}>{u.role_name}</option>}
+                    {!roles.some((r) => r.key === u.role) && <option value={u.role}>{builtin(u.role_name)}</option>}
                     {roles.map((r) => (
                       <option key={r.key} value={r.key}>
                         {r.name}

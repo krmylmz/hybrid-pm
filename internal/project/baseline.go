@@ -106,10 +106,10 @@ func baselineFX(ctx context.Context, tx pgx.Tx, b Baseline, projectCurrency stri
 	day := b.CreatedAt.UTC().Format(time.DateOnly)
 	rate, ok := conv.fxOn(*b.Currency, projectCurrency, day)
 	if !ok {
-		return 0, false, "baseline costs are in " + *b.Currency + "; no exchange rate " + *b.Currency + "->" + projectCurrency +
+		return 0, false, "baseline costs are in " + *b.Currency + "; no exchange rate " + *b.Currency + "->" + projectCurrency + //servertext
 			" on or before " + day + ", so they are not compared (add the rate or take a new baseline)", nil
 	}
-	return rate, true, "baseline costs converted from " + *b.Currency + " with the rate of " + day, nil
+	return rate, true, "baseline costs converted from " + *b.Currency + " with the rate of " + day, nil //servertext
 }
 
 const baselineCols = `b.id, p.key, b.name, b.note, to_char(b.start_date, 'YYYY-MM-DD'), to_char(b.finish_date, 'YYYY-MM-DD'),

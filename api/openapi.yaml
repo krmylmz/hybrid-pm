@@ -2386,6 +2386,12 @@ paths:
         in: query
         schema:
           type: string
+      - name: lang
+        in: query
+        schema:
+          type: string
+          enum: [tr, en]
+        description: Language of the file (default tr)
       - name: view
         in: query
         schema:
@@ -3834,6 +3840,12 @@ paths:
         schema:
           type: string
         description: json (default), csv or xlsx
+      - name: lang
+        in: query
+        schema:
+          type: string
+          enum: [tr, en]
+        description: Language of the file (default tr)
       responses:
         '200':
           description: OK
@@ -3871,6 +3883,12 @@ paths:
         schema:
           type: string
         description: csv (default) or xlsx
+      - name: lang
+        in: query
+        schema:
+          type: string
+          enum: [tr, en]
+        description: Language of the file (default tr)
       responses:
         '200':
           description: CSV (UTF-8 with BOM) or XLSX file
@@ -6002,6 +6020,9 @@ components:
           type: string
         status:
           type: string
+        status_name:
+          type: string
+          description: Name of the board column of the status
         priority:
           type: integer
         story_points:
@@ -7413,6 +7434,9 @@ components:
           type: string
         status:
           type: string
+        status_name:
+          type: string
+          description: Name of the board column of the status
         done:
           type: boolean
         priority:

@@ -61,7 +61,7 @@ const maxTemplateLines = 24
 
 func requireTemplates(a Actor) error {
 	if !a.Can(perm.BillingTemplates) {
-		return apperr.Forbidden("your role cannot manage hakediş templates")
+		return apperr.Forbidden("your role cannot manage billing templates")
 	}
 	return nil
 }
@@ -141,7 +141,7 @@ func scanTemplate(row pgx.Row) (BillingTemplate, error) {
 // Everyone whose role shows the Hakediş tab may read them.
 func (s *Service) ListBillingTemplates(ctx context.Context, a Actor) ([]BillingTemplate, error) {
 	if !a.Can(perm.TabBilling) && !a.Can(perm.BillingTemplates) {
-		return nil, apperr.Forbidden("your role cannot see hakediş")
+		return nil, apperr.Forbidden("your role cannot see billing")
 	}
 	out := []BillingTemplate{}
 	err := db.InTenant(ctx, s.Pool, a.TenantID, func(tx pgx.Tx) error {

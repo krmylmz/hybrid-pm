@@ -258,7 +258,7 @@ func getItem(ctx context.Context, tx pgx.Tx, ref string, forUpdate bool) (WorkIt
 	return w, err
 }
 
-const constraintList = "one of asap, alap, must_start_on, must_finish_on, start_no_earlier_than, start_no_later_than, finish_no_earlier_than, finish_no_later_than"
+const constraintList = "one of asap, alap, must_start_on, must_finish_on, start_no_earlier_than, start_no_later_than, finish_no_earlier_than, finish_no_later_than" //servertext
 
 // undatedConstraint reports constraint types that carry no date.
 func undatedConstraint(typ string) bool { return typ == "asap" || typ == "alap" }

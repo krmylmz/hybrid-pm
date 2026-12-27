@@ -1,4 +1,4 @@
-import { t } from './i18n'
+import { t, lang } from './i18n'
 
 // ExportFiles is the export half of the "İçe / dışa aktar" tab (ADR 0050):
 // whole-project files for everyone who sees the project. Tabs export what
@@ -20,10 +20,10 @@ export default function ExportFiles({ projectKey }: { projectKey: string }) {
           <h3>{t('İş listesi (Excel / CSV)')}</h3>
           <p className="small muted">{t('Projedeki bütün işler, açıklamalarıyla birlikte. Yalnızca ekranda gördüğünüzü almak için ilgili sekmedeki "Excel\'e aktar" düğmesini kullanın.')}</p>
           <span className="row-actions">
-            <a className="button" href={`${base}/work-items/export?format=xlsx`}>
+            <a className="button" href={`${base}/work-items/export?format=xlsx&lang=${lang}`}>
               {t('Excel indir')}
             </a>
-            <a className="button" href={`${base}/work-items/export?format=csv`}>
+            <a className="button" href={`${base}/work-items/export?format=csv&lang=${lang}`}>
               {t('CSV indir')}
             </a>
           </span>
