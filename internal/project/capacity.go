@@ -108,12 +108,11 @@ func dayCapacity(cal *schedule.Calendar, dayHours map[schedule.Day]float64, dail
 	return c, 0
 }
 
-// spread returns an assignment's hours per day over the working days of
-// start..finish (all on start when there is none).
-func spread(a capAssignment) map[schedule.Day]float64 {
-	out := map[schedule.Day]float64{}
-	if a.start == nil || a.hours == 0 {
-		return out
+// days are the working days of start..finish in the project's calendar (just
+// the start when there is none).
+func (a capAssignment) days() []schedule.Day {
+	if a.start == nil {
+		return nil
 	}
 	finish := *a.start
 	if a.finish != nil && *a.finish > finish {
@@ -126,9 +125,19 @@ func spread(a capAssignment) map[schedule.Day]float64 {
 		}
 	}
 	if len(days) == 0 {
-		out[*a.start] = a.hours
+		return []schedule.Day{*a.start}
+	}
+	return days
+}
+
+// spread returns an assignment's hours per day over the working days of
+// start..finish (all on start when there is none).
+func spread(a capAssignment) map[schedule.Day]float64 {
+	out := map[schedule.Day]float64{}
+	if a.start == nil || a.hours == 0 {
 		return out
 	}
+	days := a.days()
 	per := a.hours / float64(len(days))
 	for _, d := range days {
 		out[d] += per
@@ -200,12 +209,13 @@ func defaultCalendarID(ctx context.Context, tx pgx.Tx) (*string, error) {
 	return &id, err
 }
 
-// calendarDayHours returns the working hours set on exception days of a
-// calendar and its parents (the nearest calendar's entry wins).
-func calendarDayHours(ctx context.Context, tx pgx.Tx, calendarID *string) (map[schedule.Day]float64, error) {
-	out := map[schedule.Day]float64{}
+// calendarExceptions returns the exception days of a calendar and its parents
+// (the nearest calendar's entry wins): working hours set on working days, and
+// the note of each day off ("" = none).
+func calendarExceptions(ctx context.Context, tx pgx.Tx, calendarID *string) (hours map[schedule.Day]float64, holidays map[schedule.Day]string, err error) {
+	hours, holidays = map[schedule.Day]float64{}, map[schedule.Day]string{}
 	if calendarID == nil {
-		return out, nil
+		return hours, holidays, nil
 	}
 	rows, err := tx.Query(ctx, `
 		WITH RECURSIVE chain(id, depth) AS (
@@ -214,28 +224,31 @@ func calendarDayHours(ctx context.Context, tx pgx.Tx, calendarID *string) (map[s
 			SELECT c.parent_id, chain.depth + 1 FROM calendar c JOIN chain ON c.id = chain.id
 			WHERE c.parent_id IS NOT NULL AND chain.depth < 20
 		)
-		SELECT day, hours::float8 FROM (
-			SELECT DISTINCT ON (e.day) to_char(e.day, 'YYYY-MM-DD') AS day, e.is_working, e.hours
-			FROM calendar_exception e JOIN chain ON chain.id = e.calendar_id
-			ORDER BY e.day, chain.depth
-		) x WHERE is_working AND hours IS NOT NULL`, *calendarID)
+		SELECT DISTINCT ON (e.day) to_char(e.day, 'YYYY-MM-DD'), e.is_working, e.hours::float8, coalesce(e.note, '')
+		FROM calendar_exception e JOIN chain ON chain.id = e.calendar_id
+		ORDER BY e.day, chain.depth`, *calendarID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var ds string
-		var h float64
-		if err := rows.Scan(&ds, &h); err != nil {
-			return nil, err
+		var ds, note string
+		var working bool
+		var h *float64
+		if err := rows.Scan(&ds, &working, &h, &note); err != nil {
+			return nil, nil, err
 		}
 		d, err := schedule.ParseDay(ds)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out[d] = h
+		if !working {
+			holidays[d] = note
+		} else if h != nil {
+			hours[d] = *h
+		}
 	}
-	return out, rows.Err()
+	return hours, holidays, rows.Err()
 }
 
 func parseDayPtr(s *string) (*schedule.Day, error) {
@@ -403,7 +416,7 @@ func (s *Service) Capacity(ctx context.Context, a Actor, from string, weeks int)
 			}
 			dh, ok := hours[k]
 			if !ok {
-				if dh, err = calendarDayHours(ctx, tx, r.calID); err != nil {
+				if dh, _, err = calendarExceptions(ctx, tx, r.calID); err != nil {
 					return err
 				}
 				hours[k] = dh

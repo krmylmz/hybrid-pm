@@ -18,6 +18,7 @@ const (
 	ScreenMyWork    Key = "screen.my_work"   // İşlerim (my work, timesheet, leave)
 	ScreenPortfolio Key = "screen.portfolio" // Portföy (multi-project Gantt)
 	ScreenHelp      Key = "screen.help"      // Yardım havuzu
+	ScreenCalendar  Key = "screen.calendar"  // Takvim (team calendar)
 	ScreenResources Key = "screen.resources" // Kaynaklar (resources, capacity, calendars)
 	ScreenReports   Key = "screen.reports"   // Raporlar
 )
@@ -67,7 +68,7 @@ type Def struct {
 // Catalog lists every permission in display order.
 var Catalog = []Def{
 	{ScreenMyWork, "screens"}, {ScreenPortfolio, "screens"}, {ScreenHelp, "screens"},
-	{ScreenResources, "screens"}, {ScreenReports, "screens"},
+	{ScreenCalendar, "screens"}, {ScreenResources, "screens"}, {ScreenReports, "screens"},
 	{DataWrite, "projects"}, {ProjectCreate, "projects"}, {ProjectAll, "projects"},
 	{TabBudget, "projects"}, {TabCosts, "projects"}, {TabBilling, "projects"},
 	{UsersView, "people"}, {UsersManage, "people"}, {RolesManage, "people"}, {TokensAll, "people"},
@@ -98,7 +99,7 @@ type Preset struct {
 	Permissions []Key
 }
 
-var screens = []Key{ScreenMyWork, ScreenPortfolio, ScreenHelp, ScreenResources, ScreenReports}
+var screens = []Key{ScreenMyWork, ScreenPortfolio, ScreenHelp, ScreenCalendar, ScreenResources, ScreenReports}
 var tabs = []Key{TabBudget, TabCosts, TabBilling}
 
 func join(parts ...[]Key) []Key { return slices.Concat(parts...) }
@@ -112,7 +113,8 @@ var Presets = []Preset{
 	{"pm", "Proje yöneticisi", join(screens, tabs, []Key{DataWrite, ProjectCreate, UsersView, TimeLog})},
 	{"member", "Üye", join(screens, tabs, []Key{DataWrite, UsersView, TimeLog})},
 	{"viewer", "İzleyici", join(screens, tabs, []Key{UsersView})},
-	{"guest", "Misafir", join(screens, tabs)},
+	// Guests (often customers) do not see the team's calendar.
+	{"guest", "Misafir", join([]Key{ScreenMyWork, ScreenPortfolio, ScreenHelp, ScreenResources, ScreenReports}, tabs)},
 }
 
 // Keeper is what the organization must never lose: at least one active

@@ -172,3 +172,14 @@ func (a *api) capacity(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// Team calendar (ADR 0051): who works on which project, is off or is free.
+func (a *api) teamCalendar(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	out, err := a.projects.TeamCalendar(r.Context(), actor(r), q.Get("from"), q.Get("to"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
